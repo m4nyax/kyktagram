@@ -1,0 +1,9 @@
+# Cloudflare Tunnel (0 TL) Sabit Alan Adı Yapılandırma Şablonu
+# Dosyayı ~/.cloudflared/config.yml olarak kaydedin.
+tunnel: TUNNEL_UUID_BURAYA
+credentials-file: /data/data/com.termux/files/home/.cloudflared/TUNNEL_UUID_BURAYA.json
+
+ingress:
+  - hostname: api.alanadiniz.com
+    service: http://127.0.0.1:3000
+  - service: http_status:404

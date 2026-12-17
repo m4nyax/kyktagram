@@ -1,0 +1,12 @@
+name: salya_ui_kit
+description: Salyasümükoğulları Studio ortak Siyah-Beyaz (Açık/Koyu) Monokrom Tasarım Sistemi
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+  flutter: '>=3.16.0'
+
+dependencies:
+  flutter:
+    sdk: flutter

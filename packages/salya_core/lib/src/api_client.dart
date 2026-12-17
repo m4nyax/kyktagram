@@ -1,0 +1,152 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+class SalyaApiException implements Exception {
+  final int statusCode;
+  final String message;
+  final Map<String, dynamic>? body;
+
+  SalyaApiException(this.statusCode, this.message, [this.body]);
+
+  @override
+  String toString() => message;
+}
+
+class SalyaApiClient {
+  static const _kBaseUrlKey = 'salya_api_base_url';
+  static const _kAccessTokenKey = 'salya_access_token';
+  static const _kThemeModeKey = 'salya_theme_mode';
+  static const _kUserJsonKey = 'salya_user_json';
+
+  String baseUrl;
+  String? accessToken;
+  Map<String, dynamic>? currentUser;
+
+  SalyaApiClient({this.baseUrl = 'https://api.kyktagram.example.com'});
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    baseUrl = prefs.getString(_kBaseUrlKey) ?? baseUrl;
+    accessToken = prefs.getString(_kAccessTokenKey);
+    final rawUser = prefs.getString(_kUserJsonKey);
+    if (rawUser != null) {
+      currentUser = jsonDecode(rawUser) as Map<String, dynamic>;
+    }
+  }
+
+  Future<void> setBaseUrl(String url) async {
+    baseUrl = url.trim().replaceAll(RegExp(r'/$'), '');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kBaseUrlKey, baseUrl);
+  }
+
+  Future<void> saveSession(String token, Map<String, dynamic> user) async {
+    accessToken = token;
+    currentUser = user;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kAccessTokenKey, token);
+    await prefs.setString(_kUserJsonKey, jsonEncode(user));
+  }
+
+  Future<void> clearSession() async {
+    accessToken = null;
+    currentUser = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kAccessTokenKey);
+    await prefs.remove(_kUserJsonKey);
+  }
+
+  Future<String> loadThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kThemeModeKey) ?? 'dark';
+  }
+
+  Future<void> saveThemeMode(String mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kThemeModeKey, mode);
+  }
+
+  String resolveMediaUrl(String? path) {
+    if (path == null || path.isEmpty) return '';
+    if (path.startsWith('http://') || path.startsWith('https://')) return path;
+    return '$baseUrl$path';
+  }
+
+  Map<String, String> _headers({bool json = true}) {
+    final h = <String, String>{};
+    if (json) h['Content-Type'] = 'application/json';
+    if (accessToken != null && accessToken!.isNotEmpty) {
+      h['Authorization'] = 'Bearer $accessToken';
+    }
+    return h;
+  }
+
+  Future<Map<String, dynamic>> _handle(http.Response res) async {
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      if (decoded is Map<String, dynamic>) data = decoded;
+    } catch (_) {}
+
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return data;
+    }
+    throw SalyaApiException(
+      res.statusCode,
+      (data['error'] as String?) ?? 'Sunucu hatası (${res.statusCode})',
+      data,
+    );
+  }
+
+  Future<Map<String, dynamic>> get(String path, [Map<String, String>? query]) async {
+    final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
+    final res = await http.get(uri, headers: _headers()).timeout(const Duration(seconds: 20));
+    return _handle(res);
+  }
+
+  Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final res = await http
+        .post(uri, headers: _headers(), body: jsonEncode(body ?? {}))
+        .timeout(const Duration(seconds: 20));
+    return _handle(res);
+  }
+
+  Future<Map<String, dynamic>> put(String path, [Map<String, dynamic>? body]) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final res = await http
+        .put(uri, headers: _headers(), body: jsonEncode(body ?? {}))
+        .timeout(const Duration(seconds: 20));
+    return _handle(res);
+  }
+
+  Future<Map<String, dynamic>> patch(String path, [Map<String, dynamic>? body]) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final res = await http
+        .patch(uri, headers: _headers(), body: jsonEncode(body ?? {}))
+        .timeout(const Duration(seconds: 20));
+    return _handle(res);
+  }
+
+  Future<Map<String, dynamic>> postMultipart(
+    String path, {
+    required Map<String, String> fields,
+    required List<File> imageFiles,
+    String fileField = 'photos',
+  }) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final req = http.MultipartRequest('POST', uri);
+    if (accessToken != null && accessToken!.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $accessToken';
+    }
+    req.fields.addAll(fields);
+    for (final f in imageFiles) {
+      req.files.add(await http.MultipartFile.fromPath(fileField, f.path));
+    }
+    final streamed = await req.send().timeout(const Duration(seconds: 40));
+    final res = await http.Response.fromStream(streamed);
+    return _handle(res);
+  }
+}
