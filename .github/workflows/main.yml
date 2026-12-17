@@ -1,0 +1,60 @@
+name: Build KYKTagram & PanelTagram APKs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-apks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Java 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Flutter Stable Kur
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Ortak Paket Bağımlılıkları
+        run: |
+          cd packages/salya_ui_kit && flutter pub get
+          cd ../salya_core && flutter pub get
+
+      - name: KYKTagram Android İskeleti & APK Derleme
+        run: |
+          cd apps/kyktagram
+          flutter create . --platforms=android --org com.salyasumukogullari --project-name kyktagram
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle* || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/g' android/app/build.gradle* || true
+          flutter pub get
+          flutter build apk --release
+
+      - name: PanelTagram Android İskeleti & APK Derleme
+        run: |
+          cd apps/paneltagram
+          flutter create . --platforms=android --org com.salyasumukogullari --project-name paneltagram
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle* || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/g' android/app/build.gradle* || true
+          flutter pub get
+          flutter build apk --release
+
+      - name: KYKTagram APK Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: KYKTagram-Android-APK
+          path: apps/kyktagram/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: PanelTagram APK Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: PanelTagram-Android-APK
+          path: apps/paneltagram/build/app/outputs/flutter-apk/app-release.apk
