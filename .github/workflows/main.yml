@@ -1,9 +1,12 @@
-name: Build KYKTagram & PanelTagram APKs
+name: Build & Release KYKTagram + PanelTagram v2.0.0 APKs
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+permissions:
+  contents: write
 
 jobs:
   build-apks:
@@ -29,35 +32,84 @@ jobs:
           cd packages/salya_ui_kit && flutter pub get
           cd ../salya_core && flutter pub get
 
-      - name: KYKTagram Android İskeleti & APK Derleme
+      - name: Android Gradle & Manifest Patch Yardımcısını Hazırla
+        run: |
+          cat << 'EOF' > /tmp/patch_android.py
+          import glob, os, re, sys
+
+          app_dir = sys.argv[1]
+          manifest = os.path.join(app_dir, 'android/app/src/main/AndroidManifest.xml')
+          if os.path.exists(manifest):
+              m = open(manifest, 'r', encoding='utf-8').read()
+              perms = [
+                  'android.permission.INTERNET',
+                  'android.permission.POST_NOTIFICATIONS',
+                  'android.permission.REQUEST_INSTALL_PACKAGES',
+              ]
+              for p in perms:
+                  if p not in m:
+                      m = m.replace('<application', f'    <uses-permission android:name="{p}"/>\n    <application', 1)
+              open(manifest, 'w', encoding='utf-8').write(m)
+
+          for gf in glob.glob(os.path.join(app_dir, 'android/app/build.gradle*')):
+              g = open(gf, 'r', encoding='utf-8').read()
+              is_kts = gf.endswith('.kts')
+              g = g.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
+              g = g.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 24')
+              if 'desugar_jdk_libs' not in g:
+                  if is_kts:
+                      g = re.sub(r'(compileOptions\s*\{)', r'\1\n        isCoreLibraryDesugaringEnabled = true', g, count=1)
+                      if 'lint {' not in g:
+                          g = re.sub(r'(buildTypes\s*\{)', r'lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n\n    \1', g, count=1)
+                      g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
+                  else:
+                      g = re.sub(r'(compileOptions\s*\{)', r'\1\n        coreLibraryDesugaringEnabled true', g, count=1)
+                      if 'lint {' not in g:
+                          g = re.sub(r'(buildTypes\s*\{)', r'lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n\n    \1', g, count=1)
+                      g += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n}\n'
+              open(gf, 'w', encoding='utf-8').write(g)
+          EOF
+
+      - name: KYKTagram Android İskeleti & APK Derleme (minSdk 24 + OTA + Bildirim)
         run: |
           cd apps/kyktagram
           flutter create . --platforms=android --org com.salyasumukogullari --project-name kyktagram
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts || true
-          sed -i 's/<manifest/<manifest xmlns:tools="http:\/\/schemas.android.com\/tools"/g' android/app/src/main/AndroidManifest.xml || true
-          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
-          printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> android/app/build.gradle.kts
+          python3 /tmp/patch_android.py .
           flutter pub get
           flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v2.0.0.apk
 
-      - name: PanelTagram Android İskeleti & APK Derleme
+      - name: PanelTagram Android İskeleti & APK Derleme (minSdk 24 + OTA + Bildirim)
         run: |
           cd apps/paneltagram
           flutter create . --platforms=android --org com.salyasumukogullari --project-name paneltagram
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts || true
-          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
-          printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> android/app/build.gradle.kts
+          python3 /tmp/patch_android.py .
           flutter pub get
           flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v2.0.0.apk
 
-      - name: KYKTagram APK Yükle
+      - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-Android-APK
-          path: apps/kyktagram/build/app/outputs/flutter-apk/app-release.apk
+          name: KYKTagram-v2.0.0-APK
+          path: KYKTagram-v2.0.0.apk
 
-      - name: PanelTagram APK Yükle
+      - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-Android-APK
-          path: apps/paneltagram/build/app/outputs/flutter-apk/app-release.apk
+          name: PanelTagram-v2.0.0-APK
+          path: PanelTagram-v2.0.0.apk
+
+      - name: GitHub Releases OTA Sürümü Yayınla (v2.0.0)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0
+          name: KYKTagram & PanelTagram v2.0.0
+          body: |
+            ## KYKTagram Ekosistemi v2.0.0 (Salyasümükoğulları Studio)
+            - P0 kritik hata düzeltmelerinin tamamı (Şikayet önizleme, 15 dk OTP, tam ekran Hikaye oynatıcısı, yakınlaştırmalı Lightbox, tıklanabilir profiller, anlık WebSocket DM + Optimistic UI, ilanlar, bildirimler, canlı yenileme)
+            - P1 yeni özellikler (Panel onaylı ilanlar, Hizmet/İş ilanları, profil fotoğrafı sıkıştırma & temizliği, günlük menü puanlama/yorum, üst bar logosu, GitHub OTA güncelleyici, kapsamlı anti-spam, sunucu bağlantılı bildirim ayarları)
+            - V3 Yurt Merkezi (Kayıp-Buluntu, Canlı Yoğunluk, Sabitlenmiş Duyurular, Blok Kanalları, Güvenilir Öğrenci Rozeti, Hızlı Anketler, Ders Notu Takası, 04:00 TR Otomatik Yedek & Telegram Özeti)
+          files: |
+            KYKTagram-v2.0.0.apk
+            PanelTagram-v2.0.0.apk
