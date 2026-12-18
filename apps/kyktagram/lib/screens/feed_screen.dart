@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'extras_screens.dart';
@@ -119,14 +118,13 @@ class _FeedScreenState extends State<FeedScreen> {
                     onPressed: files.length >= 3
                         ? null
                         : () async {
-                            final picker = ImagePicker();
-                            final picked = await picker.pickMultiImage(imageQuality: 85);
-                            if (picked.isNotEmpty) {
-                              setSt(() {
-                                for (final p in picked) {
-                                  if (files.length < 3) files.add(File(p.path));
-                                }
-                              });
+                            final edited = await SalyaPhotoPicker.pickAndEdit(
+                              ctx,
+                              mode: SalyaCropMode.post,
+                              title: 'Gönderi Fotoğrafı Ekle',
+                            );
+                            if (edited != null && files.length < 3) {
+                              setSt(() => files.add(edited));
                             }
                           },
                   ),
@@ -175,9 +173,13 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> _addStory() async {
-    final picker = ImagePicker();
-    final x = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (x == null) return;
+    final edited = await SalyaPhotoPicker.pickAndEdit(
+      context,
+      mode: SalyaCropMode.post,
+      title: 'Hikaye Fotoğrafı',
+    );
+    if (edited == null || !mounted) return;
+    final x = edited;
     final capCtrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,

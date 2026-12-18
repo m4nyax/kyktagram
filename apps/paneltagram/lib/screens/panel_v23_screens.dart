@@ -306,7 +306,7 @@ class _PanelAnalyticsScreenState extends State<PanelAnalyticsScreen> {
                       SalyaBadge('Onay Bekleyen: ${totals['pendingSignups'] ?? 0}'),
                       SalyaBadge('Post: ${totals['totalPosts'] ?? 0}'),
                       SalyaBadge('İlan: ${totals['totalListings'] ?? 0}'),
-                      SalyaBadge('Takas: ${totals['totalSwapListings'] ?? 0}'),
+                      const SizedBox.shrink(),
                       SalyaBadge('Kara Liste: ${totals['customBannedWords'] ?? 0}'),
                     ],
                   ),

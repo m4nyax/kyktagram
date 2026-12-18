@@ -6,6 +6,7 @@ import '../services/update_dialog.dart';
 import 'panel_super_admin.dart';
 import 'panel_v23_screens.dart';
 import 'panel_v24_screens.dart';
+import 'panel_v28_shuttle_screen.dart';
 
 class PanelLoginScreen extends StatefulWidget {
   final SalyaApiClient api;
@@ -74,7 +75,7 @@ class _PanelLoginScreenState extends State<PanelLoginScreen> {
             ),
             const SizedBox(height: 12),
             const Text('PanelTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v2.4', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v2.8', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
             const SizedBox(height: 24),
             Row(
               children: [
@@ -328,7 +329,7 @@ class _PanelModerationTabState extends State<PanelModerationTab> with SingleTick
                                 children: [
                                   Row(
                                     children: [
-                                      SalyaBadge(l['listing_type'] == 'SERVICE' ? 'HİZMET: ${l['service_category']}' : '${l['category']}'),
+                                      SalyaBadge('${l['category']}'),
                                       const Spacer(),
                                       Text('${l['price_try']} TL', style: const TextStyle(fontWeight: FontWeight.w900)),
                                     ],
@@ -970,7 +971,7 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       SalyaButton(
                         label: 'PanelTagram Güncellemesini Kontrol Et',
                         outlined: true,
-                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.5.0'),
+                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.8.0'),
                       ),
                     ],
                   ),
@@ -984,6 +985,50 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       label: 'Çamaşırhane & İdare',
                       icon: Icons.local_laundry_service_outlined,
                       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelLaundryMgmtScreen(api: widget.api))),
+                    ),
+                    SalyaButton(
+                      label: 'Otobüs Saatleri Yönetimi',
+                      icon: Icons.directions_bus_outlined,
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelShuttleMgmtScreen(api: widget.api))),
+                    ),
+                    SalyaButton(
+                      label: 'Test Bildirimi Gönder',
+                      icon: Icons.notifications_active_outlined,
+                      outlined: true,
+                      onPressed: () async {
+                        try {
+                          final res = await widget.api.post('/api/v1/admin/notifications/test', {
+                            'title': 'PanelTagram Test Bildirimi',
+                            'body': 'Anlık WebSocket ve bildirim kanalı başarıyla doğrulandı.',
+                          });
+                          if (!context.mounted) return;
+                          final target = res['targetUsername'] ?? '-';
+                          final wsOnline = res['onlineUsers'] ?? 0;
+                          final wsOk = res['wsDelivered'] == true ? 'İletildi' : 'Çevrimdışı';
+                          final fcmCfg = res['fcmConfigured'] == true ? 'Aktif' : 'Yapılandırılmadı (WS yerel bildirim modu)';
+                          final hasTok = res['hasFcmToken'] == true ? 'Var' : 'Yok';
+                          final fcmOk = res['fcmDelivered'] == true ? 'Başarılı' : 'Gönderilmedi';
+                          final fcmErr = res['fcmError'] ?? 'Yok';
+                          await showDialog(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Test Bildirimi Sonucu'),
+                              content: Text(
+                                'Hedef hesap: @$target\n'
+                                'Çevrimiçi WebSocket cihazı: $wsOnline\n'
+                                'Canlı WebSocket teslimi: $wsOk\n'
+                                'Firebase (FCM) sunucu durumu: $fcmCfg\n'
+                                'Cihaz FCM tokenı: $hasTok\n'
+                                'FCM teslimi: $fcmOk\n'
+                                'FCM hata kodu: $fcmErr',
+                              ),
+                              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tamam'))],
+                            ),
+                          );
+                        } catch (e) {
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Test bildirimi hatası: $e')));
+                        }
+                      },
                     ),
                     SalyaButton(
                       label: 'İstatistik & Grafikler',

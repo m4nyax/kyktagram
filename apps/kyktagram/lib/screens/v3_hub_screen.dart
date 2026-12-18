@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
 import 'v21_tabs.dart';
 import 'v24_screens.dart';
 import 'v26_screens.dart';
+import 'menu_screen.dart';
 
 /// V3 Yurt Merkezi: Yoğunluk, Kayıp-Buluntu, Blok Kanalları, Anketler, Ders Notları, Duyurular
 class V3HubScreen extends StatefulWidget {
@@ -21,7 +21,7 @@ class V3HubScreen extends StatefulWidget {
 }
 
 class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabCtrl;
+  int _selectedModule = -1; // -1: Simgeli Ana Menü, 0..10: Modül Ekranı
   StreamSubscription? _wsSub;
 
   List<dynamic> _crowd = [];
@@ -39,7 +39,6 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 11, vsync: this);
     _loadAll();
     _wsSub = widget.realtime?.events.listen((ev) {
       final t = ev['type'];
@@ -136,8 +135,12 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                     label: photo == null ? 'Fotoğraf (Opsiyonel)' : '1 Foto Seçildi',
                     outlined: true,
                     onPressed: () async {
-                      final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80);
-                      if (x != null) setSt(() => photo = File(x.path));
+                      final edited = await SalyaPhotoPicker.pickAndEdit(
+                        ctx,
+                        mode: SalyaCropMode.post,
+                        title: 'Eşya Fotoğrafı',
+                      );
+                      if (edited != null) setSt(() => photo = edited);
                     },
                   ),
                   const Spacer(),
@@ -192,7 +195,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Ders Notu / Çıkmış Soru Takası', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const Text('Ders Notu Paylaşımı', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               SegmentedButton<String>(
                 segments: const [
@@ -239,49 +242,106 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   @override
   void dispose() {
     _wsSub?.cancel();
-    _tabCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final menuItems = <Map<String, dynamic>>[
+      {'icon': Icons.restaurant_menu_outlined, 'title': 'Günün Menüsü', 'subtitle': 'Kahvaltı, akşam yemeği, kalori ve puanlama', 'page': 'menu'},
+      {'icon': Icons.local_laundry_service_outlined, 'title': 'Çamaşırhane', 'subtitle': 'Randevu takvimi, boş makine ve unutulan eşyalar', 'idx': 6},
+      {'icon': Icons.directions_bus_outlined, 'title': 'Dolmuş / Kampüs Ring', 'subtitle': 'Canlı geri sayımlı sefer saatleri', 'page': 'shuttle'},
+      {'icon': Icons.campaign_outlined, 'title': 'Duyurular', 'subtitle': 'Resmi yurt duyuruları ve bilgilendirmeler', 'idx': 5},
+      {'icon': Icons.groups_outlined, 'title': 'Canlı Yoğunluk', 'subtitle': 'Yemekhane, etüt ve çamaşırhane doluluk durumu', 'idx': 0},
+      {'icon': Icons.search_outlined, 'title': 'Kayıp / Buluntu', 'subtitle': 'Kaybedilen veya bulunan yurt eşyaları', 'idx': 1},
+      {'icon': Icons.forum_outlined, 'title': 'Blok Kanalları', 'subtitle': 'Blok bazlı topluluk sohbet odaları', 'idx': 2},
+      {'icon': Icons.poll_outlined, 'title': 'Anketler', 'subtitle': 'Yurt içi oylamalar ve sonuçlar', 'idx': 3},
+      {'icon': Icons.menu_book_outlined, 'title': 'Ders Notları', 'subtitle': 'Ders notu ve çıkmış soru paylaşımı', 'idx': 4},
+      {'icon': Icons.shopping_bag_outlined, 'title': 'Ortak Sipariş', 'subtitle': 'Grup sipariş ve kargo paylaşımı', 'idx': 7},
+      {'icon': Icons.chat_bubble_outline, 'title': 'İtiraf / Öneri', 'subtitle': 'Anonim yurt öneri ve itiraf köşesi', 'idx': 8},
+      {'icon': Icons.school_outlined, 'title': 'Ders Eşleşme', 'subtitle': 'Birlikte çalışacak arkadaş bul', 'idx': 9},
+      {'icon': Icons.build_outlined, 'title': 'Arıza & İdare', 'subtitle': 'Oda arıza bildirimi ve gizli talep kutusu', 'idx': 10},
+    ];
+    final moduleTitles = const [
+      'Canlı Yoğunluk',
+      'Kayıp / Buluntu',
+      'Blok Kanalları',
+      'Anketler',
+      'Ders Notları',
+      'Duyurular',
+      'Çamaşırhane',
+      'Ortak Sipariş',
+      'İtiraf / Öneri',
+      'Ders Eşleşme',
+      'Arıza & İdare',
+    ];
+
+    final isMenu = _selectedModule == -1;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Yurt Merkezi'),
-        actions: [
-          IconButton(
-            tooltip: 'Dolmuş / Kampüs Ring',
-            icon: const Icon(Icons.directions_bus_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api)),
-            ),
-          ),
-        ],
-        bottom: TabBar(
-          controller: _tabCtrl,
-          isScrollable: true,
-          tabs: const [
-            Tab(text: 'Yoğunluk'),
-            Tab(text: 'Kayıp/Buluntu'),
-            Tab(text: 'Blok Kanalları'),
-            Tab(text: 'Anketler'),
-            Tab(text: 'Ders Notları'),
-            Tab(text: 'Duyurular'),
-            Tab(text: 'Çamaşırhane'),
-            Tab(text: 'Ortak Sipariş'),
-            Tab(text: 'İtiraf/Öneri'),
-            Tab(text: 'Ders Eşleşme'),
-            Tab(text: 'Arıza & İdare'),
-          ],
-        ),
+        leading: isMenu
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => setState(() => _selectedModule = -1),
+              ),
+        title: Text(isMenu ? 'Yurt Merkezi' : moduleTitles[_selectedModule]),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabCtrl,
-              children: [
+      body: isMenu
+          ? ListView.separated(
+              padding: const EdgeInsets.all(14),
+              itemCount: menuItems.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (_, i) {
+                final item = menuItems[i];
+                return SalyaCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  onTap: () {
+                    final page = item['page'] as String?;
+                    if (page == 'menu') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => MenuScreen(api: widget.api, realtime: widget.realtime)));
+                    } else if (page == 'shuttle') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api, realtime: widget.realtime)));
+                    } else {
+                      setState(() => _selectedModule = item['idx'] as int);
+                    }
+                  },
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: cs.onSurface.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: cs.onSurface.withOpacity(0.16)),
+                        ),
+                        child: Icon(item['icon'] as IconData, size: 22, color: cs.onSurface),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(item['title'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface)),
+                            const SizedBox(height: 2),
+                            Text(item['subtitle'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: cs.onSurface.withOpacity(0.6)),
+                    ],
+                  ),
+                );
+              },
+            )
+          : _loading
+              ? const Center(child: CircularProgressIndicator())
+              : IndexedStack(
+                  index: _selectedModule,
+                  children: [
                 // 1. Yoğunluk
                 RefreshIndicator(
                   onRefresh: () => _loadAll(),
@@ -479,7 +539,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                   body: RefreshIndicator(
                     onRefresh: () => _loadAll(),
                     child: _notes.isEmpty
-                        ? const SalyaEmptyState(icon: Icons.menu_book_outlined, title: 'Ders notu ilanı yok', subtitle: 'Bölümüne ait ders notu veya çıkmış soru takası başlat.')
+                        ? const SalyaEmptyState(icon: Icons.menu_book_outlined, title: 'Ders notu ilanı yok', subtitle: 'Bölümüne ait ders notu veya çıkmış soru paylaş.')
                         : ListView.separated(
                             padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
                             itemCount: _notes.length,

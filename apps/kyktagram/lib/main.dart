@@ -119,7 +119,7 @@ class _MainShellState extends State<MainShell> {
       showSalyaUpdateDialog(
         context,
         api: widget.api,
-        currentVersion: '2.5.0',
+        currentVersion: '2.8.0',
         appKeyword: 'kyktagram',
         silentIfUpToDate: true,
       );

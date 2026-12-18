@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 
@@ -500,8 +499,12 @@ class _DormManagementStudentTabState extends State<DormManagementStudentTab> {
                     label: photo == null ? 'Fotoğraf (Opsiyonel)' : '1 Foto Seçildi',
                     outlined: true,
                     onPressed: () async {
-                      final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80);
-                      if (x != null) setSt(() => photo = File(x.path));
+                      final edited = await SalyaPhotoPicker.pickAndEdit(
+                        ctx,
+                        mode: SalyaCropMode.post,
+                        title: 'Arıza / Destek Fotoğrafı',
+                      );
+                      if (edited != null) setSt(() => photo = edited);
                     },
                   ),
                   const Spacer(),

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'dm_chat_screen.dart';
@@ -106,9 +105,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   }
 
   Future<void> _pickAndUploadAvatar() async {
-    final picker = ImagePicker();
-    final x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 800, maxHeight: 800, imageQuality: 85);
-    if (x == null) return;
+    final edited = await SalyaPhotoPicker.pickAndEdit(
+      context,
+      mode: SalyaCropMode.avatar,
+      title: 'Profil Fotoğrafı',
+    );
+    if (edited == null || !mounted) return;
+    final x = edited;
     setState(() => _uploadingAvatar = true);
     try {
       final res = await widget.api.postMultipart(

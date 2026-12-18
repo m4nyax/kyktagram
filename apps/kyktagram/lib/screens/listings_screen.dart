@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
@@ -132,19 +131,14 @@ class _ListingsScreenState extends State<ListingsScreen> {
   }
 
   Future<void> _createListingSheet() async {
-    String listingType = 'PRODUCT';
     String category = _productCategories.first;
-    String serviceCategory = _serviceCategories.first;
     String condition = 'AZ_KULLANILMIS';
     final titleCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    final pricingNoteCtrl = TextEditingController();
-    final hoursCtrl = TextEditingController();
-    bool isSwap = false;
-    final swapWantedCtrl = TextEditingController();
     final List<File> photos = [];
     bool sending = false;
+    String? formError;
 
     await showModalBottomSheet(
       context: context,
@@ -159,6 +153,21 @@ class _ListingsScreenState extends State<ListingsScreen> {
               children: [
                 const Text('Yeni İlan Oluştur (Panel Onaylı)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
+                if (formError != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withOpacity(0.12),
+                      border: Border.all(color: Colors.redAccent),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      formError!,
+                      style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 DropdownButtonFormField<String>(
                   value: category,
                   decoration: const InputDecoration(labelText: 'Ürün Kategorisi'),
@@ -178,12 +187,42 @@ class _ListingsScreenState extends State<ListingsScreen> {
                   onChanged: (v) => setSt(() => condition = v ?? condition),
                 ),
                 const SizedBox(height: 8),
-                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Başlık')),
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Başlık (en az 3 karakter)')),
                 const SizedBox(height: 8),
                 TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Fiyat (TL)')),
                 const SizedBox(height: 8),
-
-                TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Açıklama (Telefon numarası veya link yasaktır)')),
+                TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Açıklama (en az 5 karakter; telefon/link yasak)')),
+                if (photos.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 74,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: photos.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, idx) => Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.file(photos[idx], width: 74, height: 74, fit: BoxFit.cover),
+                          ),
+                          Positioned(
+                            top: 2,
+                            right: 2,
+                            child: GestureDetector(
+                              onTap: () => setSt(() => photos.removeAt(idx)),
+                              child: Container(
+                                decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
+                                padding: const EdgeInsets.all(2),
+                                child: const Icon(Icons.close, size: 14, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -194,14 +233,13 @@ class _ListingsScreenState extends State<ListingsScreen> {
                       onPressed: photos.length >= 4
                           ? null
                           : () async {
-                              final picker = ImagePicker();
-                              final picked = await picker.pickMultiImage(imageQuality: 85);
-                              if (picked.isNotEmpty) {
-                                setSt(() {
-                                  for (final p in picked) {
-                                    if (photos.length < 4) photos.add(File(p.path));
-                                  }
-                                });
+                              final edited = await SalyaPhotoPicker.pickAndEdit(
+                                ctx,
+                                mode: SalyaCropMode.post,
+                                title: 'İlan Fotoğrafı Ekle',
+                              );
+                              if (edited != null && photos.length < 4) {
+                                setSt(() => photos.add(edited));
                               }
                             },
                     ),
@@ -210,17 +248,31 @@ class _ListingsScreenState extends State<ListingsScreen> {
                       label: 'Onaya Gönder',
                       loading: sending,
                       onPressed: () async {
-                        setSt(() => sending = true);
+                        final title = titleCtrl.text.trim();
+                        final desc = descCtrl.text.trim();
+                        if (title.length < 3) {
+                          setSt(() => formError = 'Başlık en az 3 karakter olmalıdır.');
+                          return;
+                        }
+                        if (desc.length < 5) {
+                          setSt(() => formError = 'Açıklama en az 5 karakter olmalıdır.');
+                          return;
+                        }
+                        setSt(() {
+                          sending = true;
+                          formError = null;
+                        });
                         try {
+                          final cleanPrice = priceCtrl.text.trim().replaceAll(RegExp(r'[^0-9]'), '');
                           await widget.api.postMultipart(
                             '/api/v1/listings',
                             fields: {
                               'listingType': 'PRODUCT',
                               'category': category,
                               'condition': condition,
-                              'title': titleCtrl.text.trim(),
-                              'priceTry': priceCtrl.text.trim().isEmpty ? '0' : priceCtrl.text.trim(),
-                              'description': descCtrl.text.trim(),
+                              'title': title,
+                              'priceTry': cleanPrice.isEmpty ? '0' : cleanPrice,
+                              'description': desc,
                               'isSwap': 'false',
                             },
                             imageFiles: photos,
@@ -233,8 +285,10 @@ class _ListingsScreenState extends State<ListingsScreen> {
                             );
                           }
                         } catch (e) {
-                          setSt(() => sending = false);
-                          if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                          setSt(() {
+                            sending = false;
+                            formError = e.toString().replaceFirst('Exception: ', '');
+                          });
                         }
                       },
                     ),
