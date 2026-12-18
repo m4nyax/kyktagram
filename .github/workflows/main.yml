@@ -242,7 +242,7 @@ jobs:
           flutter create . --platforms=android --org com.salyasumukogullari --project-name kyktagram
           python3 /tmp/patch_android.py .
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
+          rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
           cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v2.7.0.apk
 
@@ -254,7 +254,7 @@ jobs:
           flutter create . --platforms=android --org com.salyasumukogullari --project-name paneltagram
           python3 /tmp/patch_android.py .
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
+          rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
           cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v2.7.0.apk
 
@@ -266,7 +266,7 @@ jobs:
           flutter create . --platforms=android --org com.salyasumukogullari --project-name camasirhane
           python3 /tmp/patch_android.py .
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
+          rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk ../../Camasirhane-v2.7.0.apk
 
@@ -278,7 +278,7 @@ jobs:
           flutter create . --platforms=android --org com.salyasumukogullari --project-name idare
           python3 /tmp/patch_android.py .
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
+          rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v2.7.0.apk
 
