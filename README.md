@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./logo.jpeg" alt="Salyasümükoğulları Studio Logo" width="140" />
+
 # SALYASÜMÜKOĞULLARI STUDIO
 
 **Sade tasarım. Sıfır gereksiz yük. Gerçek sorunlara pratik çözümler.**
