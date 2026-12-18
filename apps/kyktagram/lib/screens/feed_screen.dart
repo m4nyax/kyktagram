@@ -21,6 +21,7 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> _posts = [];
+  final Set<String> _viewedPostIds = {};
   List<dynamic> _stories = [];
   List<dynamic> _announcements = [];
   bool _loading = true;
@@ -417,7 +418,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                     (_announcements.first['body'] as String?) ?? '',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.75)),
+                                    style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.75)),
                                   ),
                                 ],
                               ),
@@ -463,17 +464,20 @@ class _FeedScreenState extends State<FeedScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(right: 12),
                           child: GestureDetector(
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => StoryViewerScreen(
-                                  api: widget.api,
-                                  realtime: widget.realtime,
-                                  stories: _stories,
-                                  initialIndex: i - 1,
+                            onTap: () async {
+                              final changed = await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => StoryViewerScreen(
+                                    api: widget.api,
+                                    realtime: widget.realtime,
+                                    stories: _stories,
+                                    initialIndex: i - 1,
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                              if (changed == true) _load(silent: true);
+                            },
                             child: Column(
                               children: [
                                 Container(
@@ -549,7 +553,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text('@${p['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                                          Text('${p['dorm_name'] ?? ''}${(p['block_room'] as String?)?.isNotEmpty == true ? ' · Oda ${p['block_room']}' : ''}', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                          Text('${p['dorm_name'] ?? ''}${(p['block_room'] as String?)?.isNotEmpty == true ? ' · Oda ${p['block_room']}' : ''}', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                                           if ((p['custom_badge'] as String?)?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 3), child: SalyaBadge(p['custom_badge'] as String, inverted: true)),
                                         ],
                                       ),
@@ -578,7 +582,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                 if (fullUrls.length > 1)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 4),
-                                    child: Text('${fullUrls.length} fotoğraf (büyütmek için dokun, yana kaydır)', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.55))),
+                                    child: Text('${fullUrls.length} fotoğraf (büyütmek için dokun, yana kaydır)', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.55))),
                                   ),
                               ],
                               if ((p['caption'] as String?)?.isNotEmpty == true) ...[
@@ -629,7 +633,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                           ),
                                         );
                                       }),
-                                      Text('Toplam $total oy', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.55))),
+                                      Text('Toplam $total oy', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.55))),
                                     ],
                                   );
                                 }),
@@ -655,6 +659,10 @@ class _FeedScreenState extends State<FeedScreen> {
                                     onPressed: () => _openComments(p['id'] as String),
                                   ),
                                   Text('${p['comments_count'] ?? 0}'),
+                                  const SizedBox(width: 14),
+                                  const Icon(Icons.visibility_outlined, size: 18),
+                                  const SizedBox(width: 4),
+                                  Text('${p['view_count'] ?? 0}', style: const TextStyle(fontSize: 13)),
                                   const Spacer(),
                                   IconButton(
                                     icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),

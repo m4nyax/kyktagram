@@ -157,7 +157,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Colors.red.withOpacity(0.12),
+                      color: Colors.red.withValues(alpha: 0.12),
                       border: Border.all(color: Colors.redAccent),
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -438,7 +438,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                     const SizedBox(height: 6),
                                     Text(
                                       '${l['pricing_note'] ?? ''} ${(l['availability_hours'] as String?)?.isNotEmpty == true ? '· Saat: ${l['availability_hours']}' : ''}'.trim(),
-                                      style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.7)),
+                                      style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7)),
                                     ),
                                   ],
                                   if (urls.isNotEmpty) ...[

@@ -178,7 +178,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onPressed: () => showSalyaUpdateDialog(
                           context,
                           api: widget.api,
-                          currentVersion: '2.8.0',
+                          currentVersion: kSalyaAppVersion,
                           appKeyword: 'kyktagram',
                         ),
                       ),

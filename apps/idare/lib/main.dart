@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import 'services/update_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -103,7 +104,7 @@ class _IdareLoginScreenState extends State<IdareLoginScreen> {
                 const SizedBox(height: 12),
                 Text('KYK İdare Yönetim', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
                 const SizedBox(height: 4),
-                Text('Ahmet Bican Erkek KYK · Salyasümükoğulları Studio', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                Text('Ahmet Bican Erkek KYK · Salyasümükoğulları Studio', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                 const SizedBox(height: 24),
                 TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı / E-posta')),
                 const SizedBox(height: 12),
@@ -159,6 +160,7 @@ class IdareHomeMenu extends StatelessWidget {
         title: const Text('Yurt İdaresi'),
         actions: [
           IconButton(icon: Icon(themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: onToggleTheme),
+          IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: api, currentVersion: kSalyaAppVersion, appKeyword: 'idare')),
           IconButton(icon: const Icon(Icons.logout), onPressed: onLogout),
         ],
       ),
@@ -182,9 +184,9 @@ class IdareHomeMenu extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: cs.onSurface.withOpacity(0.08),
+                    color: cs.onSurface.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: cs.onSurface.withOpacity(0.16)),
+                    border: Border.all(color: cs.onSurface.withValues(alpha: 0.16)),
                   ),
                   child: Icon(it['icon'] as IconData, color: cs.onSurface),
                 ),
@@ -194,11 +196,11 @@ class IdareHomeMenu extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(it['title'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface)),
-                      Text(it['sub'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                      Text(it['sub'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right, color: cs.onSurface.withOpacity(0.6)),
+                Icon(Icons.chevron_right, color: cs.onSurface.withValues(alpha: 0.6)),
               ],
             ),
           );
@@ -308,6 +310,119 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
     );
   }
 
+  Future<void> _openCreateDialog() async {
+    final c1 = TextEditingController();
+    final c2 = TextEditingController();
+    final c3 = TextEditingController();
+    String title = 'Yeni Kayıt';
+    String l1 = 'Başlık';
+    String l2 = 'Açıklama';
+    String? l3;
+    if (widget.moduleId == 'menu') {
+      title = 'Günün Menüsünü Güncelle';
+      l1 = 'Kahvaltı (virgülle ayırın)';
+      l2 = 'Akşam Yemeği (virgülle ayırın)';
+      l3 = 'Not (opsiyonel)';
+    } else if (widget.moduleId == 'announcements') {
+      title = 'Yeni Resmi Duyuru';
+      l1 = 'Duyuru Başlığı';
+      l2 = 'Duyuru Metni';
+    } else if (widget.moduleId == 'polls') {
+      title = 'Yeni Yurt Anketi';
+      l1 = 'Anket Sorusu';
+      l2 = 'Seçenekler (virgülle ayırın, en az 2)';
+    } else if (widget.moduleId == 'shuttle') {
+      title = 'Yeni Dolmuş / Ring Hattı';
+      l1 = 'Hat Adı (örn: KYK → Biga)';
+      l2 = 'Saatler (virgülle: 08:00, 09:00)';
+      l3 = 'Yön / Kalkış Noktası';
+    }
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: c1, decoration: InputDecoration(labelText: l1)),
+              const SizedBox(height: 8),
+              TextField(controller: c2, maxLines: 3, decoration: InputDecoration(labelText: l2)),
+              if (l3 != null) ...[
+                const SizedBox(height: 8),
+                TextField(controller: c3, decoration: InputDecoration(labelText: l3)),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          SalyaButton(
+            label: 'Kaydet',
+            onPressed: () async {
+              try {
+                if (widget.moduleId == 'menu') {
+                  await widget.api.post('/api/v1/idare/menu', {
+                    'breakfast': c1.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+                    'dinner': c2.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+                    'note': c3.text.trim(),
+                  });
+                } else if (widget.moduleId == 'announcements') {
+                  await widget.api.post('/api/v1/idare/announcements', {'title': c1.text.trim(), 'body': c2.text.trim()});
+                } else if (widget.moduleId == 'polls') {
+                  await widget.api.post('/api/v1/idare/polls', {
+                    'question': c1.text.trim(),
+                    'options': c2.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+                  });
+                } else if (widget.moduleId == 'shuttle') {
+                  await widget.api.post('/api/v1/idare/shuttle', {
+                    'routeName': c1.text.trim(),
+                    'times': c2.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+                    'direction': c3.text.trim(),
+                  });
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                _load();
+              } catch (e) {
+                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _respondItemDialog(Map<String, dynamic> it) async {
+    final noteCtrl = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yanıtla / Çözüldü İşaretle'),
+        content: TextField(controller: noteCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'İdare Yanıtı')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          SalyaButton(
+            label: 'Kaydet',
+            onPressed: () async {
+              try {
+                if (widget.moduleId == 'tickets') {
+                  await widget.api.patch('/api/v1/idare/tickets/${it['id']}', {'status': 'RESOLVED', 'staffNote': noteCtrl.text.trim()});
+                } else if (widget.moduleId == 'feedback') {
+                  await widget.api.patch('/api/v1/idare/feedback/${it['id']}', {'status': 'RESOLVED', 'adminReply': noteCtrl.text.trim()});
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                _load();
+              } catch (e) {
+                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -315,6 +430,12 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
+          if (['menu', 'announcements', 'polls', 'shuttle'].contains(widget.moduleId))
+            IconButton(
+              icon: const Icon(Icons.add_circle_outline),
+              tooltip: 'Yeni Ekle / Güncelle',
+              onPressed: _openCreateDialog,
+            ),
           if (widget.moduleId != 'notify') IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
@@ -391,10 +512,33 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(headline, style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurface)),
+                            Row(
+                              children: [
+                                Expanded(child: Text(headline, style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurface))),
+                                if (widget.moduleId == 'tickets' || widget.moduleId == 'feedback')
+                                  IconButton(
+                                    icon: const Icon(Icons.reply_outlined, size: 18),
+                                    tooltip: 'Yanıtla / Çözüldü',
+                                    onPressed: () => _respondItemDialog(it),
+                                  ),
+                                if (['announcements', 'polls', 'shuttle'].contains(widget.moduleId) && it['id'] != null)
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, size: 18),
+                                    tooltip: 'Sil',
+                                    onPressed: () async {
+                                      try {
+                                        await widget.api.delete('/api/v1/idare/${widget.moduleId}/${it['id']}');
+                                        _load();
+                                      } catch (e) {
+                                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                                      }
+                                    },
+                                  ),
+                              ],
+                            ),
                             if (detail.trim().isNotEmpty) ...[
                               const SizedBox(height: 4),
-                              Text(detail, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.75))),
+                              Text(detail, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.75))),
                             ],
                           ],
                         ),

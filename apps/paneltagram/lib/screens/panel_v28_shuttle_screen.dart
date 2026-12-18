@@ -310,7 +310,7 @@ class _PanelShuttleMgmtScreenState extends State<PanelShuttleMgmtScreen> {
                                 children: [
                                   Text('${route!['routeName']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                                   if ('${route['direction'] ?? ''}'.isNotEmpty)
-                                    Text('${route['direction']}', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.7))),
+                                    Text('${route['direction']}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7))),
                                 ],
                               ),
                             ),
@@ -382,14 +382,14 @@ class _PanelShuttleMgmtScreenState extends State<PanelShuttleMgmtScreen> {
                                   fontSize: 16,
                                   fontWeight: FontWeight.w900,
                                   decoration: active ? null : TextDecoration.lineThrough,
-                                  color: active ? cs.onSurface : cs.onSurface.withOpacity(0.4),
+                                  color: active ? cs.onSurface : cs.onSurface.withValues(alpha: 0.4),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   note.isNotEmpty ? note : (active ? 'Aktif sefer' : 'Pasif / İptal'),
-                                  style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65)),
+                                  style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
                                 ),
                               ),
                               Switch(

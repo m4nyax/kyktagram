@@ -81,7 +81,7 @@ class _LegalDocumentsScreenState extends State<LegalDocumentsScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    border: Border.all(color: cs.onSurface.withOpacity(0.25)),
+                    border: Border.all(color: cs.onSurface.withValues(alpha: 0.25)),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
@@ -103,7 +103,7 @@ class _LegalDocumentsScreenState extends State<LegalDocumentsScreen> {
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
-                      border: Border.all(color: cs.onSurface.withOpacity(0.18)),
+                      border: Border.all(color: cs.onSurface.withValues(alpha: 0.18)),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ExpansionTile(
@@ -121,7 +121,7 @@ class _LegalDocumentsScreenState extends State<LegalDocumentsScreen> {
                             style: TextStyle(
                               fontSize: 13,
                               height: 1.5,
-                              color: cs.onSurface.withOpacity(0.88),
+                              color: cs.onSurface.withValues(alpha: 0.88),
                             ),
                           ),
                         ),

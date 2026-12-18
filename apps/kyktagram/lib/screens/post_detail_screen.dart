@@ -158,7 +158,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text((p['display_name'] as String?) ?? '@${p['username']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                                        Text('@${p['username']}', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.6))),
+                                        Text('@${p['username']}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6))),
                                         if ((p['custom_badge'] as String?)?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 2), child: SalyaBadge(p['custom_badge'] as String, inverted: true)),
                                       ],
                                     ),
@@ -184,7 +184,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                               if (urls.length > 1)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
-                                  child: Text('${urls.length} fotoğraf · Yakınlaştırmak için dokun', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                  child: Text('${urls.length} fotoğraf · Yakınlaştırmak için dokun', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                                 ),
                               const SizedBox(height: 12),
                             ],
@@ -219,7 +219,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                             const Text('Yorumlar', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                             const SizedBox(height: 8),
                             if (_comments.isEmpty)
-                              Text('İlk yorumu sen yaz.', style: TextStyle(color: cs.onSurface.withOpacity(0.6)))
+                              Text('İlk yorumu sen yaz.', style: TextStyle(color: cs.onSurface.withValues(alpha: 0.6)))
                             else
                               ..._comments.map((raw) {
                                 final c = raw as Map<String, dynamic>;

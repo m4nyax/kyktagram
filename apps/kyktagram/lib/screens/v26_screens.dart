@@ -238,7 +238,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                       child: Text(
                                         'SIRADAKİ OTOBÜS · ${_dayLabels[_dayType]?.toUpperCase() ?? ''}',
                                         style: TextStyle(
-                                          color: cs.surface.withOpacity(0.72),
+                                          color: cs.surface.withValues(alpha: 0.72),
                                           fontSize: 11,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 0.7,
@@ -280,7 +280,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
-                                        border: Border.all(color: cs.surface.withOpacity(0.4)),
+                                        border: Border.all(color: cs.surface.withValues(alpha: 0.4)),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
@@ -306,7 +306,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                     const SizedBox(height: 4),
                                     Text(
                                       'İlk sefer: ${trips.first['time']}',
-                                      style: TextStyle(color: cs.surface.withOpacity(0.75), fontSize: 13),
+                                      style: TextStyle(color: cs.surface.withValues(alpha: 0.75), fontSize: 13),
                                     ),
                                   ],
                                 ],
@@ -314,7 +314,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                   const SizedBox(height: 10),
                                   Text(
                                     '${selectedRoute!['direction']}',
-                                    style: TextStyle(color: cs.surface.withOpacity(0.75), fontSize: 12),
+                                    style: TextStyle(color: cs.surface.withValues(alpha: 0.75), fontSize: 12),
                                   ),
                                 ],
                               ],
@@ -330,7 +330,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                               const Spacer(),
                               Text(
                                 '${trips.where((t) => t['active'] != false).length} aktif sefer',
-                                style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.6)),
+                                style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6)),
                               ),
                             ],
                           ),
@@ -339,7 +339,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                             Container(
                               padding: const EdgeInsets.all(20),
                               decoration: BoxDecoration(
-                                border: Border.all(color: cs.onSurface.withOpacity(0.18)),
+                                border: Border.all(color: cs.onSurface.withValues(alpha: 0.18)),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: const Center(child: Text('Bu gün tipi için sefer tanımlanmamış.')),
@@ -372,13 +372,13 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                 final fgColor = isNext
                                     ? cs.surface
                                     : (!active || isPast)
-                                        ? cs.onSurface.withOpacity(0.32)
+                                        ? cs.onSurface.withValues(alpha: 0.32)
                                         : cs.onSurface;
                                 final borderColor = isNext
                                     ? cs.onSurface
                                     : (!active || isPast)
-                                        ? cs.onSurface.withOpacity(0.14)
-                                        : cs.onSurface.withOpacity(0.35);
+                                        ? cs.onSurface.withValues(alpha: 0.14)
+                                        : cs.onSurface.withValues(alpha: 0.35);
 
                                 return Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
@@ -405,7 +405,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            color: fgColor.withOpacity(isNext ? 0.85 : 0.75),
+                                            color: fgColor.withValues(alpha: isNext ? 0.85 : 0.75),
                                             fontSize: 10,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -420,17 +420,17 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                border: Border.all(color: cs.onSurface.withOpacity(0.18)),
+                                border: Border.all(color: cs.onSurface.withValues(alpha: 0.18)),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Row(
                                 children: [
-                                  Icon(Icons.info_outline, size: 18, color: cs.onSurface.withOpacity(0.7)),
+                                  Icon(Icons.info_outline, size: 18, color: cs.onSurface.withValues(alpha: 0.7)),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
                                       '${selectedRoute!['note']}',
-                                      style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.75)),
+                                      style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.75)),
                                     ),
                                   ),
                                 ],
@@ -541,7 +541,7 @@ class _FavoriteMealsSheetContentState extends State<_FavoriteMealsSheetContent> 
             const SizedBox(height: 4),
             Text(
               'Sevdiğin yemek adını ekle (ör: mercimek, köfte, börek). Menüde çıktığı gün sabah 08:00’de bildirim alırsın.',
-              style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65)),
+              style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
             ),
             const SizedBox(height: 14),
             Row(
@@ -572,7 +572,7 @@ class _FavoriteMealsSheetContentState extends State<_FavoriteMealsSheetContent> 
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
                   'Henüz favori yemek eklemedin.',
-                  style: TextStyle(color: cs.onSurface.withOpacity(0.6)),
+                  style: TextStyle(color: cs.onSurface.withValues(alpha: 0.6)),
                 ),
               )
             else

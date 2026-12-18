@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import 'services/update_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -106,7 +109,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                 const SizedBox(height: 12),
                 Text('KYK Çamaşır Görevlisi', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
                 const SizedBox(height: 4),
-                Text('Salyasümükoğulları Studio · Görevli Paneli', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                Text('Salyasümükoğulları Studio · Görevli Paneli', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                 const SizedBox(height: 24),
                 TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'Görevli Kullanıcı Adı')),
                 const SizedBox(height: 12),
@@ -175,6 +178,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
       if (ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY' && mounted) _load();
     });
     SalyaPushService.syncToken(api: widget.api, appName: 'camasirhane');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'camasirhane', silentIfUpToDate: true);
+    });
   }
 
   @override
@@ -260,44 +266,98 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     );
   }
 
+  Future<void> _resetStudentQuota(String userId, String username) async {
+    try {
+      await widget.api.post('/api/v1/laundry/staff/quota-reset', {
+        'userId': userId,
+        'reason': 'Görevli mobil panelinden haftalık hak sıfırlandı',
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('@$username için haftalık randevu hakkı sıfırlandı.')));
+      }
+      _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   Future<void> _addLostItemDialog() async {
     final machCtrl = TextEditingController();
     final typeCtrl = TextEditingController();
     final descCtrl = TextEditingController();
+    File? pickedPhoto;
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Unutulan Eşya Bildir'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: machCtrl, decoration: const InputDecoration(labelText: 'Makine (örn: Yıkama 2)')),
-            const SizedBox(height: 8),
-            TextField(controller: typeCtrl, decoration: const InputDecoration(labelText: 'Eşya Türü (örn: Siyah Tişört)')),
-            const SizedBox(height: 8),
-            TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Açıklama')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('Unutulan Eşya Bildir'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: machCtrl, decoration: const InputDecoration(labelText: 'Makine (örn: Yıkama 2)')),
+                const SizedBox(height: 8),
+                TextField(controller: typeCtrl, decoration: const InputDecoration(labelText: 'Eşya Türü (örn: Siyah Tişört)')),
+                const SizedBox(height: 8),
+                TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Açıklama')),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                        label: Text(pickedPhoto == null ? 'Fotoğraf Çek' : 'Fotoğraf Değiştir'),
+                        onPressed: () async {
+                          final xf = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 80);
+                          if (xf != null) setSt(() => pickedPhoto = File(xf.path));
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      icon: const Icon(Icons.photo_library_outlined),
+                      tooltip: 'Galeriden Seç',
+                      onPressed: () async {
+                        final xf = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80);
+                        if (xf != null) setSt(() => pickedPhoto = File(xf.path));
+                      },
+                    ),
+                  ],
+                ),
+                if (pickedPhoto != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Fotoğraf seçildi', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            SalyaButton(
+              label: 'Gönder',
+              onPressed: () async {
+                try {
+                  final fields = {
+                    'machineLabel': machCtrl.text.trim(),
+                    'itemType': typeCtrl.text.trim(),
+                    'description': descCtrl.text.trim(),
+                    'targetMode': 'AUTO',
+                  };
+                  if (pickedPhoto != null) {
+                    await widget.api.postMultipart('/api/v1/laundry/staff/lost-items', fields: fields, files: [pickedPhoto!], fileField: 'photo');
+                  } else {
+                    await widget.api.post('/api/v1/laundry/staff/lost-items', fields);
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _load();
+                } catch (e) {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+                }
+              },
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          SalyaButton(
-            label: 'Gönder',
-            onPressed: () async {
-              try {
-                await widget.api.post('/api/v1/laundry/staff/lost-items', {
-                  'machineLabel': machCtrl.text.trim(),
-                  'itemType': typeCtrl.text.trim(),
-                  'description': descCtrl.text.trim(),
-                  'targetMode': 'AUTO',
-                });
-                if (ctx.mounted) Navigator.pop(ctx);
-                _load();
-              } catch (e) {
-                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
-              }
-            },
-          ),
-        ],
       ),
     );
   }
@@ -310,6 +370,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
         title: const Text('Çamaşırhane Görevlisi'),
         actions: [
           IconButton(icon: Icon(widget.themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: widget.onToggleTheme),
+          IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'camasirhane')),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
         ],
@@ -383,6 +444,12 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                                   ),
                                 ),
                                 SalyaBadge('${b['status']}'),
+                                if (b['user_id'] != null)
+                                  IconButton(
+                                    icon: const Icon(Icons.restart_alt, size: 20),
+                                    tooltip: 'Haftalık Hakkı Sıfırla',
+                                    onPressed: () => _resetStudentQuota('${b['user_id']}', '${b['username'] ?? ''}'),
+                                  ),
                               ],
                             ),
                           ),

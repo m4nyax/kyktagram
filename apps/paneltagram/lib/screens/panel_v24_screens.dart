@@ -510,7 +510,7 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                               showCheckmark: false,
                               selectedColor: cs.onSurface,
                               backgroundColor: cs.surface,
-                              side: BorderSide(color: cs.onSurface.withOpacity(sel ? 1.0 : 0.25)),
+                              side: BorderSide(color: cs.onSurface.withValues(alpha: sel ? 1.0 : 0.25)),
                               onSelected: (_) {
                                 setState(() => _selectedDayOfWeek = val);
                                 _load();

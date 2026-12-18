@@ -226,7 +226,7 @@ class _AuthScreenState extends State<AuthScreen> {
             Text(
               'Ahmet Bican Erkek KYK · Salyasümükoğulları Studio',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65)),
+              style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
             ),
             const SizedBox(height: 20),
 
@@ -321,7 +321,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ],
             if (_info != null) ...[
               const SizedBox(height: 12),
-              Text(_info!, style: TextStyle(color: cs.onSurface.withOpacity(0.85), fontSize: 13)),
+              Text(_info!, style: TextStyle(color: cs.onSurface.withValues(alpha: 0.85), fontSize: 13)),
             ],
             const SizedBox(height: 16),
             SalyaButton(

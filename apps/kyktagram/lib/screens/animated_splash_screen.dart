@@ -126,12 +126,12 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen> with Single
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(28),
                               border: Border.all(
-                                color: fg.withOpacity(0.18 + tLogo * 0.25),
+                                color: fg.withValues(alpha: 0.18 + tLogo * 0.25),
                                 width: 1.5,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: fg.withOpacity(isDark ? 0.14 * tLogo : 0.08 * tLogo),
+                                  color: fg.withValues(alpha: isDark ? 0.14 * tLogo : 0.08 * tLogo),
                                   blurRadius: 24,
                                   spreadRadius: 1,
                                 ),

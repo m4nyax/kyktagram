@@ -212,7 +212,7 @@ class _MenuScreenState extends State<MenuScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text((_menu?['dormName'] as String?) ?? 'Ahmet Bican Erkek KYK', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                                  Text('Tarih: ${_menu?['menuDate'] ?? ''}', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.6))),
+                                  Text('Tarih: ${_menu?['menuDate'] ?? ''}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6))),
                                   if (source == 'AUTO_YURTMENU')
                                     const Padding(
                                       padding: EdgeInsets.only(top: 4),
@@ -235,7 +235,7 @@ class _MenuScreenState extends State<MenuScreen> {
                                     const Text(' / 5', style: TextStyle(fontSize: 12)),
                                   ],
                                 ),
-                                Text('$count öğrenci oyladı', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                Text('$count öğrenci oyladı', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                               ],
                             ),
                           ],
@@ -313,7 +313,7 @@ class _MenuScreenState extends State<MenuScreen> {
                   ),
                   const SizedBox(height: 12),
                   if (comments.isEmpty)
-                    Text('Henüz yorum yapılmadı.', style: TextStyle(color: cs.onSurface.withOpacity(0.6)))
+                    Text('Henüz yorum yapılmadı.', style: TextStyle(color: cs.onSurface.withValues(alpha: 0.6)))
                   else
                     ...comments.map((raw) {
                       final c = raw as Map<String, dynamic>;

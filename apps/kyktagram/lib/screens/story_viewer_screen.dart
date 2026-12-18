@@ -39,6 +39,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
   void initState() {
     super.initState();
     _index = widget.initialIndex.clamp(0, widget.stories.length - 1);
+    _recordView();
     _startTimer();
   }
 
@@ -66,6 +67,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
         _index++;
         _progress = 0.0;
       });
+      _recordView();
     } else {
       _timer?.cancel();
       if (mounted) Navigator.of(context).pop();
@@ -78,6 +80,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
         _index--;
         _progress = 0.0;
       });
+      _recordView();
     } else {
       setState(() => _progress = 0.0);
     }
@@ -100,6 +103,91 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     } finally {
       if (mounted) setState(() => _sendingReply = false);
     }
+  }
+
+  Future<void> _recordView() async {
+    if (widget.stories.isEmpty) return;
+    final s = widget.stories[_index] as Map<String, dynamic>;
+    final sid = s['id']?.toString();
+    if (sid == null || sid.isEmpty) return;
+    try {
+      final res = await widget.api.post('/api/v1/stories/$sid/view', {});
+      if (mounted && res['viewCount'] != null) {
+        setState(() => s['view_count'] = res['viewCount']);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openViewersSheet(String storyId) async {
+    setState(() => _paused = true);
+    List<dynamic> viewers = [];
+    String? err;
+    try {
+      final res = await widget.api.get('/api/v1/stories/$storyId/viewers');
+      viewers = (res['viewers'] as List?) ?? [];
+    } catch (e) {
+      err = e.toString();
+    }
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Hikayeyi Görenler (${viewers.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              if (err != null)
+                Text(err, style: const TextStyle(fontSize: 13))
+              else if (viewers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('Henüz kimse görmedi.', style: TextStyle(fontSize: 13)),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: viewers.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, idx) {
+                      final v = viewers[idx] as Map<String, dynamic>;
+                      final av = widget.api.resolveMediaUrl(v['avatarUrl'] as String?);
+                      final uname = (v['username'] as String?) ?? '';
+                      final dname = (v['displayName'] as String?) ?? uname;
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: SalyaAvatar(imageUrl: av, fallbackText: uname, radius: 18),
+                        title: Text(dname, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        subtitle: Text('@$uname', style: const TextStyle(fontSize: 12)),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ProfileScreen(
+                                api: widget.api,
+                                realtime: widget.realtime,
+                                userIdOrUsername: (v['id'] as String?) ?? uname,
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted) setState(() => _paused = false);
   }
 
   @override
@@ -260,11 +348,46 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.75),
+                      color: Colors.black.withValues(alpha: 0.75),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: Colors.white24),
                     ),
                     child: Text(caption, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                  ),
+                ),
+
+              if ((s['user_id'] as String?) == widget.api.currentUser?['id'])
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 18,
+                  child: SafeArea(
+                    top: false,
+                    child: Center(
+                      child: InkWell(
+                        onTap: () => _openViewersSheet(s['id'] as String),
+                        borderRadius: BorderRadius.circular(24),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: Colors.white38),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.visibility_outlined, color: Colors.white, size: 18),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${s['view_count'] ?? 0} kişi gördü · Listeyi gör',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
 

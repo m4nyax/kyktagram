@@ -314,7 +314,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text((u['display_name'] as String?) ?? '', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                                      Text('@${u['username']} · ${u['dorm_name'] ?? ''}', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                                      Text('@${u['username']} · ${u['dorm_name'] ?? ''}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                                       const SizedBox(height: 6),
                                       Wrap(
                                         spacing: 6,
@@ -454,7 +454,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                                     ),
                                                   Text(
                                                     '${p['likes_count'] ?? 0} beğeni · ${p['comments_count'] ?? 0} yorum',
-                                                    style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6)),
+                                                    style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6)),
                                                   ),
                                                 ],
                                               ),

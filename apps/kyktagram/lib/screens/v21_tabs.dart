@@ -101,7 +101,7 @@ class LaundryTab extends StatelessWidget {
                 if (status != 'FREE' && m['owner_username'] != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('@${m['owner_username']}', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                    child: Text('@${m['owner_username']}', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                   ),
                 const Spacer(),
                 SizedBox(

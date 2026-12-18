@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
+import 'dm_chat_screen.dart';
 
 /// Gel V2: Kontenjanlı Kadro Tamamlama + Otomatik Yedek Sırası (Waitlist) + Ayrılınca Otomatik Terfi
 class GelScreen extends StatefulWidget {
@@ -104,6 +105,53 @@ class _GelScreenState extends State<GelScreen> {
   void dispose() {
     _wsSub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _sendGelMessage(Map<String, dynamic> ev) async {
+    final msgCtrl = TextEditingController();
+    final sentText = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mesaj Yaz · ${ev['title'] ?? 'Gel İlanı'}'),
+        content: TextField(
+          controller: msgCtrl,
+          maxLines: 3,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Mesajını yaz (doğrudan DM sohbetine gider)...',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          SalyaButton(label: 'Gönder', onPressed: () => Navigator.pop(ctx, msgCtrl.text.trim())),
+        ],
+      ),
+    );
+    if (sentText == null || sentText.isEmpty) return;
+    try {
+      final res = await widget.api.post('/api/v1/gel/${ev['id']}/message', {'message': sentText});
+      final tid = res['threadId']?.toString();
+      final peer = (res['peerUser'] as Map<String, dynamic>?) ?? {};
+      if (mounted && tid != null && tid.isNotEmpty) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DmChatScreen(
+              api: widget.api,
+              realtime: widget.realtime,
+              threadId: tid,
+              peerId: (peer['id'] as String?) ?? (ev['creator_id'] as String?) ?? '',
+              peerUsername: (peer['username'] as String?) ?? (ev['creator_username'] as String?) ?? '',
+              peerDisplayName: peer['display_name'] as String?,
+              peerAvatarUrl: peer['avatar_url'] as String?,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 
   @override
@@ -210,7 +258,16 @@ class _GelScreenState extends State<GelScreen> {
                                       ),
                                     ],
                                   )
-                                else if (myStatus == 'APPROVED' || myStatus == 'WAITLIST')
+                                else
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                                        tooltip: 'İlan Sahibine Mesaj Yaz (DM)',
+                                        onPressed: () => _sendGelMessage(ev),
+                                      ),
+                                      if (myStatus == 'APPROVED' || myStatus == 'WAITLIST')
                                   SalyaButton(
                                     label: myStatus == 'APPROVED' ? 'Kadrodasın (Ayrıl)' : 'Yedektesin (Çık)',
                                     outlined: true,
@@ -250,6 +307,8 @@ class _GelScreenState extends State<GelScreen> {
                                         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
                                       }
                                     },
+                                  ),
+                                    ],
                                   ),
                               ],
                             ),

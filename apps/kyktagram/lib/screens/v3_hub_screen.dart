@@ -314,9 +314,9 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: cs.onSurface.withOpacity(0.08),
+                          color: cs.onSurface.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: cs.onSurface.withOpacity(0.16)),
+                          border: Border.all(color: cs.onSurface.withValues(alpha: 0.16)),
                         ),
                         child: Icon(item['icon'] as IconData, size: 22, color: cs.onSurface),
                       ),
@@ -327,11 +327,11 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                           children: [
                             Text(item['title'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface)),
                             const SizedBox(height: 2),
-                            Text(item['subtitle'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                            Text(item['subtitle'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                           ],
                         ),
                       ),
-                      Icon(Icons.chevron_right, color: cs.onSurface.withOpacity(0.6)),
+                      Icon(Icons.chevron_right, color: cs.onSurface.withValues(alpha: 0.6)),
                     ],
                   ),
                 );
@@ -459,7 +459,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text((ch['name'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                                Text((ch['last_message'] as String?) ?? (ch['description'] as String? ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                                Text((ch['last_message'] as String?) ?? (ch['description'] as String? ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                               ],
                             ),
                           ),
@@ -488,7 +488,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text((p['question'] as String?) ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                                  Text('${p['totalVotes'] ?? 0} oy', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                  Text('${p['totalVotes'] ?? 0} oy', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                                   const SizedBox(height: 10),
                                   ...opts.map((raw) {
                                     final o = raw as Map<String, dynamic>;
@@ -562,7 +562,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                                     Text((n['title'] as String?) ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                                     Text((n['description'] as String?) ?? ''),
                                     const SizedBox(height: 4),
-                                    Text('@${n['username']} (profile gitmek için dokun)', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                    Text('@${n['username']} (profile gitmek için dokun)', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                                   ],
                                 ),
                               );

@@ -196,7 +196,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
                 children: [
                   Text('@${widget.peerUsername}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   if (widget.peerDisplayName != null && widget.peerDisplayName!.isNotEmpty)
-                    Text(widget.peerDisplayName!, style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                    Text(widget.peerDisplayName!, style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                 ],
               ),
             ],
@@ -249,7 +249,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
                                     Icon(
                                       isPending ? Icons.access_time : Icons.done_all,
                                       size: 13,
-                                      color: cs.onPrimary.withOpacity(0.75),
+                                      color: cs.onPrimary.withValues(alpha: 0.75),
                                     ),
                                   ],
                                 ],

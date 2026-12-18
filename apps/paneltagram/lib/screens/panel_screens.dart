@@ -971,7 +971,7 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       SalyaButton(
                         label: 'PanelTagram Güncellemesini Kontrol Et',
                         outlined: true,
-                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.8.0'),
+                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion),
                       ),
                     ],
                   ),

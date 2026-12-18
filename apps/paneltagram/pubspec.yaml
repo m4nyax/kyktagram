@@ -1,6 +1,6 @@
 name: paneltagram
 description: PanelTagram v2.0.0 — KYKTagram Yönetici, Moderasyon ve Sunucu Kontrol Uygulaması
-version: 2.9.0+10
+version: 3.0.0+11
 publish_to: none
 
 environment:

@@ -16,6 +16,7 @@ import 'services/update_dialog.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final api = SalyaApiClient();
+  await SalyaLocalNotifService.init(api: api);
   final themeStr = await api.loadThemeMode();
   runApp(KyktagramApp(api: api, initialThemeMode: themeStr == 'light' ? ThemeMode.light : ThemeMode.dark));
 }
@@ -42,7 +43,7 @@ class _KyktagramAppState extends State<KyktagramApp> {
 
   Future<void> _bootApp() async {
     await Future.wait([
-      SalyaLocalNotifService.init(),
+      SalyaLocalNotifService.init(api: widget.api),
       widget.api.init(),
     ]);
   }
@@ -120,7 +121,7 @@ class _MainShellState extends State<MainShell> {
       showSalyaUpdateDialog(
         context,
         api: widget.api,
-        currentVersion: '2.9.0',
+        currentVersion: kSalyaAppVersion,
         appKeyword: 'kyktagram',
         silentIfUpToDate: true,
       );
