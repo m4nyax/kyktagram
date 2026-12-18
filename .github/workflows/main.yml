@@ -235,25 +235,29 @@ jobs:
 
               open(gf, 'w', encoding='utf-8').write(g)
 
-          # 7. Firebase google-services.json + GMS Gradle Eklentisi (varsa otomatik etkinleştirilir)
+          # 7. Firebase google-services.json + GMS Gradle Eklentisi (Groovy + Kotlin DSL uyumlu)
           gs_path = os.path.join(app_dir, 'android/app/google-services.json')
+          gs_bak = os.path.join(app_dir, 'firebase/google-services.json')
+          if not os.path.exists(gs_path) and os.path.exists(gs_bak):
+              os.makedirs(os.path.dirname(gs_path), exist_ok=True)
+              shutil.copy(gs_bak, gs_path)
           if os.path.exists(gs_path):
-              print(f"[OK] Firebase google-services.json bulundu: {gs_path}")
+              print(f"[OK] Firebase google-services.json aktif: {gs_path}")
               for rgf in glob.glob(os.path.join(app_dir, 'android/settings.gradle*')):
                   stxt = open(rgf, 'r', encoding='utf-8').read()
                   if 'com.google.gms.google-services' not in stxt and 'plugins {' in stxt:
-                      stxt = stxt.replace('plugins {', 'plugins {
-    id "com.google.gms.google-services" version "4.4.2" apply false', 1)
+                      if rgf.endswith('.kts'):
+                          stxt = stxt.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services") version "4.4.2" apply false', 1)
+                      else:
+                          stxt = stxt.replace('plugins {', 'plugins {\n    id "com.google.gms.google-services" version "4.4.2" apply false', 1)
                       open(rgf, 'w', encoding='utf-8').write(stxt)
               for agf in glob.glob(os.path.join(app_dir, 'android/app/build.gradle*')):
                   atxt = open(agf, 'r', encoding='utf-8').read()
                   if 'com.google.gms.google-services' not in atxt:
                       if agf.endswith('.kts'):
-                          atxt = atxt.replace('id("dev.flutter.flutter-gradle-plugin")', 'id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")', 1)
+                          atxt = atxt.replace('id("dev.flutter.flutter-gradle-plugin")', 'id("dev.flutter.flutter-gradle-plugin")\n    id("com.google.gms.google-services")', 1)
                       else:
-                          atxt = atxt.replace('id "dev.flutter.flutter-gradle-plugin"', 'id "dev.flutter.flutter-gradle-plugin"
-    id "com.google.gms.google-services"', 1)
+                          atxt = atxt.replace('id "dev.flutter.flutter-gradle-plugin"', 'id "dev.flutter.flutter-gradle-plugin"\n    id "com.google.gms.google-services"', 1)
                       open(agf, 'w', encoding='utf-8').write(atxt)
           else:
               print(f"[UYARI] {gs_path} bulunamadı — APK WebSocket yerel bildirim modunda derleniyor.")
