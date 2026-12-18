@@ -777,6 +777,30 @@ function runMigrations(db) {
   safeAlter(db, "ALTER TABLE users ADD COLUMN custom_badge TEXT DEFAULT ''");
   safeAlter(db, "ALTER TABLE users ADD COLUMN staff_role TEXT DEFAULT ''");
   safeAlter(db, 'ALTER TABLE laundry_machines ADD COLUMN is_out_of_order INTEGER NOT NULL DEFAULT 0');
+  safeAlter(db, 'ALTER TABLE laundry_periods ADD COLUMN day_of_week INTEGER NOT NULL DEFAULT -1');
+  safeAlter(db, 'ALTER TABLE users ADD COLUMN terms_accepted_at TEXT');
+  safeAlter(db, "ALTER TABLE users ADD COLUMN terms_version TEXT DEFAULT ''");
+  safeAlter(db, 'ALTER TABLE users ADD COLUMN kvkk_accepted_at TEXT');
+  safeAlter(db, "ALTER TABLE users ADD COLUMN kvkk_version TEXT DEFAULT ''");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_favorite_meals (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      keyword TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_fav_meals_user ON user_favorite_meals(user_id);
+    CREATE TABLE IF NOT EXISTS shuttle_routes (
+      id TEXT PRIMARY KEY,
+      route_name TEXT NOT NULL,
+      direction TEXT DEFAULT '',
+      departure_times_json TEXT NOT NULL DEFAULT '[]',
+      note TEXT DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      updated_at TEXT NOT NULL
+    );
+  `);
 }
 
 function initDatabase(customDbPath = null) {
@@ -904,6 +928,32 @@ function seedInitialData(db) {
       const e = `${String(h + 1).padStart(2, '0')}:00`;
       insertPeriod.run(`lpr_${String(h).padStart(2, '0')}`, `${s} - ${e} Seansı`, s, e, h - 7, now, now);
     }
+  }
+
+  const existingShuttle = db.prepare('SELECT id FROM shuttle_routes LIMIT 1').get();
+  if (!existingShuttle) {
+    const insS = db.prepare(`
+      INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, note, is_active, sort_order, updated_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    `);
+    insS.run(
+      'sht_kampus',
+      'KYK → Kampüs (İİBF / Müh.)',
+      'Ahmet Bican Erkek KYK Kalkış',
+      JSON.stringify(['07:45', '08:15', '08:45', '09:30', '10:30', '11:30', '12:30', '13:30', '14:30', '15:30', '16:30', '17:30', '18:30', '19:30']),
+      'Başlangıç örnek saatleridir — PanelTagram üzerinden güncel saatlere göre düzenlenebilir.',
+      1,
+      now
+    );
+    insS.run(
+      'sht_biga',
+      'KYK → Biga Merkez',
+      'Ahmet Bican Erkek KYK Kalkış',
+      JSON.stringify(['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00']),
+      'Başlangıç örnek saatleridir — PanelTagram üzerinden güncel saatlere göre düzenlenebilir.',
+      2,
+      now
+    );
   }
 
   const existingStaff = db.prepare('SELECT id FROM laundry_staff LIMIT 1').get();

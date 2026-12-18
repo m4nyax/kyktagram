@@ -329,14 +329,40 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                   }),
                 ],
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    ChoiceChip(label: const Text('Bugün'), selected: _dayOffset == 0, onSelected: (_) { setState(() => _dayOffset = 0); _load(); }),
-                    const SizedBox(width: 8),
-                    ChoiceChip(label: const Text('Yarın'), selected: _dayOffset == 1, onSelected: (_) { setState(() => _dayOffset = 1); _load(); }),
-                    const SizedBox(width: 8),
-                    ChoiceChip(label: Text(_dateKeyForOffset(2).substring(5)), selected: _dayOffset == 2, onSelected: (_) { setState(() => _dayOffset = 2); _load(); }),
-                  ],
+                Builder(
+                  builder: (ctx) {
+                    final cs = Theme.of(ctx).colorScheme;
+                    Widget dayChip(String text, int offset) {
+                      final sel = _dayOffset == offset;
+                      return ChoiceChip(
+                        label: Text(
+                          text,
+                          style: TextStyle(
+                            color: sel ? cs.surface : cs.onSurface,
+                            fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                        selected: sel,
+                        showCheckmark: false,
+                        selectedColor: cs.onSurface,
+                        backgroundColor: cs.surface,
+                        side: BorderSide(color: cs.onSurface.withOpacity(sel ? 1.0 : 0.25)),
+                        onSelected: (_) {
+                          setState(() => _dayOffset = offset);
+                          _load();
+                        },
+                      );
+                    }
+                    return Row(
+                      children: [
+                        dayChip('Bugün', 0),
+                        const SizedBox(width: 8),
+                        dayChip('Yarın', 1),
+                        const SizedBox(width: 8),
+                        dayChip(_dateKeyForOffset(2).substring(5), 2),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 ..._slots.map((raw) {

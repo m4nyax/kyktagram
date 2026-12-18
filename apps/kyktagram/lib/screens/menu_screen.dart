@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
+import 'v26_screens.dart';
 
 /// P1.4 + V2.1: KYK Günün Menüsü + Bugün/Yarın Geçişi + Kalori + Otomatik Çanakkale KYK Kaynağı + 1-5 Yıldız + Yorumlar
 class MenuScreen extends StatefulWidget {
@@ -110,7 +111,16 @@ class _MenuScreenState extends State<MenuScreen> {
     final source = (_menu?['source'] as String?) ?? '';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('KYK Günün Menüsü')),
+      appBar: AppBar(
+        title: const Text('KYK Günün Menüsü'),
+        actions: [
+          IconButton(
+            tooltip: 'Favori Yemek Uyarısı',
+            icon: const Icon(Icons.notifications_active_outlined),
+            onPressed: () => showFavoriteMealsSheet(context, widget.api),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () => _load(),
         child: _loading

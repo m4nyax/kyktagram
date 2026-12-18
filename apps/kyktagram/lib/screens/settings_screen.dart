@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import '../services/update_dialog.dart';
+import 'legal_screen.dart';
+import 'v26_screens.dart';
 
 /// P1.8 + P1.6: Sunucuya tam bağlı Bildirim Ayarları, Tema, Biyografi ve GitHub OTA Güncelleme ekranı
 class SettingsScreen extends StatefulWidget {
@@ -167,7 +169,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       const Text('Uygulama Güncelleme (GitHub OTA)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
-                      const Text('Sürüm: v2.5.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
+                      const Text('Sürüm: v2.6.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
                       const SizedBox(height: 10),
                       SalyaButton(
                         label: 'Güncellemeleri Kontrol Et',
@@ -176,9 +178,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onPressed: () => showSalyaUpdateDialog(
                           context,
                           api: widget.api,
-                          currentVersion: '2.5.0',
+                          currentVersion: '2.6.0',
                           appKeyword: 'kyktagram',
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SalyaCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Ulaşım, Gizlilik ve Hesap', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.directions_bus_outlined),
+                        title: const Text('Dolmuş / Kampüs Ring Saatleri'),
+                        subtitle: const Text('Canlı geri sayımlı sefer listesi'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api)),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.policy_outlined),
+                        title: const Text('Gizlilik, KVKK ve Koşullar'),
+                        subtitle: const Text('Bağımsız öğrenci uygulaması bilgilendirmesi'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => LegalDocumentsScreen(api: widget.api)),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.delete_forever_outlined, color: Colors.redAccent),
+                        title: const Text('Hesabımı Kalıcı Sil', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w700)),
+                        subtitle: const Text('Tüm verilerin ve paylaşımların geri dönüşsüz silinir'),
+                        onTap: () async {
+                          final deleted = await showDeleteAccountDialog(context, widget.api);
+                          if (deleted && context.mounted) {
+                            Navigator.of(context).popUntil((r) => r.isFirst);
+                            widget.onLoggedOut();
+                          }
+                        },
                       ),
                     ],
                   ),

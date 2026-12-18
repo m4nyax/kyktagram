@@ -20,24 +20,37 @@ class SalyaApiClient {
   static const _kThemeModeKey = 'salya_theme_mode';
   static const _kUserJsonKey = 'salya_user_json';
 
-  /// 0 TL Sabit Sunucu Adresi Keşfi (GitHub raw server.json)
+  /// Kalıcı 0 TL Oracle Cloud + DuckDNS HTTPS Sunucu Adresi
+  static const permanentDefaultUrl = 'https://kyktagram.duckdns.org';
+
+  /// İleride adres değişirse otomatik keşif için GitHub raw server.json
   static const discoveryUrl = 'https://raw.githubusercontent.com/m4nyax/kyktagram/main/server.json';
 
   String baseUrl;
   String? accessToken;
   Map<String, dynamic>? currentUser;
 
-  SalyaApiClient({this.baseUrl = 'https://properties-focuses-stylish-zero.trycloudflare.com'});
+  SalyaApiClient({this.baseUrl = permanentDefaultUrl});
+
+  static bool _isInvalidLegacyUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('api.trycloudflare.com') || lower.contains('.trycloudflare.com');
+  }
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    baseUrl = prefs.getString(_kBaseUrlKey) ?? baseUrl;
+    final saved = prefs.getString(_kBaseUrlKey);
+    if (saved == null || saved.trim().isEmpty || _isInvalidLegacyUrl(saved)) {
+      baseUrl = permanentDefaultUrl;
+      await prefs.setString(_kBaseUrlKey, permanentDefaultUrl);
+    } else {
+      baseUrl = saved;
+    }
     accessToken = prefs.getString(_kAccessTokenKey);
     final rawUser = prefs.getString(_kUserJsonKey);
     if (rawUser != null) {
       currentUser = jsonDecode(rawUser) as Map<String, dynamic>;
     }
-    // Açılışta GitHub server.json üzerinden canlı tünel adresini sessizce güncelle
     await discoverServerUrl(apply: true);
   }
 
@@ -49,7 +62,9 @@ class SalyaApiClient {
       if (res.statusCode == 200) {
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
         final found = (data['api_base_url'] as String?)?.trim().replaceAll(RegExp(r'/$'), '');
-        if (found != null && (found.startsWith('https://') || found.startsWith('http://'))) {
+        if (found != null &&
+            (found.startsWith('https://') || found.startsWith('http://')) &&
+            !found.toLowerCase().contains('api.trycloudflare.com')) {
           if (apply) {
             await setBaseUrl(found);
           }
@@ -131,6 +146,10 @@ class SalyaApiClient {
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return data;
     }
+    if (res.statusCode == 530 || res.statusCode == 405 || res.statusCode == 502) {
+      // Sunucu adresi değişmişse arka planda sessizce güncelle
+      discoverServerUrl(apply: true);
+    }
     throw SalyaApiException(
       res.statusCode,
       (data['error'] as String?) ?? 'Sunucu hatası (${res.statusCode})',
@@ -168,9 +187,11 @@ class SalyaApiClient {
     return _handle(res);
   }
 
-  Future<Map<String, dynamic>> delete(String path) async {
+  Future<Map<String, dynamic>> delete(String path, [Map<String, dynamic>? body]) async {
     final uri = Uri.parse('$baseUrl$path');
-    final res = await http.delete(uri, headers: _headers()).timeout(const Duration(seconds: 20));
+    final res = await http
+        .delete(uri, headers: _headers(), body: body != null ? jsonEncode(body) : null)
+        .timeout(const Duration(seconds: 20));
     return _handle(res);
   }
 

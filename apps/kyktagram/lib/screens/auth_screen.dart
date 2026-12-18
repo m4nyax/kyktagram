@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'legal_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   final SalyaApiClient api;
@@ -31,6 +32,9 @@ class _AuthScreenState extends State<AuthScreen> {
   final _emailOtpCtrl = TextEditingController();
   String? _tgSessionToken;
   bool _tgVerified = false;
+  bool _acceptKvkk = false;
+  bool _acceptTerms = false;
+  static const String _legalVersion = '2026-12-18-v1';
 
   // P0.2: 15:00 OTP kalan süre sayacı & 45 sn yeniden gönderim bekleme sayacı
   Timer? _otpTimer;
@@ -163,6 +167,13 @@ class _AuthScreenState extends State<AuthScreen> {
     });
     try {
       if (_isRegister) {
+        if (!_acceptKvkk || !_acceptTerms) {
+          setState(() {
+            _loading = false;
+            _error = 'Kayıt olmak için KVKK Aydınlatma Metni ve Kullanım Koşullarını onaylamalısın.';
+          });
+          return;
+        }
         final res = await widget.api.post('/api/v1/auth/register', {
           'username': _usernameCtrl.text.trim(),
           'displayName': _nameCtrl.text.trim(),
@@ -171,6 +182,9 @@ class _AuthScreenState extends State<AuthScreen> {
           'password': _passCtrl.text,
           if (_emailOtpCtrl.text.trim().isNotEmpty) 'emailOtpCode': _emailOtpCtrl.text.trim(),
           if (_tgSessionToken != null) 'telegramSessionToken': _tgSessionToken,
+          'termsAccepted': _acceptTerms,
+          'kvkkAccepted': _acceptKvkk,
+          'legalVersion': _legalVersion,
           'deviceId': 'android-kyk-v2',
           'deviceName': 'KYKTagram Android v2',
         });
@@ -293,6 +307,39 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
               const SizedBox(height: 10),
               TextField(controller: _passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre (en az 8 karakter)')),
+              const SizedBox(height: 10),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _acceptKvkk,
+                onChanged: (v) => setState(() => _acceptKvkk = v ?? false),
+                title: GestureDetector(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => LegalDocumentsScreen(api: widget.api, initialDocId: 'kvkk')),
+                  ),
+                  child: const Text(
+                    'KVKK Aydınlatma Metni ve Gizlilik Politikasını okudum, onaylıyorum.',
+                    style: TextStyle(fontSize: 12, decoration: TextDecoration.underline),
+                  ),
+                ),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _acceptTerms,
+                onChanged: (v) => setState(() => _acceptTerms = v ?? false),
+                title: GestureDetector(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => LegalDocumentsScreen(api: widget.api, initialDocId: 'terms')),
+                  ),
+                  child: const Text(
+                    'Kullanım Koşullarını (bağımsız öğrenci uygulaması, resmi GSB/KYK uygulaması değildir) kabul ediyorum.',
+                    style: TextStyle(fontSize: 12, decoration: TextDecoration.underline),
+                  ),
+                ),
+              ),
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),

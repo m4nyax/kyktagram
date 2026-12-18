@@ -118,7 +118,18 @@
       </div>
       <div class="card">
         <div style="font-weight:900;margin-bottom:10px;">Kayıtlı Periyotlar</div>
-        <div id="periodsList"><div class="sub">Yükleniyor...</div></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px" id="dayPickerBar">
+  <button class="sm primary" data-dow="-1" onclick="selectPeriodDay(-1)">Varsayılan</button>
+  <button class="sm" data-dow="1" onclick="selectPeriodDay(1)">Pzt</button>
+  <button class="sm" data-dow="2" onclick="selectPeriodDay(2)">Sal</button>
+  <button class="sm" data-dow="3" onclick="selectPeriodDay(3)">Çar</button>
+  <button class="sm" data-dow="4" onclick="selectPeriodDay(4)">Per</button>
+  <button class="sm" data-dow="5" onclick="selectPeriodDay(5)">Cum</button>
+  <button class="sm" data-dow="6" onclick="selectPeriodDay(6)">Cmt</button>
+  <button class="sm" data-dow="0" onclick="selectPeriodDay(0)">Paz</button>
+  <button class="sm" onclick="copyCurrentDayToWeek()" style="margin-left:auto">Tüm Haftaya Kopyala</button>
+</div>
+<div id="periodsList"><div class="sub">Yükleniyor...</div></div>
       </div>
     </div>
 
@@ -352,13 +363,32 @@ async function loadCalendar() {
   }
 }
 
-// === PERİYOT YÖNETİMİ ===
+// === PERİYOT YÖNETİMİ (HAFTALIK GÜN DESTEKLİ) ===
+let selectedPeriodDay = -1;
+function selectPeriodDay(dow) {
+  selectedPeriodDay = dow;
+  document.querySelectorAll('#dayPickerBar button[data-dow]').forEach((b) => {
+    b.classList.toggle('primary', Number(b.getAttribute('data-dow')) === dow);
+  });
+  loadPeriods();
+}
+async function copyCurrentDayToWeek() {
+  if (!confirm('Seçili gündeki periyotlar tüm haftaya (Pzt–Paz) kopyalansın mı?')) return;
+  try {
+    const targets = [0,1,2,3,4,5,6].filter((d) => d !== selectedPeriodDay);
+    await api('/api/v1/laundry/staff/periods/copy-day', {
+      method: 'POST',
+      body: JSON.stringify({ fromDayOfWeek: selectedPeriodDay, toDayOfWeeks: targets }),
+    });
+    showToast('Tüm hafta güncellendi.');
+  } catch (e) { showToast(e.message); }
+}
 async function loadPeriods() {
   try {
-    const data = await api('/api/v1/laundry/staff/periods');
+    const data = await api('/api/v1/laundry/staff/periods?dayOfWeek=' + selectedPeriodDay);
     const el = document.getElementById('periodsList');
     if (!data.items.length) {
-      el.innerHTML = '<div class="sub">Henüz periyot yok. Yukarıdan ekleyebilirsiniz.</div>';
+      el.innerHTML = '<div class="sub">Bu gün için özel periyot yok (Varsayılan program geçerli). Yukarıdan ekleyebilirsiniz.</div>';
       return;
     }
     el.innerHTML = data.items.map((p) => {
@@ -383,7 +413,7 @@ async function addPeriod() {
   try {
     await api('/api/v1/laundry/staff/periods', {
       method: 'POST',
-      body: JSON.stringify({ label, startTime, endTime, isActive: true, sortOrder: sortRaw ? Number(sortRaw) : undefined }),
+      body: JSON.stringify({ label, startTime, endTime, dayOfWeek: selectedPeriodDay, isActive: true, sortOrder: sortRaw ? Number(sortRaw) : undefined }),
     });
     document.getElementById('perLabel').value = '';
     showToast('Periyot eklendi ve KYKTagram takvimine yansıdı.');

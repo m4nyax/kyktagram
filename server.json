@@ -1,7 +1,7 @@
 {
-  "api_base_url": "https://api.trycloudflare.com",
-  "apiBaseUrl": "https://api.trycloudflare.com",
+  "api_base_url": "https://kyktagram.duckdns.org",
+  "apiBaseUrl": "https://kyktagram.duckdns.org",
   "dorm": "Ahmet Bican Erkek KYK",
-  "version": "2.4.0",
-  "updated_at": "2026-12-18T14:04:53.649Z"
+  "version": "2.6.0",
+  "updated_at": "2026-12-18T16:05:00.000Z"
 }

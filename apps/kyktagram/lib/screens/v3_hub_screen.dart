@@ -7,6 +7,7 @@ import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
 import 'v21_tabs.dart';
 import 'v24_screens.dart';
+import 'v26_screens.dart';
 
 /// V3 Yurt Merkezi: Yoğunluk, Kayıp-Buluntu, Blok Kanalları, Anketler, Ders Notları, Duyurular
 class V3HubScreen extends StatefulWidget {
@@ -248,6 +249,16 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
     return Scaffold(
       appBar: AppBar(
         title: const Text('Yurt Merkezi'),
+        actions: [
+          IconButton(
+            tooltip: 'Dolmuş / Kampüs Ring',
+            icon: const Icon(Icons.directions_bus_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api)),
+            ),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabCtrl,
           isScrollable: true,

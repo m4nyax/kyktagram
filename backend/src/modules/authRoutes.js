@@ -217,6 +217,9 @@ async function authRoutes(fastify) {
       deviceId,
       deviceName,
       blockRoom = '',
+      termsAccepted = false,
+      kvkkAccepted = false,
+      legalVersion = '2026-12-18-v1',
     } = request.body || {};
 
     if (!username || !displayName || !email || !phoneE164 || !password) {
@@ -288,11 +291,13 @@ async function authRoutes(fastify) {
 
     const now = nowIso();
     const userId = generateId('usr');
+    const acceptedAt = (termsAccepted && kvkkAccepted) ? now : null;
     db.prepare(`
       INSERT INTO users (
         id, username, display_name, email, phone_e164, password_hash,
-        role, status, approval_status, dorm_name, block_room, email_verified, phone_verified, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'STUDENT', 'ACTIVE', ?, ?, ?, ?, ?, ?, ?)
+        role, status, approval_status, dorm_name, block_room, email_verified, phone_verified,
+        terms_accepted_at, terms_version, kvkk_accepted_at, kvkk_version, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'STUDENT', 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       userId,
       username.trim(),
@@ -305,6 +310,10 @@ async function authRoutes(fastify) {
       cleanBlockRoom,
       emailVerified,
       phoneVerified,
+      acceptedAt,
+      acceptedAt ? String(legalVersion).slice(0, 40) : '',
+      acceptedAt,
+      acceptedAt ? String(legalVersion).slice(0, 40) : '',
       now,
       now
     );

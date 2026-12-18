@@ -20,6 +20,17 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
   Map<String, dynamic> _cfg = {};
   Map<String, dynamic> _report = {};
   List<dynamic> _periods = [];
+  int _selectedDayOfWeek = -1; // -1: Varsayılan, 1..6: Pzt..Cmt, 0: Paz
+  static const List<Map<String, dynamic>> _dayOptions = [
+    {'v': -1, 'label': 'Varsayılan'},
+    {'v': 1, 'label': 'Pzt'},
+    {'v': 2, 'label': 'Sal'},
+    {'v': 3, 'label': 'Çar'},
+    {'v': 4, 'label': 'Per'},
+    {'v': 5, 'label': 'Cum'},
+    {'v': 6, 'label': 'Cmt'},
+    {'v': 0, 'label': 'Paz'},
+  ];
   List<dynamic> _lostItems = [];
   List<dynamic> _machines = [];
   Map<String, dynamic> _lastUsersByMachine = {};
@@ -39,7 +50,7 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
       final res = await Future.wait([
         widget.api.get('/api/v1/admin/laundry/staff'),
         widget.api.get('/api/v1/admin/laundry/report'),
-        widget.api.get('/api/v1/laundry/staff/periods'),
+        widget.api.get('/api/v1/laundry/staff/periods', {'dayOfWeek': '$_selectedDayOfWeek'}),
         widget.api.get('/api/v1/laundry/staff/lost-items'),
         widget.api.get('/api/v1/admin/tickets'),
         widget.api.get('/api/v1/admin/management/feedback'),
@@ -214,6 +225,7 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                     'endTime': endCtrl.text.trim(),
                     'isActive': isActive,
                     'sortOrder': int.tryParse(sortCtrl.text.trim()) ?? 1,
+                    'dayOfWeek': existing != null ? (existing['day_of_week'] ?? _selectedDayOfWeek) : _selectedDayOfWeek,
                   };
                   if (existing == null) {
                     await widget.api.post('/api/v1/laundry/staff/periods', body);
@@ -477,10 +489,75 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                 ListView(
                   padding: const EdgeInsets.all(12),
                   children: [
-                    SalyaButton(
-                      label: '+ Yeni Periyot Ekle',
-                      icon: Icons.add_alarm,
-                      onPressed: () => _periodDialog(),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: _dayOptions.map((d) {
+                          final val = d['v'] as int;
+                          final sel = _selectedDayOfWeek == val;
+                          final cs = Theme.of(context).colorScheme;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(
+                                d['label'] as String,
+                                style: TextStyle(
+                                  color: sel ? cs.surface : cs.onSurface,
+                                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                                ),
+                              ),
+                              selected: sel,
+                              showCheckmark: false,
+                              selectedColor: cs.onSurface,
+                              backgroundColor: cs.surface,
+                              side: BorderSide(color: cs.onSurface.withOpacity(sel ? 1.0 : 0.25)),
+                              onSelected: (_) {
+                                setState(() => _selectedDayOfWeek = val);
+                                _load();
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SalyaButton(
+                            label: '+ Yeni Periyot Ekle',
+                            icon: Icons.add_alarm,
+                            onPressed: () => _periodDialog(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: SalyaButton(
+                            label: 'Tüm Haftaya Kopyala',
+                            outlined: true,
+                            icon: Icons.copy_all_outlined,
+                            onPressed: _periods.isEmpty
+                                ? null
+                                : () async {
+                                    try {
+                                      await widget.api.post('/api/v1/laundry/staff/periods/copy-day', {
+                                        'sourceDay': _selectedDayOfWeek,
+                                        'targetDays': [0, 1, 2, 3, 4, 5, 6],
+                                      });
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Bu günün saatleri tüm haftaya kopyalandı.')),
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                      }
+                                    }
+                                  },
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     if (_periods.isEmpty)

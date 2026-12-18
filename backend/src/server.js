@@ -29,6 +29,7 @@ const campusRoutes = require('./modules/campusRoutes');
 const v3Routes = require('./modules/v3Routes');
 const adminRoutes = require('./modules/adminRoutes');
 const { laundryMgmtRoutes, checkLaundryBookingNotifications } = require('./modules/laundryMgmtRoutes');
+const { v26Routes, checkFavoriteMealNotifications } = require('./modules/v26Routes');
 
 const LAUNDRY_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'laundryStaffPanel.html'), 'utf8');
 const DORM_MGMT_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'dormManagementPanel.html'), 'utf8');
@@ -107,7 +108,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 
   fastify.get('/health', async () => ({
     ok: true,
-    version: '2.5.0',
+    version: '2.6.0',
     service: 'kyktagram-backend',
     dorm: config.defaultDorm,
   }));
@@ -124,11 +125,11 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     const h = getServerHealth(getDb());
     reply.type('text/html; charset=utf-8').send(`<!DOCTYPE html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KYKTagram Sunucu Durumu v2.4</title>
+<title>KYKTagram Sunucu Durumu v2.6.0</title>
 <style>body{background:#000;color:#fff;font-family:monospace;padding:20px;max-width:560px;margin:auto}
 .card{border:1px solid #333;padding:14px;margin-bottom:12px;border-radius:8px}h1{font-size:18px;letter-spacing:1px}
 .k{color:#999}.v{font-weight:bold}</style></head><body>
-<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v2.4</h1>
+<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v2.6.0</h1>
 <div class="card"><div class="k">Yurt:</div><div class="v">${config.defaultDorm}</div>
 <div class="k">Uptime / Çevrimiçi:</div><div class="v">${h.uptimeSeconds} sn · ${h.stats.onlineUsers} çevrimiçi</div>
 <div class="k">RAM (Node RSS):</div><div class="v">${h.memory.processRssMb} MB / Sistem ${h.memory.systemUsedMb}/${h.memory.systemTotalMb} MB</div>
@@ -148,6 +149,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
   await fastify.register(v3Routes);
   await fastify.register(adminRoutes);
   await fastify.register(laundryMgmtRoutes);
+  await fastify.register(v26Routes);
 
   return fastify;
 }
@@ -210,6 +212,7 @@ if (require.main === module) {
       setInterval(() => checkAutoMenuSyncSchedule(getDb()), 15 * 60 * 1000);
       setInterval(() => checkFinishedLaundryMachines(getDb()).catch(() => {}), 60 * 1000);
       setInterval(() => checkLaundryBookingNotifications(getDb()).catch(() => {}), 60 * 1000);
+      setInterval(() => checkFavoriteMealNotifications(getDb()).catch(() => {}), 10 * 60 * 1000);
       syncCanakkaleMenus(getDb(), { days: 7, force: false, notifyOnFail: false }).catch(() => {});
     })
     .catch((err) => {

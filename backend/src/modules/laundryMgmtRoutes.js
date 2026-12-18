@@ -596,22 +596,71 @@ async function laundryMgmtRoutes(fastify) {
   // === 3B. V2.5 ÇAMAŞIR SAATLERİ & PERİYOT YÖNETİMİ ===
   fastify.get('/api/v1/laundry/periods', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
-    const items = db
-      .prepare('SELECT id, label, start_time, end_time, is_active, sort_order, updated_at FROM laundry_periods WHERE is_active = 1 ORDER BY sort_order ASC, start_time ASC')
-      .all();
-    return reply.send({ items });
+    let dow = -1;
+    if (request.query && request.query.dayOfWeek !== undefined && request.query.dayOfWeek !== '') {
+      const parsed = Number(request.query.dayOfWeek);
+      if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 6) dow = parsed;
+    } else if (request.query && request.query.date) {
+      const d = new Date(`${request.query.date}T12:00:00Z`);
+      if (!Number.isNaN(d.getTime())) dow = d.getUTCDay();
+    }
+    let items = [];
+    if (dow >= 0) {
+      items = db
+        .prepare('SELECT id, label, start_time, end_time, day_of_week, is_active, sort_order, updated_at FROM laundry_periods WHERE is_active = 1 AND day_of_week = ? ORDER BY sort_order ASC, start_time ASC')
+        .all(dow);
+    }
+    if (!items.length) {
+      items = db
+        .prepare('SELECT id, label, start_time, end_time, day_of_week, is_active, sort_order, updated_at FROM laundry_periods WHERE is_active = 1 AND day_of_week = -1 ORDER BY sort_order ASC, start_time ASC')
+        .all();
+    }
+    return reply.send({ items, dayOfWeek: dow });
   });
 
   fastify.get('/api/v1/laundry/staff/periods', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
     const db = getDb();
-    const items = db
-      .prepare('SELECT id, label, start_time, end_time, is_active, sort_order, created_at, updated_at FROM laundry_periods ORDER BY sort_order ASC, start_time ASC')
-      .all();
+    const qDow = request.query && request.query.dayOfWeek;
+    let items;
+    if (qDow !== undefined && qDow !== '' && qDow !== 'all') {
+      const dow = Number(qDow);
+      items = db
+        .prepare('SELECT id, label, start_time, end_time, day_of_week, is_active, sort_order, created_at, updated_at FROM laundry_periods WHERE day_of_week = ? ORDER BY sort_order ASC, start_time ASC')
+        .all(Number.isInteger(dow) ? dow : -1);
+    } else {
+      items = db
+        .prepare('SELECT id, label, start_time, end_time, day_of_week, is_active, sort_order, created_at, updated_at FROM laundry_periods ORDER BY day_of_week ASC, sort_order ASC, start_time ASC')
+        .all();
+    }
     return reply.send({ items });
   });
 
+  fastify.post('/api/v1/laundry/staff/periods/copy-day', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { fromDayOfWeek = -1, toDayOfWeeks = [] } = request.body || {};
+    const srcDow = Number.isInteger(Number(fromDayOfWeek)) ? Number(fromDayOfWeek) : -1;
+    const targets = (Array.isArray(toDayOfWeeks) ? toDayOfWeeks : [])
+      .map((x) => Number(x))
+      .filter((x) => Number.isInteger(x) && x >= 0 && x <= 6 && x !== srcDow);
+    if (!targets.length) return reply.code(400).send({ error: 'En az bir hedef gün seçin.' });
+    const srcRows = db.prepare('SELECT label, start_time, end_time, is_active, sort_order FROM laundry_periods WHERE day_of_week = ? ORDER BY sort_order ASC, start_time ASC').all(srcDow);
+    if (!srcRows.length) return reply.code(400).send({ error: 'Kaynak günde kopyalanacak periyot bulunamadı.' });
+    const now = nowIso();
+    const del = db.prepare('DELETE FROM laundry_periods WHERE day_of_week = ?');
+    const ins = db.prepare('INSERT INTO laundry_periods (id, label, start_time, end_time, day_of_week, is_active, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const target of targets) {
+      del.run(target);
+      for (const r of srcRows) {
+        ins.run(generateId('lpr'), r.label, r.start_time, r.end_time, target, r.is_active, r.sort_order, now, now);
+      }
+    }
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.send({ ok: true, copiedDays: targets.length, copiedCount: srcRows.length });
+  });
+
   fastify.post('/api/v1/laundry/staff/periods', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
-    const { label = '', startTime, endTime, isActive = true, sortOrder } = request.body || {};
+    const { label = '', startTime, endTime, isActive = true, sortOrder, dayOfWeek = -1 } = request.body || {};
+    const dow = Number.isInteger(Number(dayOfWeek)) && Number(dayOfWeek) >= 0 && Number(dayOfWeek) <= 6 ? Number(dayOfWeek) : -1;
     const st = String(startTime || '').trim();
     const et = String(endTime || '').trim();
     if (!isValidHHMM(st) || !isValidHHMM(et)) {
@@ -623,7 +672,7 @@ async function laundryMgmtRoutes(fastify) {
     const db = getDb();
     const activeInt = isActive ? 1 : 0;
     if (activeInt === 1) {
-      const conflict = findOverlappingPeriod(db, st, et, null);
+      const conflict = findOverlappingPeriod(db, st, et, null, dow);
       if (conflict) {
         return reply.code(409).send({
           error: `Saat çakışması: "${conflict.label}" (${conflict.start_time} - ${conflict.end_time}) periyodu ile örtüşüyor.`,
@@ -636,14 +685,14 @@ async function laundryMgmtRoutes(fastify) {
     const id = generateId('lpr');
     const now = nowIso();
     db.prepare(`
-      INSERT INTO laundry_periods (id, label, start_time, end_time, is_active, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, cleanLabel, st, et, activeInt, finalSort, now, now);
+      INSERT INTO laundry_periods (id, label, start_time, end_time, day_of_week, is_active, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, cleanLabel, st, et, dow, activeInt, finalSort, now, now);
 
     emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
     return reply.code(201).send({
       ok: true,
-      item: { id, label: cleanLabel, start_time: st, end_time: et, is_active: activeInt, sort_order: finalSort },
+      item: { id, label: cleanLabel, start_time: st, end_time: et, day_of_week: dow, is_active: activeInt, sort_order: finalSort },
     });
   });
 
@@ -663,7 +712,8 @@ async function laundryMgmtRoutes(fastify) {
     }
     const activeInt = body.isActive !== undefined ? (body.isActive ? 1 : 0) : existing.is_active;
     if (activeInt === 1) {
-      const conflict = findOverlappingPeriod(db, st, et, existing.id);
+      const dow = body.dayOfWeek !== undefined ? (Number.isInteger(Number(body.dayOfWeek)) && Number(body.dayOfWeek) >= 0 && Number(body.dayOfWeek) <= 6 ? Number(body.dayOfWeek) : -1) : (existing.day_of_week ?? -1);
+      const conflict = findOverlappingPeriod(db, st, et, existing.id, dow);
       if (conflict) {
         return reply.code(409).send({
           error: `Saat çakışması: "${conflict.label}" (${conflict.start_time} - ${conflict.end_time}) periyodu ile örtüşüyor.`,
