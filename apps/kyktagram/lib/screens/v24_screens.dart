@@ -294,7 +294,37 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                 ],
                 if (_myBookings.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text('Aktif Randevularım', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                  
+              if (_data?['weeklyQuotaStatus'] is Map) ...[
+                Builder(builder: (context) {
+                  final qs = Map<String, dynamic>.from(_data!['weeklyQuotaStatus'] as Map);
+                  final canBook = qs['canBook'] != false;
+                  final msg = (qs['message'] ?? '').toString();
+                  return Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: canBook ? const Color(0xFF141414) : const Color(0xFF1F1F1F),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: canBook ? Colors.white24 : Colors.white70, width: canBook ? 1 : 1.5),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(canBook ? Icons.verified_outlined : Icons.event_busy_outlined, size: 18),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            msg,
+                            style: TextStyle(fontSize: 12.5, fontWeight: canBook ? FontWeight.w500 : FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+              const Text('Aktif Randevularım', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                   const SizedBox(height: 6),
                   ..._myBookings.map((raw) {
                     final b = raw as Map<String, dynamic>;
@@ -398,7 +428,7 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                           if (hasMine)
                             const SalyaBadge('Senin Sıran', inverted: true)
                           else if (freeW > 0 || freeD > 0)
-                            SalyaButton(label: 'Randevu Al', onPressed: isClosed ? null : () => _openBookSheet(sl))
+                            SalyaButton(label: (_data?['weeklyQuotaStatus']?['canBook'] == false) ? 'Haftalık Hak Doldu' : 'Randevu Al', onPressed: (isClosed || _data?['weeklyQuotaStatus']?['canBook'] == false) ? null : () => _openBookSheet(sl))
                           else
                             SalyaButton(label: 'Yedek Sıra', outlined: true, onPressed: () => _joinWaitlist(sl['startTime'] as String)),
                         ],

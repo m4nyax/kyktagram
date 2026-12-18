@@ -87,6 +87,7 @@ class _PanelShellState extends State<PanelShell> {
   void initState() {
     super.initState();
     _realtime = SalyaRealtimeClient(widget.api)..connect();
+    PanelLocalNotifService.syncToken(widget.api);
     _wsSub = _realtime.events.listen((ev) {
       final t = ev['type'];
       if (t == 'NOTIFICATION_NEW') {

@@ -997,30 +997,29 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       outlined: true,
                       onPressed: () async {
                         try {
-                          final res = await widget.api.post('/api/v1/admin/notifications/test', {
-                            'title': 'PanelTagram Test Bildirimi',
-                            'body': 'Anlık WebSocket ve bildirim kanalı başarıyla doğrulandı.',
+                          final res = await widget.api.post('/api/v1/admin/notifications/test-push', {
+                            'title': 'PanelTagram Canlı Test Bildirimi',
+                            'body': 'Anlık FCM ve WebSocket bildirim hattı doğrulandı.',
                           });
                           if (!context.mounted) return;
-                          final target = res['targetUsername'] ?? '-';
-                          final wsOnline = res['onlineUsers'] ?? 0;
+                          final targetUser = (res['targetUser'] as Map?) ?? {};
+                          final target = targetUser['username'] ?? '-';
                           final wsOk = res['wsDelivered'] == true ? 'İletildi' : 'Çevrimdışı';
-                          final fcmCfg = res['fcmConfigured'] == true ? 'Aktif' : 'Yapılandırılmadı (WS yerel bildirim modu)';
-                          final hasTok = res['hasFcmToken'] == true ? 'Var' : 'Yok';
+                          final fcmCfg = res['fcmConfigured'] == true ? 'Aktif' : 'Eksik (firebase-service-account.json yok)';
+                          final tokCount = res['activeTokenCount'] ?? 0;
                           final fcmOk = res['fcmDelivered'] == true ? 'Başarılı' : 'Gönderilmedi';
-                          final fcmErr = res['fcmError'] ?? 'Yok';
+                          final diag = res['diagnosis'] ?? '-';
                           await showDialog(
                             context: context,
                             builder: (ctx) => AlertDialog(
-                              title: const Text('Test Bildirimi Sonucu'),
+                              title: const Text('Canlı Bildirim Teşhis Sonucu'),
                               content: Text(
                                 'Hedef hesap: @$target\n'
-                                'Çevrimiçi WebSocket cihazı: $wsOnline\n'
+                                'Kayıtlı aktif cihaz / token: $tokCount\n'
                                 'Canlı WebSocket teslimi: $wsOk\n'
                                 'Firebase (FCM) sunucu durumu: $fcmCfg\n'
-                                'Cihaz FCM tokenı: $hasTok\n'
-                                'FCM teslimi: $fcmOk\n'
-                                'FCM hata kodu: $fcmErr',
+                                'FCM teslimi: $fcmOk\n\n'
+                                'Teşhis: $diag',
                               ),
                               actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tamam'))],
                             ),

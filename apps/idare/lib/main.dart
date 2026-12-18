@@ -4,6 +4,7 @@ import 'package:salya_ui_kit/salya_ui_kit.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SalyaPushService.init(appName: 'idare');
   final api = SalyaApiClient();
   await api.init();
   runApp(IdareApp(api: api));
@@ -227,6 +228,10 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
   void initState() {
     super.initState();
     _load();
+    _realtime = SalyaRealtimeClient(widget.api)..connect();
+    _realtime!.events.listen((ev) {
+      if (ev['type'] == 'V3_UPDATED' && mounted) _load();
+    });
   }
 
   Future<void> _load() async {

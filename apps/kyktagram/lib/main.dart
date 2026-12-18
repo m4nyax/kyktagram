@@ -114,6 +114,7 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     _realtime = SalyaRealtimeClient(widget.api)..connect();
+    SalyaLocalNotifService.syncToken(widget.api);
     _wsSub = _realtime.events.listen(_onRealtimeEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       showSalyaUpdateDialog(

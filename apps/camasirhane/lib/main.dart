@@ -4,6 +4,7 @@ import 'package:salya_ui_kit/salya_ui_kit.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SalyaPushService.init(appName: 'camasirhane');
   final api = SalyaApiClient();
   await api.init();
   runApp(CamasirhaneApp(api: api));
