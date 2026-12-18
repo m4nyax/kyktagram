@@ -1,4 +1,4 @@
-name: Build & Release KYKTagram Ekosistemi v2.7.0 APKs (4 App)
+name: Build & Release KYKTagram Ekosistemi v2.9.0 APKs (4 App)
 
 on:
   workflow_dispatch:
@@ -67,6 +67,7 @@ jobs:
               perms = [
                   'android.permission.INTERNET',
                   'android.permission.POST_NOTIFICATIONS',
+                  'android.permission.CAMERA',
                   'android.permission.REQUEST_INSTALL_PACKAGES',
               ]
               for p in perms:
@@ -87,6 +88,7 @@ jobs:
 
           # 3. Resmi Siyah-Beyaz Bina+K Launcher İkonları (mdpi-xxxhdpi + Adaptive Icon)
           logo_candidates = [
+              os.path.join(app_dir, 'assets/logos/app_icon.png'),
               os.path.join(app_dir, 'assets/logos/kyktagram_logo.jpg'),
               os.path.join(app_dir, 'assets/logos/studio_logo.jpg'),
           ]
@@ -232,9 +234,33 @@ jobs:
                       g = g.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release')
 
               open(gf, 'w', encoding='utf-8').write(g)
+
+          # 7. Firebase google-services.json + GMS Gradle Eklentisi (varsa otomatik etkinleştirilir)
+          gs_path = os.path.join(app_dir, 'android/app/google-services.json')
+          if os.path.exists(gs_path):
+              print(f"[OK] Firebase google-services.json bulundu: {gs_path}")
+              for rgf in glob.glob(os.path.join(app_dir, 'android/settings.gradle*')):
+                  stxt = open(rgf, 'r', encoding='utf-8').read()
+                  if 'com.google.gms.google-services' not in stxt and 'plugins {' in stxt:
+                      stxt = stxt.replace('plugins {', 'plugins {
+    id "com.google.gms.google-services" version "4.4.2" apply false', 1)
+                      open(rgf, 'w', encoding='utf-8').write(stxt)
+              for agf in glob.glob(os.path.join(app_dir, 'android/app/build.gradle*')):
+                  atxt = open(agf, 'r', encoding='utf-8').read()
+                  if 'com.google.gms.google-services' not in atxt:
+                      if agf.endswith('.kts'):
+                          atxt = atxt.replace('id("dev.flutter.flutter-gradle-plugin")', 'id("dev.flutter.flutter-gradle-plugin")
+    id("com.google.gms.google-services")', 1)
+                      else:
+                          atxt = atxt.replace('id "dev.flutter.flutter-gradle-plugin"', 'id "dev.flutter.flutter-gradle-plugin"
+    id "com.google.gms.google-services"', 1)
+                      open(agf, 'w', encoding='utf-8').write(atxt)
+          else:
+              print(f"[UYARI] {gs_path} bulunamadı — APK WebSocket yerel bildirim modunda derleniyor.")
+
           EOF
 
-      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v2.7.0)
+      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v2.9.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -244,9 +270,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v2.7.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v2.9.0.apk
 
-      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v2.7.0)
+      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v2.9.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -256,9 +282,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v2.7.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v2.9.0.apk
 
-      - name: Çamaşırhane Görevlisi Android İskeleti, Analyze & APK Derleme (v2.7.0)
+      - name: Çamaşırhane Görevlisi Android İskeleti, Analyze & APK Derleme (v2.9.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -268,9 +294,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Camasirhane-v2.7.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Camasirhane-v2.9.0.apk
 
-      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v2.7.0)
+      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v2.9.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -280,46 +306,46 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v2.7.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v2.9.0.apk
 
       - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-v2.7.0-APK
-          path: KYKTagram-v2.7.0.apk
+          name: KYKTagram-v2.9.0-APK
+          path: KYKTagram-v2.9.0.apk
 
       - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-v2.7.0-APK
-          path: PanelTagram-v2.7.0.apk
+          name: PanelTagram-v2.9.0-APK
+          path: PanelTagram-v2.9.0.apk
 
       - name: Çamaşırhane APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Camasirhane-v2.7.0-APK
-          path: Camasirhane-v2.7.0.apk
+          name: Camasirhane-v2.9.0-APK
+          path: Camasirhane-v2.9.0.apk
 
       - name: İdare APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Idare-v2.7.0-APK
-          path: Idare-v2.7.0.apk
+          name: Idare-v2.9.0-APK
+          path: Idare-v2.9.0.apk
 
-      - name: GitHub Releases OTA Sürümü Yayınla (v2.7.0)
+      - name: GitHub Releases OTA Sürümü Yayınla (v2.9.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.7.0
-          name: KYKTagram Ekosistemi v2.7.0 (4 APK)
+          tag_name: v2.9.0
+          name: KYKTagram Ekosistemi v2.9.0 (4 APK)
           body: |
-            ## KYKTagram Ekosistemi v2.7.0 (Salyasümükoğulları Studio)
+            ## KYKTagram Ekosistemi v2.9.0 (Salyasümükoğulları Studio)
             - **Çamaşır Saatleri & Periyot Yönetimi**: Görevli panelinden periyot ekleme, düzenleme, aktif/pasif yapma, silme ve çakışma (`409`) kontrolü; KYKTagram takvimine anlık yansıma.
             - **Çamaşırhanede Unutulan Eşya Bildirimi**: Makine seçimi (son kullanan öğrenci otomatik tespiti), eşya türü + açıklama + fotoğraf, özel veya genel FCM + uygulama içi bildirim ve "Teslim Edildi" ile disk temizliği.
             - **"Profil Bulunamadı" Kökten Çözüm**: `@username`, büyük/küçük harf, `user_id` ve `me` desteği; ağ hatasında gerçek hata + Tekrar Dene butonu.
             - **6 Tür Kullanıcı İçerik Silme Yetkisi**: Post, Post Yorumu, Hikaye, İlan, Gel Etkinliği ve Menü Yorumunda onaylı kalıcı silme, `403` sahiplik koruması ve otomatik disk medya temizliği.
             - **Marka Kimliği**: Resmi Siyah-Beyaz Bina+K Adaptive Launcher ikonu, 60fps Bina+K birleşimli animasyonlu açılış ekranı (Android 12+ beyaz parlamasız) ve `kyktagram_default_sound_v2` versiyonlu özel bildirim sesi (`kyktagram_notify.wav`).
           files: |
-            KYKTagram-v2.7.0.apk
-            PanelTagram-v2.7.0.apk
-            Camasirhane-v2.7.0.apk
-            Idare-v2.7.0.apk
+            KYKTagram-v2.9.0.apk
+            PanelTagram-v2.9.0.apk
+            Camasirhane-v2.9.0.apk
+            Idare-v2.9.0.apk
