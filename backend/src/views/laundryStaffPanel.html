@@ -277,6 +277,15 @@ async function setStatus(bookingId, status) {
   } catch (e) { showToast(e.message); }
 }
 
+async function resetUserQuota(userId, username) {
+  if (!confirm('@' + username + ' öğrencisinin bu haftaki 1 çamaşır randevu hakkı sıfırlansın mı?')) return;
+  try {
+    await api('/api/v1/laundry/staff/quota-reset', { method: 'POST', body: JSON.stringify({ userId, username, reason: 'Web paneli görevli istisna sıfırlaması' }) });
+    alert('@' + username + ' öğrencisinin haftalık randevu hakkı yenilendi.');
+    loadAll();
+  } catch (e) { alert('Hata: ' + e.message); }
+}
+
 async function nudge(bookingId) {
   try {
     await api('/api/v1/laundry/staff/bookings/' + bookingId + '/nudge', { method: 'POST', body: '{}' });
@@ -349,6 +358,8 @@ async function loadCalendar() {
         } else if (b.status === 'WASH_DONE' || b.status === 'DONE') {
           btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'COMPLETED\')">Teslim Aldı</button>');
           btns.push('<button class="sm" onclick="nudge(\'' + b.id + '\')">Çağır</button>');
+        btns.push('<button class="sm" onclick="setStatus(\'' + b.id + '\', \'CANCELLED_MAINTENANCE\')">Bakım İptal (Hak İade)</button>');
+        if (b.user_id) btns.push('<button class="sm" onclick="resetUserQuota(\'' + b.user_id + '\', \'' + esc(b.username || '') + '\')">Hak Sıfırla</button>');
         }
         return '<td><div class="bk-card ' + (b.status === 'WASHING' || b.status === 'DRYING' ? 'active' : '') + '">' +
           '<div class="bk-name">' + esc(b.display_name) + ' (@' + esc(b.username) + ')</div>' +

@@ -1,3 +1,4 @@
+const { registerDeviceToken, getFcmDiagnostics } = require('../services/fcm');
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const { getDb } = require('../db/database');
@@ -541,6 +542,29 @@ async function authRoutes(fastify) {
 
     return reply.send({ ok: true });
   });
+
+  // P0: FCM Cihaz Token Kaydı (Giriş / Açılış / onTokenRefresh)
+  fastify.post('/api/v1/notifications/register-token', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const { token, appName = 'kyktagram', platform = 'android' } = request.body || {};
+    if (!token || String(token).trim().length < 16) {
+      return reply.code(400).send({ error: 'Geçerli bir FCM cihaz tokenı zorunludur.' });
+    }
+    const db = getDb();
+    const res = registerDeviceToken(db, {
+      userId: request.user.id,
+      role: request.user.role || 'STUDENT',
+      appName: String(appName || 'kyktagram').slice(0, 32),
+      token: String(token).trim(),
+      platform: String(platform || 'android').slice(0, 16),
+    });
+    return reply.send(res);
+  });
+
+  fastify.get('/api/v1/notifications/diagnostics', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    return reply.send(getFcmDiagnostics(db, request.user.id));
+  });
+
 }
 
 module.exports = authRoutes;

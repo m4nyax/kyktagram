@@ -801,6 +801,30 @@ function runMigrations(db) {
       sort_order INTEGER NOT NULL DEFAULT 10,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS device_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'STUDENT',
+      app_name TEXT NOT NULL DEFAULT 'kyktagram',
+      token TEXT NOT NULL UNIQUE,
+      platform TEXT NOT NULL DEFAULT 'android',
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
+
+    CREATE TABLE IF NOT EXISTS laundry_quota_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      week_key TEXT NOT NULL,
+      reset_by TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_laundry_quota_resets_user_week ON laundry_quota_resets(user_id, week_key);
+
   `);
 }
 
@@ -845,7 +869,7 @@ function seedInitialData(db) {
     ['laundry_close_hour', '22:00'],
     ['laundry_wash_min', '60'],
     ['laundry_dry_min', '45'],
-    ['laundry_weekly_quota', '2'],
+    ['laundry_weekly_quota', '1'],
     ['laundry_is_closed', 'false'],
     ['laundry_closed_reason', ''],
   ];

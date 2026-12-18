@@ -365,6 +365,47 @@ async function dormAdminRoutes(fastify) {
       todayLaundryBookings: db.prepare('SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ?').get(today)?.c || 0,
     });
   });
+
+// Toplu Otobüs Sefer Periyodu Güncelleme (Web & İdare APK ortak)
+  fastify.post('/api/v1/idare/shuttle/bulk', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { routeName = 'KYK → Kampüs (İİBF / Müh.)', direction = 'Ahmet Bican Erkek KYK Kalkış', dayType = 'WEEKDAY', times = [], note = '' } = request.body || {};
+    const validTimes = (Array.isArray(times) ? times : [])
+      .map((t) => String(t || '').trim())
+      .filter((t) => /^\d{2}:\d{2}$/.test(t));
+    if (validTimes.length === 0) {
+      return reply.code(400).send({ error: 'En az bir geçerli HH:MM sefer saati girin.' });
+    }
+    const dayKey = { WEEKDAY: 'weekday', SATURDAY: 'saturday', SUNDAY: 'sunday' }[String(dayType).toUpperCase()] || 'weekday';
+    const cleanName = String(routeName).trim();
+    const existing = db.prepare('SELECT * FROM shuttle_routes WHERE route_name = ? LIMIT 1').get(cleanName);
+    const now = nowIso();
+    let schedule = { weekday: [], saturday: [], sunday: [] };
+    if (existing) {
+      try {
+        const parsed = JSON.parse(existing.schedule_json || '{}');
+        schedule = {
+          weekday: Array.isArray(parsed.weekday) ? parsed.weekday : [],
+          saturday: Array.isArray(parsed.saturday) ? parsed.saturday : [],
+          sunday: Array.isArray(parsed.sunday) ? parsed.sunday : [],
+        };
+      } catch {}
+      schedule[dayKey] = validTimes;
+      db.prepare(`
+        UPDATE shuttle_routes
+        SET departure_times_json = ?, schedule_json = ?, note = COALESCE(NULLIF(?, ''), note), updated_at = ?
+        WHERE id = ?
+      `).run(JSON.stringify(schedule.weekday.length ? schedule.weekday : validTimes), JSON.stringify(schedule), String(note || '').trim(), now, existing.id);
+    } else {
+      schedule[dayKey] = validTimes;
+      db.prepare(`
+        INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, schedule_json, note, is_active, sort_order, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 10, ?)
+      `).run(generateId('sht'), cleanName, String(direction).trim(), JSON.stringify(validTimes), JSON.stringify(schedule), String(note || '').trim(), now);
+    }
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE' });
+    return reply.code(201).send({ ok: true, added: validTimes.length, routeName: cleanName, dayType: dayKey });
+  });
 }
 
-module.exports = { dormAdminRoutes, verifyDormAdmin };
+module.exports = { dormAdminRoutes, verifyDormAdmin};

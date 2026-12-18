@@ -5,11 +5,13 @@ const { generateId } = require('../utils/crypto');
 const { nowIso } = require('../utils/time');
 const { emitToUser, emitToAdmins } = require('./realtime');
 
+const DEFAULT_ANDROID_CHANNEL_ID = 'kyktagram_default_sound_v2';
+const DEFAULT_ANDROID_SOUND = 'kyktagram_notify';
+
 let cachedSa = null;
 let cachedAccessToken = null;
 let cachedTokenExpiry = 0;
 
-// Bildirim türü -> users.notif_prefs_json anahtarı eşlemesi
 const TYPE_TO_PREF_KEY = {
   LIKE: 'likes',
   COMMENT: 'comments',
@@ -28,19 +30,86 @@ const TYPE_TO_PREF_KEY = {
 
 function loadServiceAccount() {
   if (cachedSa) return cachedSa;
-  if (!config.fcm.serviceAccountPath || !fs.existsSync(config.fcm.serviceAccountPath)) {
+  const p = config.fcm && config.fcm.serviceAccountPath;
+  if (!p || !fs.existsSync(p)) {
     return null;
   }
   try {
-    cachedSa = JSON.parse(fs.readFileSync(config.fcm.serviceAccountPath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (!parsed || !parsed.project_id || !parsed.client_email || !parsed.private_key) {
+      console.error('[FCM] Service account JSON eksik alan içeriyor (project_id/client_email/private_key).');
+      return null;
+    }
+    if (String(parsed.private_key).includes('PLACEHOLDER') || String(parsed.project_id).includes('example')) {
+      console.error('[FCM] Service account JSON sahte/placeholder değer içeriyor.');
+      return null;
+    }
+    cachedSa = parsed;
     return cachedSa;
-  } catch {
+  } catch (err) {
+    console.error('[FCM] Service account JSON okunamadı:', err.message);
     return null;
   }
 }
 
 function isFcmConfigured() {
   return Boolean(loadServiceAccount());
+}
+
+function getFcmDiagnostics(db, userId = null) {
+  const saPath = (config.fcm && config.fcm.serviceAccountPath) || '';
+  const saExists = Boolean(saPath && fs.existsSync(saPath));
+  const sa = loadServiceAccount();
+  let tokens = [];
+  if (db && userId) {
+    tokens = db
+      .prepare('SELECT id, app_name, role, platform, token, last_error, updated_at FROM device_tokens WHERE user_id = ? ORDER BY updated_at DESC')
+      .all(userId);
+    if (tokens.length === 0) {
+      const legacy = db.prepare('SELECT fcm_token FROM users WHERE id = ?').get(userId);
+      if (legacy && legacy.fcm_token) {
+        tokens = [{ id: 'legacy', app_name: 'kyktagram', role: 'STUDENT', platform: 'android', token: legacy.fcm_token, last_error: null, updated_at: null }];
+      }
+    }
+  }
+  return {
+    fcmConfigured: Boolean(sa),
+    serviceAccountPath: saPath,
+    serviceAccountExists: saExists,
+    projectId: sa ? sa.project_id : null,
+    channelId: DEFAULT_ANDROID_CHANNEL_ID,
+    sound: DEFAULT_ANDROID_SOUND,
+    activeTokenCount: tokens.length,
+    tokens: tokens.map((t) => ({
+      id: t.id,
+      appName: t.app_name,
+      role: t.role,
+      platform: t.platform,
+      tokenPreview: t.token ? `${String(t.token).slice(0, 14)}...${String(t.token).slice(-6)}` : '',
+      lastError: t.last_error || null,
+      updatedAt: t.updated_at || null,
+    })),
+  };
+}
+
+function registerDeviceToken(db, { userId, role = 'STUDENT', appName = 'kyktagram', token, platform = 'android' }) {
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken || cleanToken.length < 16) {
+    throw new Error('Geçersiz veya boş FCM cihaz tokenı.');
+  }
+  const now = nowIso();
+  const existing = db.prepare('SELECT id FROM device_tokens WHERE token = ?').get(cleanToken);
+  if (existing) {
+    db.prepare('UPDATE device_tokens SET user_id = ?, role = ?, app_name = ?, platform = ?, last_error = NULL, updated_at = ? WHERE id = ?')
+      .run(userId, role, appName, platform, now, existing.id);
+  } else {
+    db.prepare('INSERT INTO device_tokens (id, user_id, role, app_name, token, platform, last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)')
+      .run(generateId('dvk'), userId, role, appName, cleanToken, platform, now, now);
+  }
+  // Legacy sütunu da güncel tut
+  db.prepare('UPDATE users SET fcm_token = ?, updated_at = ? WHERE id = ?').run(cleanToken, now, userId);
+  const count = db.prepare('SELECT COUNT(*) AS c FROM device_tokens WHERE user_id = ?').get(userId).c;
+  return { ok: true, activeTokenCount: count, fcmConfigured: isFcmConfigured() };
 }
 
 function base64url(input) {
@@ -80,7 +149,10 @@ async function getGoogleAccessToken(sa) {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${assertion}`,
   });
-  if (!res.ok) throw new Error(`FCM OAuth hata: ${res.status}`);
+  if (!res.ok) {
+    const bodyTxt = await res.text();
+    throw new Error(`FCM OAuth2 token alınamadı (HTTP ${res.status}): ${bodyTxt.slice(0, 200)}`);
+  }
   const data = await res.json();
   cachedAccessToken = data.access_token;
   cachedTokenExpiry = now + (data.expires_in || 3600);
@@ -89,14 +161,35 @@ async function getGoogleAccessToken(sa) {
 
 async function sendFcmPush({ token, title, body, data = {} }) {
   const sa = loadServiceAccount();
-  if (!sa || !token) {
-    return { delivered: false, mode: sa ? 'no_token' : 'fcm_not_configured' };
+  if (!sa) {
+    return {
+      delivered: false,
+      mode: 'fcm_not_configured',
+      messageId: null,
+      status: 0,
+      error: 'Sunucuda geçerli firebase-service-account.json dosyası yüklü değil.',
+    };
+  }
+  if (!token) {
+    return {
+      delivered: false,
+      mode: 'no_token',
+      messageId: null,
+      status: 0,
+      error: 'Kullanıcının kayıtlı aktif FCM cihaz tokenı yok.',
+    };
   }
   try {
     const accessToken = await getGoogleAccessToken(sa);
     const url = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
-    const strData = {};
-    for (const [k, v] of Object.entries(data)) strData[k] = String(v ?? '');
+    const strData = {
+      title: String(title || ''),
+      body: String(body || ''),
+      channel_id: DEFAULT_ANDROID_CHANNEL_ID,
+    };
+    for (const [k, v] of Object.entries(data)) {
+      strData[k] = String(v ?? '');
+    }
 
     const res = await fetch(url, {
       method: 'POST',
@@ -107,31 +200,59 @@ async function sendFcmPush({ token, title, body, data = {} }) {
       body: JSON.stringify({
         message: {
           token,
-          notification: { title, body },
+          notification: { title: String(title || ''), body: String(body || '') },
           data: strData,
           android: {
             priority: 'high',
             notification: {
-              channel_id: 'kyktagram_default_sound_v2',
-              sound: 'kyktagram_notify',
+              channel_id: DEFAULT_ANDROID_CHANNEL_ID,
+              sound: DEFAULT_ANDROID_SOUND,
+              default_vibrate_timings: true,
+              notification_priority: 'PRIORITY_HIGH',
             },
           },
         },
       }),
     });
-    let errorDetail = null;
-    if (!res.ok) {
-      try {
-        const errJson = await res.json();
-        errorDetail = errJson?.error?.message || errJson?.error?.status || `HTTP_${res.status}`;
-      } catch {
-        errorDetail = `HTTP_${res.status}`;
-      }
-      console.error('[FCM] Gönderim hatası:', res.status, errorDetail);
+
+    const rawText = await res.text();
+    let parsed = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = { raw: rawText };
     }
-    return { delivered: res.ok, status: res.status, error: errorDetail };
+
+    if (!res.ok) {
+      const errCode = parsed?.error?.details?.[0]?.errorCode || parsed?.error?.status || `HTTP_${res.status}`;
+      const errMsg = parsed?.error?.message || rawText.slice(0, 200) || `HTTP_${res.status}`;
+      console.error('[FCM] Gönderim hatası:', res.status, errCode, errMsg);
+      return {
+        delivered: false,
+        mode: 'fcm_error',
+        messageId: null,
+        status: res.status,
+        errorCode: errCode,
+        error: `${errCode}: ${errMsg}`,
+      };
+    }
+
+    return {
+      delivered: true,
+      mode: 'fcm_v1',
+      messageId: parsed.name || 'sent',
+      status: res.status,
+      error: null,
+    };
   } catch (err) {
-    return { delivered: false, error: err.message };
+    console.error('[FCM] İstek istisnası:', err.message);
+    return {
+      delivered: false,
+      mode: 'fcm_exception',
+      messageId: null,
+      status: 0,
+      error: err.message,
+    };
   }
 }
 
@@ -140,7 +261,9 @@ async function notifyUser(db, { userId, actorId = null, type, groupKey, title, b
   let prefs = {};
   try {
     prefs = JSON.parse((user && user.notif_prefs_json) || '{}');
-  } catch {}
+  } catch (err) {
+    console.warn('[FCM] notif_prefs_json parse uyarısı:', err.message);
+  }
 
   const prefKey = TYPE_TO_PREF_KEY[type];
   const skippedByPrefs = Boolean(prefKey && prefs[prefKey] === false);
@@ -153,42 +276,81 @@ async function notifyUser(db, { userId, actorId = null, type, groupKey, title, b
   `).run(id, userId, actorId, groupKey || `${type}:${entityId || id}`, type, title, body, entityType, entityId, createdAt);
 
   if (skippedByPrefs) {
-    return { id, wsDelivered: false, fcmDelivered: false, skippedByPrefs: true };
+    return { id, wsDelivered: false, fcmDelivered: false, fcmResults: [], skippedByPrefs: true };
   }
 
-  // 1. Anlık WebSocket teslimi (Firebase olmadan bile anında Android yerel bildirimi tetikler)
+  // 1. Anlık WebSocket teslimi (notification_id ile tekilleştirme destekli)
   const wsCount = emitToUser(userId, 'NOTIFICATION_NEW', {
-    notification: { id, type, title, body, entityType, entityId, createdAt },
+    notification: { id, notification_id: id, type, title, body, entityType, entityId, createdAt },
   });
 
-  // 2. FCM teslimi (uygulama kapalıyken; service account + token varsa)
+  // 2. Tüm aktif cihaz tokenlarına FCM teslimi
+  const tokenRows = db.prepare('SELECT id, token FROM device_tokens WHERE user_id = ?').all(userId);
+  const tokenList = tokenRows.length > 0
+    ? tokenRows
+    : (user && user.fcm_token ? [{ id: null, token: user.fcm_token }] : []);
+
+  const fcmResults = [];
   let fcmDelivered = false;
-  if (user && user.fcm_token) {
+  for (const row of tokenList) {
     const fcmRes = await sendFcmPush({
-      token: user.fcm_token,
+      token: row.token,
       title,
       body,
-      data: { id, type, entityType: entityType || '', entityId: entityId || '' },
+      data: { id, notification_id: id, type, entityType: entityType || '', entityId: entityId || '' },
     });
-    fcmDelivered = Boolean(fcmRes.delivered);
+    fcmResults.push({
+      tokenPreview: `${String(row.token).slice(0, 12)}...${String(row.token).slice(-6)}`,
+      ...fcmRes,
+    });
+    if (fcmRes.delivered) {
+      fcmDelivered = true;
+      if (row.id) db.prepare('UPDATE device_tokens SET last_error = NULL, updated_at = ? WHERE id = ?').run(nowIso(), row.id);
+    } else if (row.id) {
+      if (fcmRes.errorCode === 'UNREGISTERED' || fcmRes.status === 404) {
+        db.prepare('DELETE FROM device_tokens WHERE id = ?').run(row.id);
+      } else {
+        db.prepare('UPDATE device_tokens SET last_error = ?, updated_at = ? WHERE id = ?').run(String(fcmRes.error || 'unknown').slice(0, 240), nowIso(), row.id);
+      }
+    }
   }
 
-  return { id, wsDelivered: wsCount > 0, fcmDelivered, skippedByPrefs: false };
+  return {
+    id,
+    wsDelivered: wsCount > 0,
+    fcmDelivered,
+    fcmConfigured: isFcmConfigured(),
+    activeTokenCount: tokenList.length,
+    fcmResults,
+    skippedByPrefs: false,
+  };
 }
 
 async function notifyAdmins(db, { title, body, entityType = 'MODERATION', entityId = '' }) {
-  // P1.2: Şikayet ve moderasyon uyarıları YALNIZCA PanelTagram'a (ADMIN_ALERT_NEW) gider;
-  // KYKTagram öğrenci bildirim ekranına veya telefon bildirimine ASLA düşmez.
   const id = generateId('ntf');
   const createdAt = nowIso();
   emitToAdmins({
     type: 'ADMIN_ALERT_NEW',
-    alert: { id, title, body, entityType, entityId, createdAt },
+    alert: { id, notification_id: id, title, body, entityType, entityId, createdAt },
   });
+  // Yönetici cihaz tokenlarına da FCM push gönder (PanelTagram kapalıyken düşmesi için)
+  const adminTokens = db.prepare("SELECT id, token FROM device_tokens WHERE role IN ('ADMIN', 'SUPER_ADMIN')").all();
+  for (const row of adminTokens) {
+    await sendFcmPush({
+      token: row.token,
+      title,
+      body,
+      data: { id, notification_id: id, type: 'ADMIN_ALERT_NEW', entityType, entityId },
+    });
+  }
 }
 
 module.exports = {
+  DEFAULT_ANDROID_CHANNEL_ID,
+  DEFAULT_ANDROID_SOUND,
   isFcmConfigured,
+  getFcmDiagnostics,
+  registerDeviceToken,
   sendFcmPush,
   notifyUser,
   notifyAdmins,

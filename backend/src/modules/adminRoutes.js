@@ -1,7 +1,7 @@
 const { getDb } = require('../db/database');
 const { sha256, randomCode, generateId } = require('../utils/crypto');
 const { nowIso, addMinutesIso, addDaysIso, getTurkeyDateKey } = require('../utils/time');
-const { notifyUser, isFcmConfigured } = require('../services/fcm');
+const { notifyUser, isFcmConfigured, getFcmDiagnostics } = require('../services/fcm');
 const { syncCanakkaleMenus, parseBulkMenuText } = require('../services/menuScraper');
 const { safeUnlink } = require('../media/processor');
 const { getRecentLogs } = require('../services/logBuffer');
@@ -1205,6 +1205,57 @@ async function adminRoutes(fastify) {
   fastify.get('/api/v1/admin/server/logs', { preHandler: [requireAdmin] }, async (request, reply) => {
     return reply.send({ items: getRecentLogs(80) });
   });
+
+  // P0: PanelTagram Canlı Bildirim Teşhis & Test Bildirimi (Gerçek messageId / tam hata döner)
+  fastify.post('/api/v1/admin/notifications/test-push', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { targetUserId, title, body } = request.body || {};
+    const uid = targetUserId || request.user.id;
+    const targetUser = db.prepare('SELECT id, username, display_name FROM users WHERE id = ?').get(uid);
+    if (!targetUser) {
+      return reply.code(404).send({ error: 'Hedef kullanıcı bulunamadı.' });
+    }
+    const diag = getFcmDiagnostics(db, uid);
+    const res = await notifyUser(db, {
+      userId: uid,
+      actorId: request.user.id,
+      type: 'ADMIN_BROADCAST',
+      groupKey: `test_push:${Date.now()}`,
+      title: String(title || 'KYKTagram Test Bildirimi').trim(),
+      body: String(body || `Canlı bildirim testi (${nowIso().slice(11, 19)} UTC)`).trim(),
+      entityType: 'TEST_PUSH',
+      entityId: uid,
+    });
+    let diagnosis = '';
+    if (res.fcmDelivered) {
+      const firstId = (res.fcmResults.find((r) => r.delivered) || {}).messageId || 'ok';
+      diagnosis = `FCM BAŞARILI — messageId: ${firstId}`;
+    } else if (!diag.fcmConfigured) {
+      diagnosis = 'FCM PASİF: Sunucuda geçerli firebase-service-account.json yok. (WebSocket yerel teslim: ' + (res.wsDelivered ? 'BAŞARILI' : 'Çevrimdışı') + ')';
+    } else if (diag.activeTokenCount === 0) {
+      diagnosis = 'TOKEN YOK: Kullanıcının kayıtlı FCM cihaz tokenı 0. (Uygulamada google-services.json ile derlenip giriş yapılmalı.)';
+    } else {
+      const firstErr = (res.fcmResults[0] && res.fcmResults[0].error) || 'Bilinmeyen FCM hatası';
+      diagnosis = `FCM HATASI: ${firstErr}`;
+    }
+    return reply.send({
+      ok: Boolean(res.fcmDelivered || res.wsDelivered),
+      targetUser: { id: targetUser.id, username: targetUser.username, fullName: targetUser.display_name },
+      notificationId: res.id,
+      wsDelivered: res.wsDelivered,
+      fcmDelivered: res.fcmDelivered,
+      fcmConfigured: diag.fcmConfigured,
+      activeTokenCount: diag.activeTokenCount,
+      fcmResults: res.fcmResults,
+      diagnosis,
+    });
+  });
+
+  fastify.get('/api/v1/admin/users/:userId/push-status', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    return reply.send(getFcmDiagnostics(db, request.params.userId));
+  });
+
 }
 
 module.exports = adminRoutes;
