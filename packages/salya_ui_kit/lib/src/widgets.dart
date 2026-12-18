@@ -189,7 +189,7 @@ class SalyaStarBar extends StatelessWidget {
             child: Icon(
               filled ? Icons.star : Icons.star_border,
               size: size,
-              color: filled ? cs.primary : cs.onSurface.withOpacity(0.45),
+              color: filled ? cs.primary : cs.onSurface.withValues(alpha: 0.45),
             ),
           ),
         );
@@ -219,14 +219,14 @@ class SalyaEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 44, color: cs.onSurface.withOpacity(0.5)),
+            Icon(icon, size: 44, color: cs.onSurface.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
             Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: cs.onSurface.withOpacity(0.65)),
+              style: TextStyle(fontSize: 13, color: cs.onSurface.withValues(alpha: 0.65)),
             ),
           ],
         ),
@@ -272,7 +272,7 @@ class SalyaMiniBarChart extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Text('$v', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cs.onSurface.withOpacity(0.75))),
+                        Text('$v', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cs.onSurface.withValues(alpha: 0.75))),
                         const SizedBox(height: 4),
                         Expanded(
                           child: Align(
@@ -290,7 +290,7 @@ class SalyaMiniBarChart extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 5),
-                        Text(lbl, style: TextStyle(fontSize: 10, color: cs.onSurface.withOpacity(0.6)), overflow: TextOverflow.ellipsis),
+                        Text(lbl, style: TextStyle(fontSize: 10, color: cs.onSurface.withValues(alpha: 0.6)), overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),
@@ -359,9 +359,9 @@ class _SalyaPhotoCarouselState extends State<SalyaPhotoCarousel> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
-                    color: cs.onSurface.withOpacity(0.86),
+                    color: cs.onSurface.withValues(alpha: 0.86),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: cs.surface.withOpacity(0.35)),
+                    border: Border.all(color: cs.surface.withValues(alpha: 0.35)),
                   ),
                   child: Text(
                     '${_current + 1}/$total',

@@ -4,6 +4,9 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
+/// Ekosistem tek sürüm sabiti (4 APK + güncelleyici tam senkron)
+const String kSalyaAppVersion = '3.0.0';
+
 class SalyaUpdateInfo {
   final bool hasUpdate;
   final bool isMandatory;
@@ -59,7 +62,7 @@ class SalyaUpdater {
       minRequired = appKeyword == 'paneltagram'
           ? (cfg['minRequiredVersionPaneltagram'] as String?) ?? '1.0.0'
           : (cfg['minRequiredVersionKyktagram'] as String?) ?? '1.0.0';
-    } catch (_) {}
+    } catch (e) { /* update-config fallback */ }
 
     final uri = Uri.parse('https://api.github.com/repos/$repo/releases/latest');
     final res = await http.get(uri, headers: {

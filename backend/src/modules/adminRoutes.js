@@ -246,6 +246,25 @@ async function adminRoutes(fastify) {
         entityId: q.entity_id,
       });
       emitToAll({ type: 'LISTING_UPDATED', listingId: q.entity_id });
+    } else if (q.entity_type === 'GEL') {
+      const approverName = request.user.display_name || request.user.username || 'Yönetici';
+      const approverUsername = request.user.username || 'admin';
+      const gelEv = db.prepare('SELECT title FROM events_gel WHERE id = ?').get(q.entity_id);
+      db.prepare('UPDATE events_gel SET decided_by_name = ?, decided_by_username = ?, updated_at = ? WHERE id = ?')
+        .run(approverName, approverUsername, now, q.entity_id);
+      await notifyUser(db, {
+        userId: q.author_id,
+        actorId: request.user.id,
+        type: 'GEL_DECISION',
+        groupKey: `geldec:${q.entity_id}`,
+        title: isApprove ? 'Gel İlanın Onaylandı!' : 'Gel İlanın Reddedildi',
+        body: isApprove
+          ? `"${gelEv ? gelEv.title : 'Etkinlik'}" ilanın ${approverName} (@${approverUsername}) tarafından onaylandı ve yayına alındı.`
+          : `"${gelEv ? gelEv.title : 'Etkinlik'}" ilanın ${approverName} (@${approverUsername}) tarafından reddedildi: ${note || 'Kurallara uygun değil.'}`,
+        entityType: 'GEL',
+        entityId: q.entity_id,
+      });
+      emitToAll({ type: 'GEL_UPDATED', eventId: q.entity_id });
     } else if (q.entity_type === 'POST' && isApprove) {
       emitToAll({ type: 'FEED_UPDATED', postId: q.entity_id });
     }
@@ -985,13 +1004,27 @@ async function adminRoutes(fastify) {
       db.prepare('DELETE FROM event_participants WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
       db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
     } else if (action === 'APPROVE') {
+      const aName = request.user.display_name || request.user.username || 'Yönetici';
+      const aUser = request.user.username || 'admin';
       db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
-      db.prepare('INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at) VALUES (?, ?, ?, ?)')
-        .run(ev.id, targetUid, 'APPROVED', now);
+      db.prepare('INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at, decided_by, decided_by_name, decided_by_username) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(ev.id, targetUid, 'APPROVED', now, request.user.id, aName, aUser);
+      await notifyUser(db, {
+        userId: targetUid,
+        actorId: request.user.id,
+        type: 'GEL_DECISION',
+        groupKey: `geldec:${ev.id}`,
+        title: 'Gel İlanı Katılımın Onaylandı',
+        body: `${aName} (@${aUser}), "${ev.title}" Gel ilanına katılımını onayladı!`,
+        entityType: 'GEL',
+        entityId: ev.id,
+      });
     } else if (action === 'REJECT') {
+      const aName = request.user.display_name || request.user.username || 'Yönetici';
+      const aUser = request.user.username || 'admin';
       db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
-      db.prepare('INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at) VALUES (?, ?, ?, ?)')
-        .run(ev.id, targetUid, 'REJECTED', now);
+      db.prepare('INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at, decided_by, decided_by_name, decided_by_username) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(ev.id, targetUid, 'REJECTED', now, request.user.id, aName, aUser);
     }
 
     const approvedCount = db.prepare("SELECT COUNT(*) AS c FROM event_participants WHERE event_id = ? AND request_status = 'APPROVED'").get(ev.id).c;

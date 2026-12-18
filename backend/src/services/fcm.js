@@ -5,7 +5,7 @@ const { generateId } = require('../utils/crypto');
 const { nowIso } = require('../utils/time');
 const { emitToUser, emitToAdmins } = require('./realtime');
 
-const DEFAULT_ANDROID_CHANNEL_ID = 'kyktagram_default_sound_v2';
+const DEFAULT_ANDROID_CHANNEL_ID = 'kyktagram_default_sound_v3';
 const DEFAULT_ANDROID_SOUND = 'kyktagram_notify';
 
 let cachedSa = null;
@@ -107,7 +107,9 @@ function registerDeviceToken(db, { userId, role = 'STUDENT', appName = 'kyktagra
       .run(generateId('dvk'), userId, role, appName, cleanToken, platform, now, now);
   }
   // Legacy sütunu da güncel tut
-  db.prepare('UPDATE users SET fcm_token = ?, updated_at = ? WHERE id = ?').run(cleanToken, now, userId);
+  if (role !== 'LAUNDRY_STAFF') {
+    try { db.prepare('UPDATE users SET fcm_token = ?, updated_at = ? WHERE id = ?').run(cleanToken, now, userId); } catch (_) {}
+  }
   const count = db.prepare('SELECT COUNT(*) AS c FROM device_tokens WHERE user_id = ?').get(userId).c;
   return { ok: true, activeTokenCount: count, fcmConfigured: isFcmConfigured() };
 }
@@ -334,7 +336,7 @@ async function notifyAdmins(db, { title, body, entityType = 'MODERATION', entity
     alert: { id, notification_id: id, title, body, entityType, entityId, createdAt },
   });
   // Yönetici cihaz tokenlarına da FCM push gönder (PanelTagram kapalıyken düşmesi için)
-  const adminTokens = db.prepare("SELECT id, token FROM device_tokens WHERE role IN ('ADMIN', 'SUPER_ADMIN')").all();
+  const adminTokens = db.prepare("SELECT id, token FROM device_tokens WHERE role IN ('SUPER_ADMIN', 'MODERATOR', 'ADMIN')").all();
   for (const row of adminTokens) {
     await sendFcmPush({
       token: row.token,

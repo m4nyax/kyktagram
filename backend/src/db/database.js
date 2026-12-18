@@ -982,6 +982,45 @@ function seedInitialData(db) {
     );
   }
 
+  // v3.0.0 Tablo ve Sütun Migrasyonları (Story Views, Post Views, 5dk Post Kotası, Çamaşır Waitlist, Gel Onaylayan)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS story_views (
+      story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+      viewer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      viewed_at TEXT NOT NULL,
+      PRIMARY KEY (story_id, viewer_id)
+    );
+    CREATE TABLE IF NOT EXISTS post_views (
+      post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      viewer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      viewed_at TEXT NOT NULL,
+      PRIMARY KEY (post_id, viewer_id)
+    );
+    CREATE TABLE IF NOT EXISTS daily_post_usage (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      post_id TEXT NOT NULL,
+      date_key TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      refunded INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_daily_post_usage_user_date ON daily_post_usage(user_id, date_key, refunded);
+    CREATE TABLE IF NOT EXISTS laundry_waitlist (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      booking_date TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'WASH',
+      created_at TEXT NOT NULL,
+      notified INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+  safeAlter(db, 'ALTER TABLE posts ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0');
+  safeAlter(db, 'ALTER TABLE event_participants ADD COLUMN decided_by TEXT');
+  safeAlter(db, 'ALTER TABLE event_participants ADD COLUMN decided_by_name TEXT');
+  safeAlter(db, "ALTER TABLE events_gel ADD COLUMN decided_by_name TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE events_gel ADD COLUMN decided_by_username TEXT DEFAULT ''");
+  safeAlter(db, 'ALTER TABLE event_participants ADD COLUMN decided_by_username TEXT');
+
   const existingStaff = db.prepare('SELECT id FROM laundry_staff LIMIT 1').get();
   if (!existingStaff) {
     db.prepare(`

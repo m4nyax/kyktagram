@@ -23,6 +23,7 @@ const AD_KEYWORDS = [
 ];
 
 const SOCIAL_REDIRECT_PATTERNS = [
+  /\b(ig|insta|instagram|snap|snapchat|tg|telegram|wp|whatsapp)\s*[:\-]?\s*@?[a-z0-9._]{3,}/i,
   /\b(insta|instagram|ig|snap|snapchat|tiktok|wp|whatsapp|watsapp|telegram|tele|tg|discord|dc|twitter|x\.com|facebook|fb)\s*[:=\-@]?\s*[a-z0-9._]{2,}/i,
   /\b(t\.me|wa\.me|bit\.ly|tinyurl\.com|linktr\.ee|discord\.gg|youtu\.be)\b/i,
   /(https?:\/\/|www\.)\S+/i,
@@ -176,8 +177,11 @@ function moderateText({ text, userId = null, allowHashtags = true }) {
   }
 
   const norm = normalizeTurkish(raw);
+  const compactedForNsfw = compactText(norm);
   for (const kw of NSFW_KEYWORDS) {
-    if (norm.includes(normalizeTurkish(kw))) {
+    const cleanKw = normalizeTurkish(kw);
+    const compactKw = compactText(cleanKw);
+    if (norm.includes(cleanKw) || (compactKw.length >= 4 && compactedForNsfw.includes(compactKw))) {
       reasons.push('NSFW_TEXT');
       score += 0.95;
       break;

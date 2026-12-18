@@ -10,14 +10,16 @@ const { emitToAdmins, emitToAll } = require('../services/realtime');
 const { verifyRequestUser } = require('./authPlugin');
 const { enqueueModeration } = require('./socialRoutes');
 
-const SERVICE_CATEGORIES = [
-  'Yurt Berberi',
-  'Özel Ders',
-  'Teknik Tamir',
-  'Terzi / Ütü',
-  'Çeviri / Sunum',
-  'Diğer Hizmet',
+const PRODUCT_CATEGORIES = [
+  'Elektronik',
+  'Kitap / Ders',
+  'Kıyafet',
+  'Eşya / Mobilya',
+  'Spor',
+  'Kırtasiye',
+  'Diğer',
 ];
+const FORBIDDEN_LISTING_RE = /\b(takas|hizmet|berber|sa[çc]\s*kesim|[öo]zel\s*ders|terzi|[üu]t[üu]\s*yap|[çc]eviri\s*yap|tamir\s*yap)\b/i;
 
 function computeTrustProfile(db, user) {
   const approvedPosts = db.prepare("SELECT COUNT(*) AS c FROM posts WHERE user_id = ? AND moderation_status IN ('PUBLISHED','APPROVED')").get(user.id).c;
@@ -157,6 +159,12 @@ async function campusRoutes(fastify) {
     const availabilityHours = String(fields.availabilityHours || '').trim().slice(0, 120);
     const title = String(fields.title || '').trim();
     const category = String(fields.category || '').trim();
+    if (/^(hizmet|takas|service|swap)$/i.test(category) || (category && !PRODUCT_CATEGORIES.some((c) => c.toLowerCase() === category.toLowerCase()) && /hizmet|takas|berber|ders/i.test(category))) {
+      return reply.code(400).send({ error: 'Hizmet ve Takas kategorileri yasal uyumluluk nedeniyle yasaktır. Yalnızca ürün kategorisi seçin.' });
+    }
+    if (FORBIDDEN_LISTING_RE.test(`${title} ${fields.description || ''}`)) {
+      return reply.code(400).send({ error: 'İlan başlığında veya açıklamasında yasaklı Hizmet/Takas ifadesi tespit edildi.' });
+    }
     const cleanedPrice = String(fields.priceTry ?? '0').replace(/[^\d]/g, '');
     const priceTry = cleanedPrice ? Math.max(0, parseInt(cleanedPrice, 10) || 0) : 0;
     const condition = ['SIFIR', 'AZ_KULLANILMIS', 'IYI', 'ORTA'].includes(rawCond) ? rawCond : 'IYI';
@@ -515,8 +523,10 @@ async function campusRoutes(fastify) {
     const ev = db.prepare('SELECT * FROM events_gel WHERE id = ?').get(request.params.eventId);
     if (!ev || ev.creator_id !== request.user.id) return reply.code(403).send({ error: 'Yalnızca etkinlik kurucusu onay verebilir.' });
 
-    db.prepare('UPDATE event_participants SET request_status = ? WHERE event_id = ? AND user_id = ?')
-      .run(decision, ev.id, request.params.userId);
+    const approverName = request.user.display_name || request.user.username || 'Etkinlik Sahibi';
+    const approverUsername = request.user.username || '';
+    db.prepare('UPDATE event_participants SET request_status = ?, decided_by = ?, decided_by_name = ?, decided_by_username = ? WHERE event_id = ? AND user_id = ?')
+      .run(decision, request.user.id, approverName, approverUsername, ev.id, request.params.userId);
 
     const approvedCount = db
       .prepare("SELECT COUNT(*) AS c FROM event_participants WHERE event_id = ? AND request_status = 'APPROVED'")
@@ -531,12 +541,66 @@ async function campusRoutes(fastify) {
       actorId: request.user.id,
       type: 'GEL_DECISION',
       groupKey: `geldec:${ev.id}`,
-      title: decision === 'APPROVED' ? 'Katılımın Onaylandı' : 'Katılım İsteği Reddedildi',
-      body: `"${ev.title}" etkinliği için durumun: ${decision === 'APPROVED' ? 'Onaylandı' : 'Reddedildi'}.`,
+      title: decision === 'APPROVED' ? 'Gel İlanı Katılımın Onaylandı' : 'Gel İlanı İsteği Reddedildi',
+      body: decision === 'APPROVED'
+        ? `${approverName} (@${approverUsername}), "${ev.title}" Gel ilanına katılımını onayladı!`
+        : `${approverName} (@${approverUsername}), "${ev.title}" Gel ilanına katılım isteğini reddetti.`,
       entityType: 'GEL',
       entityId: ev.id,
     });
-    return reply.send({ ok: true, approvedCount });
+    return reply.send({ ok: true, approvedCount, decidedByName: approverName, decidedByUsername: approverUsername });
+  });
+
+  // v3.0.0: Gel İlanına Mesaj Gönder -> Doğrudan Normal DM Sohbetine Atar
+  fastify.post('/api/v1/gel/:eventId/message', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const ev = db.prepare('SELECT * FROM events_gel WHERE id = ?').get(request.params.eventId);
+    if (!ev) return reply.code(404).send({ error: 'Gel ilanı bulunamadı.' });
+    if (ev.creator_id === request.user.id) {
+      return reply.code(400).send({ error: 'Kendi Gel ilanınıza mesaj gönderemezsiniz.' });
+    }
+    const rawMsg = String((request.body && request.body.message) || '').trim();
+    if (rawMsg.length < 1 || rawMsg.length > 500) {
+      return reply.code(400).send({ error: 'Mesaj 1 ile 500 karakter arasında olmalıdır.' });
+    }
+    const mod = moderateText({ text: rawMsg, userId: request.user.id });
+    if (mod.action === 'QUARANTINE' || mod.action === 'BLOCK') {
+      return reply.code(400).send({ error: 'Mesajınız topluluk kurallarına aykırı içerik barındırıyor.', reasons: mod.reasons });
+    }
+    const now = nowIso();
+    const [u1, u2] = [request.user.id, ev.creator_id].sort();
+    let thread = db.prepare('SELECT * FROM dm_threads WHERE user_a_id = ? AND user_b_id = ?').get(u1, u2);
+    if (!thread) {
+      const tid = generateId('dmt');
+      db.prepare('INSERT INTO dm_threads (id, user_a_id, user_b_id, last_message_at, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(tid, u1, u2, now, now);
+      thread = { id: tid, user_a_id: u1, user_b_id: u2 };
+    }
+    const formattedBody = `[Gel: ${ev.title}] ${rawMsg}`;
+    const msgId = generateId('dmm');
+    db.prepare('INSERT INTO dm_messages (id, thread_id, sender_id, body, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(msgId, thread.id, request.user.id, formattedBody, now);
+    db.prepare('UPDATE dm_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+
+    const peer = db.prepare('SELECT id, username, display_name, avatar_url FROM users WHERE id = ?').get(ev.creator_id);
+    const { emitToUser } = require('../services/realtime');
+    emitToUser(ev.creator_id, 'DM_NEW', { threadId: thread.id, messageId: msgId, from: request.user.username, body: formattedBody });
+    await notifyUser(db, {
+      userId: ev.creator_id,
+      actorId: request.user.id,
+      type: 'DM',
+      groupKey: `dm:${thread.id}`,
+      title: `${request.user.display_name || request.user.username} (Gel Mesajı)`,
+      body: formattedBody.slice(0, 120),
+      entityType: 'DM',
+      entityId: thread.id,
+    });
+    return reply.code(201).send({
+      ok: true,
+      threadId: thread.id,
+      peerUser: peer,
+      message: { id: msgId, body: formattedBody, created_at: now },
+    });
   });
 
   // === KYK GÜNÜN MENÜSÜ + P1.4 PUANLAMA & YORUM SİSTEMİ ===

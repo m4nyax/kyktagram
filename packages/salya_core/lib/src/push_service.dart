@@ -9,7 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'api_client.dart';
 
-const String kSalyaNotifChannelId = 'kyktagram_default_sound_v2';
+const String kSalyaNotifChannelId = 'kyktagram_default_sound_v3';
 const String kSalyaNotifChannelName = 'KYKTagram Bildirimleri';
 const String kSalyaNotifSoundName = 'kyktagram_notify';
 
@@ -36,12 +36,14 @@ class SalyaPushService {
   static int _seq = 1000;
   static String? lastToken;
   static String? lastError;
+  static SalyaApiClient? _boundApi;
 
   static final LinkedHashSet<String> _seenIds = LinkedHashSet<String>();
   static StreamSubscription<String>? _refreshSub;
   static StreamSubscription<RemoteMessage>? _fgSub;
 
   static Future<void> init({required String appName, SalyaApiClient? api}) async {
+    if (api != null) _boundApi = api;
     await _initLocalNotifications();
     await _initFirebase(appName: appName, api: api);
   }
@@ -97,8 +99,9 @@ class SalyaPushService {
       _refreshSub?.cancel();
       _refreshSub = fm.onTokenRefresh.listen((newToken) {
         lastToken = newToken;
-        if (api != null && api.isAuthenticated) {
-          registerTokenWithServer(api: api, token: newToken, appName: appName);
+        final activeApi = api ?? _boundApi;
+        if (activeApi != null && activeApi.isAuthenticated) {
+          registerTokenWithServer(api: activeApi, token: newToken, appName: appName);
         }
       });
 
@@ -119,6 +122,7 @@ class SalyaPushService {
 
   /// Kullanıcı giriş yaptıktan hemen sonra çağrılır.
   static Future<void> syncToken({required SalyaApiClient api, required String appName}) async {
+    _boundApi = api;
     if (!api.isAuthenticated) return;
     try {
       if (!_fcmReady) {

@@ -92,12 +92,18 @@ async function socialRoutes(fastify) {
     const uid = request.user.id;
     const todayTr = getTurkeyDateKey();
 
-    const already = db.prepare(`
+    const alreadyActive = db.prepare(`
       SELECT id FROM posts
       WHERE user_id = ? AND post_date_tr = ?
         AND moderation_status NOT IN ('REJECTED', 'DELETED_BY_USER')
       LIMIT 1
     `).get(uid, todayTr);
+    const alreadyUsed = db.prepare(`
+      SELECT id FROM daily_post_usage
+      WHERE user_id = ? AND date_key = ? AND refunded = 0
+      LIMIT 1
+    `).get(uid, todayTr);
+    const already = alreadyActive || alreadyUsed;
 
     if (already) {
       return reply.code(429).send({
@@ -204,7 +210,11 @@ async function socialRoutes(fastify) {
         entityId: postId,
       });
     } else {
-      emitToAll({ type: 'FEED_UPDATED', postId, action: 'CREATED' });
+      try {
+      db.prepare('INSERT INTO daily_post_usage (id, user_id, post_id, date_key, created_at, refunded) VALUES (?, ?, ?, ?, ?, 0)')
+        .run(generateId('dpu'), uid, postId, todayTr, now);
+    } catch (_) {}
+    emitToAll({ type: 'FEED_UPDATED', postId, action: 'CREATED' });
     }
 
     return reply.code(201).send({
@@ -255,7 +265,7 @@ async function socialRoutes(fastify) {
 
   fastify.delete('/api/v1/posts/:postId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
-    const post = db.prepare('SELECT id, user_id FROM posts WHERE id = ?').get(request.params.postId);
+    const post = db.prepare('SELECT id, user_id, created_at FROM posts WHERE id = ?').get(request.params.postId);
     if (!post) return reply.code(404).send({ error: 'Post bulunamadı.' });
     if (post.user_id !== request.user.id && request.user.role === 'STUDENT') {
       return reply.code(403).send({ error: 'Bu gönderiyi silme yetkiniz yok.' });
@@ -265,9 +275,20 @@ async function socialRoutes(fastify) {
       safeUnlink(m.file_path);
       safeUnlink(m.thumb_path);
     }
+    const createdMs = Date.parse(post.created_at || '');
+    const within5Min = !Number.isNaN(createdMs) && (Date.now() - createdMs <= 5 * 60 * 1000);
+    if (within5Min || request.user.role !== 'STUDENT') {
+      db.prepare('UPDATE daily_post_usage SET refunded = 1 WHERE post_id = ?').run(post.id);
+    }
     db.prepare("UPDATE posts SET moderation_status = 'DELETED_BY_USER', updated_at = ? WHERE id = ?").run(nowIso(), post.id);
     emitToAll({ type: 'FEED_UPDATED', postId: post.id, action: 'DELETED' });
-    return reply.send({ ok: true });
+    return reply.send({
+      ok: true,
+      quotaRefunded: within5Min || request.user.role !== 'STUDENT',
+      message: within5Min
+        ? 'Gönderi silindi (ilk 5 dakika içinde silindiği için günlük hakkınız iade edildi).'
+        : 'Gönderi silindi (5 dakika geçtiği için günlük paylaşım hakkı yarın 00:00’da yenilenir).',
+    });
   });
 
 
@@ -597,6 +618,51 @@ async function socialRoutes(fastify) {
     db.prepare("UPDATE stories SET moderation_status = 'DELETED_BY_USER' WHERE id = ?").run(st.id);
     emitToAll({ type: 'FEED_UPDATED', action: 'STORY_DELETED', storyId: st.id });
     return reply.send({ ok: true });
+  });
+
+  // v3.0.0: Post Görüntülenme Sayacı (Herkese sadece sayı görünür, kişi listesi yok)
+  fastify.post('/api/v1/posts/:postId/view', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const post = db.prepare('SELECT id, view_count FROM posts WHERE id = ?').get(request.params.postId);
+    if (!post) return reply.code(404).send({ error: 'Post bulunamadı.' });
+    const ins = db.prepare('INSERT OR IGNORE INTO post_views (post_id, viewer_id, viewed_at) VALUES (?, ?, ?)')
+      .run(post.id, request.user.id, nowIso());
+    if (ins.changes > 0) {
+      db.prepare('UPDATE posts SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?').run(post.id);
+    }
+    const updated = db.prepare('SELECT COALESCE(view_count, 0) AS viewCount FROM posts WHERE id = ?').get(post.id);
+    return reply.send({ ok: true, viewCount: updated.viewCount });
+  });
+
+  // v3.0.0: Hikaye Görüntüleme Kaydı
+  fastify.post('/api/v1/stories/:storyId/view', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const st = db.prepare("SELECT id, user_id FROM stories WHERE id = ? AND moderation_status != 'DELETED_BY_USER'").get(request.params.storyId);
+    if (!st) return reply.code(404).send({ error: 'Hikaye bulunamadı.' });
+    if (st.user_id !== request.user.id) {
+      db.prepare('INSERT OR IGNORE INTO story_views (story_id, viewer_id, viewed_at) VALUES (?, ?, ?)')
+        .run(st.id, request.user.id, nowIso());
+    }
+    const cnt = db.prepare('SELECT COUNT(*) AS c FROM story_views WHERE story_id = ?').get(st.id).c;
+    return reply.send({ ok: true, viewCount: cnt });
+  });
+
+  // v3.0.0: Hikayeyi Gören Kişiler Listesi (Yalnızca Hikaye Sahibi görebilir)
+  fastify.get('/api/v1/stories/:storyId/viewers', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const st = db.prepare("SELECT id, user_id FROM stories WHERE id = ? AND moderation_status != 'DELETED_BY_USER'").get(request.params.storyId);
+    if (!st) return reply.code(404).send({ error: 'Hikaye bulunamadı.' });
+    if (st.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Hikayeyi görenleri yalnızca hikaye sahibi görebilir.' });
+    }
+    const viewers = db.prepare(`
+      SELECT sv.viewer_id AS id, sv.viewed_at AS viewedAt, u.username, u.display_name AS displayName, u.avatar_url AS avatarUrl
+      FROM story_views sv
+      JOIN users u ON u.id = sv.viewer_id
+      WHERE sv.story_id = ?
+      ORDER BY sv.viewed_at DESC
+    `).all(st.id);
+    return reply.send({ viewCount: viewers.length, viewers });
   });
 
   // === HIZLI ARAMA (KULLANICI ADI & #ETİKET) ===

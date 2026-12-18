@@ -39,7 +39,8 @@ function handleRealtimeSocket(socket, req) {
   try {
     const token = (req.query && req.query.token) || '';
     const payload = jwt.verify(token, config.jwtAccessSecret);
-    const role = payload.typ === 'LAUNDRY_STAFF' ? 'LAUNDRY_STAFF' : (payload.typ === 'DORM_ADMIN' ? 'DORM_ADMIN' : (payload.role || 'STUDENT'));
+    const tokType = payload.typ || payload.type;
+    const role = tokType === 'LAUNDRY_STAFF' ? 'LAUNDRY_STAFF' : (tokType === 'DORM_ADMIN' ? 'DORM_ADMIN' : (payload.role || 'STUDENT'));
     registerSocket({ userId: payload.sub, role, socket });
     socket.send(JSON.stringify({ type: 'CONNECTED', userId: payload.sub, role, serverTime: nowIso() }));
   } catch {
@@ -56,7 +57,21 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     bodyLimit: 10 * 1024 * 1024,
   });
 
-  await fastify.register(cors, { origin: true });
+  await fastify.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true); // Mobil APK / curl
+      const allowed = [
+        'https://kyktagram.duckdns.org',
+        'https://m4nyax.github.io',
+        'http://localhost',
+        'http://127.0.0.1',
+      ];
+      if (allowed.some((a) => origin.startsWith(a)) || config.nodeEnv !== 'production') {
+        return cb(null, true);
+      }
+      return cb(null, false);
+    },
+  });
   await fastify.register(rateLimit, {
     max: 240,
     timeWindow: '1 minute',
@@ -110,7 +125,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 
   fastify.get('/health', async () => ({
     ok: true,
-    version: '2.9.0',
+    version: '3.0.0',
     service: 'kyktagram-backend',
     dorm: config.defaultDorm,
   }));

@@ -139,7 +139,7 @@ class _SourceTile extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
-          border: Border.all(color: cs.onSurface.withOpacity(0.22)),
+          border: Border.all(color: cs.onSurface.withValues(alpha: 0.22)),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
@@ -162,12 +162,12 @@ class _SourceTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65)),
+                    style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
                   ),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, color: cs.onSurface.withOpacity(0.5)),
+            Icon(Icons.chevron_right, color: cs.onSurface.withValues(alpha: 0.5)),
           ],
         ),
       ),
@@ -299,7 +299,7 @@ class _SalyaPhotoEditorScreenState extends State<SalyaPhotoEditorScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Text(
               'Fotoğrafı iki parmakla yakınlaştırıp çerçeve içine hizalayabilirsin.',
-              style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 12),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 12),
               textAlign: TextAlign.center,
             ),
           ),
@@ -371,7 +371,7 @@ class _SalyaPhotoEditorScreenState extends State<SalyaPhotoEditorScreen> {
                       selected: selected,
                       selectedColor: Colors.white,
                       backgroundColor: const Color(0xFF1A1A1A),
-                      side: BorderSide(color: Colors.white.withOpacity(0.3)),
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
                       onSelected: (_) {
                         setState(() => _selectedRatioKey = key);
                         _transformCtrl.value = Matrix4.identity();
@@ -386,7 +386,7 @@ class _SalyaPhotoEditorScreenState extends State<SalyaPhotoEditorScreen> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
               decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: Colors.white.withOpacity(0.15))),
+                border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.15))),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -451,12 +451,12 @@ class _CropGuidePainter extends CustomPainter {
         ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
         ..addOval(Rect.fromCircle(center: center, radius: radius))
         ..fillType = PathFillType.evenOdd;
-      canvas.drawPath(overlay, Paint()..color = Colors.black.withOpacity(0.55));
+      canvas.drawPath(overlay, Paint()..color = Colors.black.withValues(alpha: 0.55));
       canvas.drawCircle(center, radius, borderPaint);
     } else {
       canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), borderPaint);
       final gridPaint = Paint()
-        ..color = Colors.white.withOpacity(0.32)
+        ..color = Colors.white.withValues(alpha: 0.32)
         ..strokeWidth = 1;
       for (int i = 1; i <= 2; i++) {
         final dx = size.width * i / 3;

@@ -46,7 +46,22 @@ module.exports = {
     gmailAppPassword: process.env.GMAIL_SMTP_APP_PASSWORD || '',
   },
   fcm: {
-    serviceAccountPath: process.env.FCM_SERVICE_ACCOUNT_PATH || '',
+    serviceAccountPath: process.env.FCM_SERVICE_ACCOUNT_PATH
+      ? path.resolve(__dirname, '..', process.env.FCM_SERVICE_ACCOUNT_PATH)
+      : '',
   },
   publicBaseUrl: process.env.PUBLIC_BASE_URL || 'http://127.0.0.1:3000',
 };
+
+// Üretim ortamında varsayılan geliştirici anahtarlarıyla başlama koruması (AUD-009)
+if (
+  module.exports.nodeEnv === 'production' &&
+  process.env.ALLOW_INSECURE_DEFAULTS !== 'true'
+) {
+  if (
+    module.exports.jwtAccessSecret.includes('dev_kyktagram') ||
+    module.exports.jwtRefreshSecret.includes('dev_kyktagram')
+  ) {
+    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan JWT gizli anahtarı kullanılıyor! .env içinde JWT_ACCESS_SECRET ve JWT_REFRESH_SECRET tanımlayın.');
+  }
+}

@@ -46,7 +46,7 @@ function getUserWeeklyLaundryStatus(db, userId, targetDateKey = null) {
         SELECT b.id, b.booking_date, b.start_time, b.end_time, b.status, m.label AS machine_label
         FROM laundry_bookings b
         LEFT JOIN laundry_machines m ON m.id = b.machine_id
-        WHERE b.user_id = ? AND b.kind = 'WASH'
+        WHERE b.user_id = ? AND (b.kind = 'WASH' OR (b.kind = 'DRY' AND (b.linked_booking_id IS NULL OR b.linked_booking_id = '')))
           AND b.booking_date >= ? AND b.booking_date <= ?
           AND b.status NOT IN ('CANCELLED', 'CANCELLED_BY_STAFF', 'CANCELLED_MAINTENANCE')
           AND b.created_at > ?
@@ -59,7 +59,7 @@ function getUserWeeklyLaundryStatus(db, userId, targetDateKey = null) {
         SELECT b.id, b.booking_date, b.start_time, b.end_time, b.status, m.label AS machine_label
         FROM laundry_bookings b
         LEFT JOIN laundry_machines m ON m.id = b.machine_id
-        WHERE b.user_id = ? AND b.kind = 'WASH'
+        WHERE b.user_id = ? AND (b.kind = 'WASH' OR (b.kind = 'DRY' AND (b.linked_booking_id IS NULL OR b.linked_booking_id = '')))
           AND b.booking_date >= ? AND b.booking_date <= ?
           AND b.status NOT IN ('CANCELLED', 'CANCELLED_BY_STAFF', 'CANCELLED_MAINTENANCE')
         ORDER BY b.booking_date ASC, b.start_time ASC
@@ -166,7 +166,7 @@ async function verifyLaundryStaffOrAdmin(request, reply) {
   try {
     const payload = jwt.verify(token, config.jwtAccessSecret);
     const db = getDb();
-    if (payload.type === 'LAUNDRY_STAFF') {
+    if ((payload.typ || payload.type) === 'LAUNDRY_STAFF') {
       const st = db.prepare('SELECT id, username, display_name, is_active, is_on_duty FROM laundry_staff WHERE id = ?').get(payload.sub);
       if (!st || st.is_active !== 1) return reply.code(403).send({ error: 'Görevli hesabı pasif.' });
       request.staff = { ...st, isAdmin: false };
@@ -397,7 +397,7 @@ async function laundryMgmtRoutes(fastify) {
 
     // Atomik SQLite transaction (race-condition / çift tıklama korumalı)
     const tx = db.transaction(() => {
-      if (cleanKind === 'WASH') {
+      if (cleanKind === 'WASH' || cleanKind === 'DRY') {
         const qStatus = getUserWeeklyLaundryStatus(db, uid, cleanDate);
         if (!qStatus.canBook) {
           return {
@@ -500,11 +500,27 @@ async function laundryMgmtRoutes(fastify) {
     if (b.user_id !== request.user.id && request.user.role === 'STUDENT') {
       return reply.code(403).send({ error: 'Bu randevuyu iptal etme yetkiniz yok.' });
     }
-    db.prepare("UPDATE laundry_bookings SET status = 'CANCELLED', updated_at = ? WHERE id = ? OR linked_booking_id = ?")
-      .run(nowIso(), b.id, b.id);
+    // Başlangıca 30 dakikadan az kaldıysa öğrenci son dakika iptalinde hak iade edilmez (NO_SHOW sayılır)
+    let cancelStatus = 'CANCELLED';
+    let lateCancel = false;
+    if (request.user.role === 'STUDENT' && b.booking_date && b.start_time) {
+      const slotMs = Date.parse(`${b.booking_date}T${b.start_time}:00+03:00`);
+      if (!Number.isNaN(slotMs) && slotMs - Date.now() < 30 * 60 * 1000 && slotMs > Date.now() - 60 * 60 * 1000) {
+        cancelStatus = 'NO_SHOW';
+        lateCancel = true;
+      }
+    }
+    db.prepare("UPDATE laundry_bookings SET status = ?, updated_at = ? WHERE id = ? OR linked_booking_id = ?")
+      .run(cancelStatus, nowIso(), b.id, b.id);
     await notifyWaitlistForSlot(db, { bookingDate: b.booking_date, startTime: b.start_time, kind: b.kind });
     emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
-    return reply.send({ ok: true });
+    return reply.send({
+      ok: true,
+      lateCancel,
+      message: lateCancel
+        ? 'Randevuya 30 dakikadan az kaldığı için iptal edildi ancak haftalık hak iade edilmedi (görevli sıfırlayabilir).'
+        : 'Randevunuz iptal edildi ve haftalık hakkınız iade edildi.',
+    });
   });
 
   fastify.post('/api/v1/laundry/waitlist', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -525,7 +541,7 @@ async function laundryMgmtRoutes(fastify) {
 
     const st = db.prepare('SELECT * FROM laundry_staff WHERE LOWER(username) = LOWER(?) AND is_active = 1').get(String(username).trim());
     if (st && verifyPassword(password, st.password_hash)) {
-      const token = jwt.sign({ sub: st.id, type: 'LAUNDRY_STAFF', username: st.username }, config.jwtAccessSecret, { expiresIn: '7d' });
+      const token = jwt.sign({ sub: st.id, typ: 'LAUNDRY_STAFF', type: 'LAUNDRY_STAFF', username: st.username }, config.jwtAccessSecret, { expiresIn: '7d' });
       return reply.send({
         token,
         staff: { id: st.id, username: st.username, displayName: st.display_name, isOnDuty: st.is_on_duty === 1 },

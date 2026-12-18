@@ -12,7 +12,7 @@ async function verifyDormAdmin(request, reply) {
   if (!token) return reply.code(401).send({ error: 'Yurt İdaresi girişi gereklidir.' });
   try {
     const payload = jwt.verify(token, config.jwtAccessSecret);
-    if (payload.typ === 'LAUNDRY_STAFF') {
+    if ((payload.typ || payload.type) === 'LAUNDRY_STAFF') {
       return reply.code(403).send({ error: 'Çamaşırhane görevlisi hesabı İdare paneline erişemez.' });
     }
     const db = getDb();
@@ -139,14 +139,15 @@ async function dormAdminRoutes(fastify) {
 
   fastify.post('/api/v1/idare/announcements', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
-    const { title, body, isPinned = false, category = 'GENEL' } = request.body || {};
+    const { title, body, isPinned = true, priority = 'NORMAL' } = request.body || {};
     if (!title || !body) return reply.code(400).send({ error: 'Başlık ve içerik zorunludur.' });
+    const cleanPriority = String(priority || 'NORMAL').toUpperCase() === 'URGENT' ? 'URGENT' : 'NORMAL';
     const id = generateId('ann');
     const now = nowIso();
     db.prepare(`
-      INSERT INTO dorm_announcements (id, title, body, category, is_pinned, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(id, String(title).trim(), String(body).trim(), String(category).trim(), isPinned ? 1 : 0, request.user.id, now);
+      INSERT INTO dorm_announcements (id, title, body, priority, is_pinned, is_active, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    `).run(id, String(title).trim(), String(body).trim(), cleanPriority, isPinned ? 1 : 0, request.user.id, now);
     emitToAll('ANNOUNCEMENT_UPDATED', { id });
     return reply.code(201).send({ ok: true, id });
   });
@@ -389,7 +390,7 @@ async function dormAdminRoutes(fastify) {
           saturday: Array.isArray(parsed.saturday) ? parsed.saturday : [],
           sunday: Array.isArray(parsed.sunday) ? parsed.sunday : [],
         };
-      } catch {}
+      } catch (err) { console.warn('[IDARE]', err && err.message ? err.message : err); }
       schedule[dayKey] = validTimes;
       db.prepare(`
         UPDATE shuttle_routes

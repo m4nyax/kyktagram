@@ -544,15 +544,38 @@ async function authRoutes(fastify) {
   });
 
   // P0: FCM Cihaz Token Kaydı (Giriş / Açılış / onTokenRefresh)
-  fastify.post('/api/v1/notifications/register-token', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+  fastify.post('/api/v1/notifications/register-token', async (request, reply) => {
+    const authHeader = request.headers.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!bearer) return reply.code(401).send({ error: 'Oturum gerekli (Bearer token eksik).' });
+    let actorId = null;
+    let actorRole = 'STUDENT';
+    const db = getDb();
+    try {
+      const jwt = require('jsonwebtoken');
+      const payload = jwt.verify(bearer, config.jwtAccessSecret);
+      const tokType = payload.typ || payload.type;
+      if (tokType === 'LAUNDRY_STAFF') {
+        const st = db.prepare('SELECT id, is_active FROM laundry_staff WHERE id = ?').get(payload.sub);
+        if (!st || st.is_active !== 1) return reply.code(401).send({ error: 'Görevli oturumu geçersiz.' });
+        actorId = st.id;
+        actorRole = 'LAUNDRY_STAFF';
+      } else {
+        const u = db.prepare("SELECT id, role, staff_role, status FROM users WHERE id = ? AND status = 'ACTIVE'").get(payload.sub);
+        if (!u) return reply.code(401).send({ error: 'Kullanıcı bulunamadı.' });
+        actorId = u.id;
+        actorRole = tokType === 'DORM_ADMIN' ? 'DORM_ADMIN' : (u.role || 'STUDENT');
+      }
+    } catch (_) {
+      return reply.code(401).send({ error: 'Geçersiz veya süresi dolmuş oturum.' });
+    }
     const { token, appName = 'kyktagram', platform = 'android' } = request.body || {};
     if (!token || String(token).trim().length < 16) {
       return reply.code(400).send({ error: 'Geçerli bir FCM cihaz tokenı zorunludur.' });
     }
-    const db = getDb();
     const res = registerDeviceToken(db, {
-      userId: request.user.id,
-      role: request.user.role || 'STUDENT',
+      userId: actorId,
+      role: actorRole,
       appName: String(appName || 'kyktagram').slice(0, 32),
       token: String(token).trim(),
       platform: String(platform || 'android').slice(0, 16),

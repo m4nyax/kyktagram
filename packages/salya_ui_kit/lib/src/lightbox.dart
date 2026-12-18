@@ -77,7 +77,7 @@ class _SalyaPhotoLightboxState extends State<SalyaPhotoLightbox> {
   Widget build(BuildContext context) {
     final opacity = (1.0 - (_dragOffsetY.abs() / 320)).clamp(0.25, 1.0);
     return Scaffold(
-      backgroundColor: Colors.black.withOpacity(opacity),
+      backgroundColor: Colors.black.withValues(alpha: opacity),
       body: GestureDetector(
         onVerticalDragUpdate: (d) {
           final zoomed = _ctrlFor(_currentIndex).value.getMaxScaleOnAxis() > 1.1;
@@ -165,7 +165,7 @@ class _SalyaPhotoLightboxState extends State<SalyaPhotoLightbox> {
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.75),
+                    color: Colors.black.withValues(alpha: 0.75),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.white24),
                   ),

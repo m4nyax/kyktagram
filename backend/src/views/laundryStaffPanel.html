@@ -251,7 +251,7 @@ function enterApp() {
   if (!dp.value) dp.value = todayTr();
   loadCalendar();
   clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => { if (activeTab === 'cal') loadCalendar(); }, 15000);
+  refreshTimer = setInterval(() => { if (window.__wsConnected) return; if (activeTab === 'cal') loadCalendar(); }, 15000);
 }
 
 async function toggleShift() {

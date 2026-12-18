@@ -7,6 +7,8 @@ const { moderateImageBuffer } = require('../moderation/engine');
 let sharp = null;
 try {
   sharp = require('sharp');
+  if (sharp && typeof sharp.concurrency === 'function') sharp.concurrency(1);
+  if (sharp && typeof sharp.cache === 'function') sharp.cache(false);
 } catch {
   sharp = null;
 }
