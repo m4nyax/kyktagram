@@ -36,7 +36,7 @@ class SalyaApiClient {
     final lower = url.toLowerCase();
     return lower.contains('api.trycloudflare.com') || lower.contains('.trycloudflare.com');
   }
-
+bool get isAuthenticated => accessToken != null && accessToken!.isNotEmpty;
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_kBaseUrlKey);
