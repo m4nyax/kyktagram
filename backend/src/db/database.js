@@ -795,6 +795,7 @@ function runMigrations(db) {
       route_name TEXT NOT NULL,
       direction TEXT DEFAULT '',
       departure_times_json TEXT NOT NULL DEFAULT '[]',
+      schedule_json TEXT DEFAULT '',
       note TEXT DEFAULT '',
       is_active INTEGER NOT NULL DEFAULT 1,
       sort_order INTEGER NOT NULL DEFAULT 10,
@@ -930,6 +931,7 @@ function seedInitialData(db) {
     }
   }
 
+  safeAlter(db, "ALTER TABLE shuttle_routes ADD COLUMN schedule_json TEXT DEFAULT ''");
   const existingShuttle = db.prepare('SELECT id FROM shuttle_routes LIMIT 1').get();
   if (!existingShuttle) {
     const insS = db.prepare(`

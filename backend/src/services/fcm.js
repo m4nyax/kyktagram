@@ -119,7 +119,17 @@ async function sendFcmPush({ token, title, body, data = {} }) {
         },
       }),
     });
-    return { delivered: res.ok, status: res.status };
+    let errorDetail = null;
+    if (!res.ok) {
+      try {
+        const errJson = await res.json();
+        errorDetail = errJson?.error?.message || errJson?.error?.status || `HTTP_${res.status}`;
+      } catch {
+        errorDetail = `HTTP_${res.status}`;
+      }
+      console.error('[FCM] Gönderim hatası:', res.status, errorDetail);
+    }
+    return { delivered: res.ok, status: res.status, error: errorDetail };
   } catch (err) {
     return { delivered: false, error: err.message };
   }

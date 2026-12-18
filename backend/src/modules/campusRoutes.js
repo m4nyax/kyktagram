@@ -157,7 +157,8 @@ async function campusRoutes(fastify) {
     const availabilityHours = String(fields.availabilityHours || '').trim().slice(0, 120);
     const title = String(fields.title || '').trim();
     const category = String(fields.category || '').trim();
-    const priceTry = fields.priceTry !== undefined && fields.priceTry !== '' ? Math.max(0, Math.round(Number(fields.priceTry))) : 0;
+    const cleanedPrice = String(fields.priceTry ?? '0').replace(/[^\d]/g, '');
+    const priceTry = cleanedPrice ? Math.max(0, parseInt(cleanedPrice, 10) || 0) : 0;
     const condition = ['SIFIR', 'AZ_KULLANILMIS', 'IYI', 'ORTA'].includes(rawCond) ? rawCond : 'IYI';
     const description = String(fields.description || '').trim();
     const dormLocation = String(fields.dormLocation || config.defaultDorm).trim();

@@ -545,7 +545,27 @@ async function deliverLostItem(id) {
   } catch (e) { showToast(e.message); }
 }
 
-if (staffToken) enterApp();
+
+let liveWs = null;
+function connectLiveWs() {
+  if (!staffToken) return;
+  try {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    liveWs = new WebSocket(proto + '//' + location.host + '/ws/realtime?token=' + encodeURIComponent(staffToken));
+    liveWs.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (['V3_UPDATED', 'NOTIFICATION_NEW', 'LAUNDRY_UPDATED', 'SHUTTLE_UPDATED'].includes(msg.type)) {
+          if (typeof loadDashboard === 'function') loadDashboard();
+          if (typeof loadLostItems === 'function') loadLostItems();
+        }
+      } catch (_) {}
+    };
+    liveWs.onclose = () => { if (staffToken) setTimeout(connectLiveWs, 3000); };
+  } catch (_) {}
+}
+if (staffToken) { enterApp(); connectLiveWs(); }
+
 </script>
 </body>
 </html>

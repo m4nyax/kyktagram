@@ -240,12 +240,32 @@ async function loadAll() {
     '</div>';
 }
 
+
+let liveWs = null;
+function connectLiveWs() {
+  if (!token) return;
+  try {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    liveWs = new WebSocket(proto + '//' + location.host + '/ws/realtime?token=' + encodeURIComponent(token));
+    liveWs.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (['V3_UPDATED', 'SHUTTLE_UPDATED', 'ANNOUNCEMENT_UPDATED', 'MENU_UPDATED', 'NOTIFICATION_NEW', 'TICKET_UPDATED'].includes(msg.type)) {
+          if (typeof loadAll === 'function') loadAll();
+        }
+      } catch (_) {}
+    };
+    liveWs.onclose = () => { if (token) setTimeout(connectLiveWs, 3000); };
+  } catch (_) {}
+}
 if (token) {
   loadAll().then(() => {
     document.getElementById('loginView').style.display = 'none';
     document.getElementById('appView').style.display = 'block';
+    connectLiveWs();
   }).catch(() => logout());
 }
+
 </script>
 </body>
 </html>

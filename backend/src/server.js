@@ -39,8 +39,9 @@ function handleRealtimeSocket(socket, req) {
   try {
     const token = (req.query && req.query.token) || '';
     const payload = jwt.verify(token, config.jwtAccessSecret);
-    registerSocket({ userId: payload.sub, role: payload.role || 'STUDENT', socket });
-    socket.send(JSON.stringify({ type: 'CONNECTED', userId: payload.sub, role: payload.role, serverTime: nowIso() }));
+    const role = payload.typ === 'LAUNDRY_STAFF' ? 'LAUNDRY_STAFF' : (payload.typ === 'DORM_ADMIN' ? 'DORM_ADMIN' : (payload.role || 'STUDENT'));
+    registerSocket({ userId: payload.sub, role, socket });
+    socket.send(JSON.stringify({ type: 'CONNECTED', userId: payload.sub, role, serverTime: nowIso() }));
   } catch {
     socket.close(1008, 'Yetkisiz');
   }
@@ -109,7 +110,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 
   fastify.get('/health', async () => ({
     ok: true,
-    version: '2.7.0',
+    version: '2.8.0',
     service: 'kyktagram-backend',
     dorm: config.defaultDorm,
   }));
@@ -126,11 +127,11 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     const h = getServerHealth(getDb());
     reply.type('text/html; charset=utf-8').send(`<!DOCTYPE html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KYKTagram Sunucu Durumu v2.7.0</title>
+<title>KYKTagram Sunucu Durumu v2.8.0</title>
 <style>body{background:#000;color:#fff;font-family:monospace;padding:20px;max-width:560px;margin:auto}
 .card{border:1px solid #333;padding:14px;margin-bottom:12px;border-radius:8px}h1{font-size:18px;letter-spacing:1px}
 .k{color:#999}.v{font-weight:bold}</style></head><body>
-<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v2.7.0</h1>
+<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v2.8.0</h1>
 <div class="card"><div class="k">Yurt:</div><div class="v">${config.defaultDorm}</div>
 <div class="k">Uptime / Çevrimiçi:</div><div class="v">${h.uptimeSeconds} sn · ${h.stats.onlineUsers} çevrimiçi</div>
 <div class="k">RAM (Node RSS):</div><div class="v">${h.memory.processRssMb} MB / Sistem ${h.memory.systemUsedMb}/${h.memory.systemTotalMb} MB</div>

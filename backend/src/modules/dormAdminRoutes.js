@@ -180,10 +180,13 @@ async function dormAdminRoutes(fastify) {
     db.prepare('UPDATE maintenance_tickets SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?')
       .run(status, String(adminNote).trim(), nowIso(), ticket.id);
     try {
-      await notifyUser(db, ticket.user_id, {
+      await notifyUser(db, {
+        userId: ticket.user_id,
         type: 'TICKET_UPDATE',
         title: `Arıza Durumu Güncellendi: ${status}`,
         body: adminNote ? `${ticket.title} — ${adminNote}` : ticket.title,
+        entityType: 'TICKET',
+        entityId: ticket.id,
       });
     } catch (_) {}
     return reply.send({ ok: true });
@@ -209,10 +212,13 @@ async function dormAdminRoutes(fastify) {
     db.prepare('UPDATE management_feedback SET status = ?, admin_reply = ?, updated_at = ? WHERE id = ?')
       .run(String(status), String(adminReply).trim(), nowIso(), fb.id);
     try {
-      await notifyUser(db, fb.user_id, {
+      await notifyUser(db, {
+        userId: fb.user_id,
         type: 'FEEDBACK_REPLY',
         title: 'Yurt İdaresinden Yanıt',
         body: `${fb.subject}: ${adminReply}`.slice(0, 140),
+        entityType: 'FEEDBACK',
+        entityId: fb.id,
       });
     } catch (_) {}
     return reply.send({ ok: true });
@@ -299,7 +305,7 @@ async function dormAdminRoutes(fastify) {
         id: r.id,
         routeName: r.route_name,
         direction: r.direction,
-        times: JSON.parse(r.times_json || '[]'),
+        times: JSON.parse(r.departure_times_json || '[]'),
         note: r.note || '',
         isActive: r.is_active === 1,
       })),
@@ -315,9 +321,10 @@ async function dormAdminRoutes(fastify) {
       : String(times || '').split(',').map((t) => t.trim()).filter(Boolean);
     const id = generateId('shut');
     db.prepare(`
-      INSERT INTO shuttle_routes (id, route_name, direction, times_json, note, is_active, sort_order, updated_at)
+      INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, note, is_active, sort_order, updated_at)
       VALUES (?, ?, ?, ?, ?, 1, 10, ?)
     `).run(id, String(routeName).trim(), String(direction).trim(), JSON.stringify(cleanTimes), String(note).trim(), nowIso());
+    emitToAll('SHUTTLE_UPDATED', { id });
     return reply.code(201).send({ ok: true, id });
   });
 
@@ -336,7 +343,7 @@ async function dormAdminRoutes(fastify) {
     let sent = 0;
     for (const s of students) {
       try {
-        await notifyUser(db, s.id, { type: 'DORM_ALERT', title: String(title).trim(), body: String(body).trim() });
+        await notifyUser(db, { userId: s.id, type: 'DORM_ALERT', title: String(title).trim(), body: String(body).trim() });
         sent += 1;
       } catch (_) {}
     }
