@@ -345,7 +345,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                     'targetMode': 'AUTO',
                   };
                   if (pickedPhoto != null) {
-                    await widget.api.postMultipart('/api/v1/laundry/staff/lost-items', fields: fields, files: [pickedPhoto!], fileField: 'photo');
+                    await widget.api.postMultipart('/api/v1/laundry/staff/lost-items', fields: fields, imageFiles: [pickedPhoto!], fileField: 'photo');
                   } else {
                     await widget.api.post('/api/v1/laundry/staff/lost-items', fields);
                   }
