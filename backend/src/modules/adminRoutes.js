@@ -412,12 +412,12 @@ async function adminRoutes(fastify) {
     const q = String(request.query.q || '').trim().toLowerCase();
     const rows = q
       ? db.prepare(`
-          SELECT id, username, display_name, email, phone_e164, role, status, ban_reason, ban_until, restricted_until, dorm_name, warning_count, created_at
+          SELECT id, username, display_name, email, phone_e164, role, custom_badge, staff_role, status, ban_reason, ban_until, restricted_until, dorm_name, warning_count, created_at
           FROM users WHERE LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR phone_e164 LIKE ?
           ORDER BY created_at DESC LIMIT 100
         `).all(`%${q}%`, `%${q}%`, `%${q}%`)
       : db.prepare(`
-          SELECT id, username, display_name, email, phone_e164, role, status, ban_reason, ban_until, restricted_until, dorm_name, warning_count, created_at
+          SELECT id, username, display_name, email, phone_e164, role, custom_badge, staff_role, status, ban_reason, ban_until, restricted_until, dorm_name, warning_count, created_at
           FROM users ORDER BY created_at DESC LIMIT 100
         `).all();
     return reply.send({ items: rows });
@@ -1007,7 +1007,7 @@ async function adminRoutes(fastify) {
   fastify.get('/api/v1/admin/users/:userId/full', { preHandler: [requireAdmin] }, async (request, reply) => {
     const db = getDb();
     const u = db.prepare(`
-      SELECT id, username, display_name, email, phone_e164, role, status, approval_status, ban_reason, ban_until,
+      SELECT id, username, display_name, email, phone_e164, role, custom_badge, staff_role, status, approval_status, ban_reason, ban_until,
              restricted_until, dorm_name, block_room, bio, avatar_url, warning_count, created_at
       FROM users WHERE id = ?
     `).get(request.params.userId);

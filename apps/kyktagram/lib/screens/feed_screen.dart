@@ -548,6 +548,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                         children: [
                                           Text('@${p['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                                           Text('${p['dorm_name'] ?? ''}${(p['block_room'] as String?)?.isNotEmpty == true ? ' · Oda ${p['block_room']}' : ''}', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                          if ((p['custom_badge'] as String?)?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 3), child: SalyaBadge(p['custom_badge'] as String, inverted: true)),
                                         ],
                                       ),
                                     ),

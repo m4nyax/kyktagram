@@ -6,6 +6,7 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
 import 'v21_tabs.dart';
+import 'v24_screens.dart';
 
 /// V3 Yurt Merkezi: Yoğunluk, Kayıp-Buluntu, Blok Kanalları, Anketler, Ders Notları, Duyurular
 class V3HubScreen extends StatefulWidget {
@@ -37,7 +38,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 10, vsync: this);
+    _tabCtrl = TabController(length: 11, vsync: this);
     _loadAll();
     _wsSub = widget.realtime?.events.listen((ev) {
       final t = ev['type'];
@@ -261,6 +262,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
             Tab(text: 'Ortak Sipariş'),
             Tab(text: 'İtiraf/Öneri'),
             Tab(text: 'Ders Eşleşme'),
+            Tab(text: 'Arıza & İdare'),
           ],
         ),
       ),
@@ -522,12 +524,43 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                                   ),
                                   const SizedBox(height: 6),
                                   Text((a['body'] as String?) ?? ''),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Text('${a['read_count'] ?? 0} öğrenci okudu', style: const TextStyle(fontSize: 11)),
+                                      const Spacer(),
+                                      TextButton(
+                                        onPressed: () async {
+                                          try {
+                                            await widget.api.post('/api/v1/v3/announcements/${a['id']}/read');
+                                            _loadAll(silent: true);
+                                          } catch (_) {}
+                                        },
+                                        child: const Text('Okudum'),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             );
                           },
                         ),
                 ),
+
+                // 7. Çamaşırhane Randevu Takvimi (V2.4)
+                LaundryCalendarTab(api: widget.api, realtime: widget.realtime),
+
+                // 8. Ortak Sipariş
+                GroupOrdersTab(api: widget.api, realtime: widget.realtime, orders: _groupOrders, onRefresh: () => _loadAll(silent: true)),
+
+                // 9. İtiraf / Öneri
+                ConfessionsTab(api: widget.api, confessions: _confessions, onRefresh: () => _loadAll(silent: true)),
+
+                // 10. Ders Eşleşme
+                StudyMatchesTab(api: widget.api, realtime: widget.realtime, matches: _studyMatches, onRefresh: () => _loadAll(silent: true)),
+
+                // 11. Arıza & İdare (V2.4)
+                DormManagementStudentTab(api: widget.api),
               ],
             ),
     );

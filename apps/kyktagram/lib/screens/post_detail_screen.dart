@@ -159,6 +159,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                       children: [
                                         Text((p['display_name'] as String?) ?? '@${p['username']}', style: const TextStyle(fontWeight: FontWeight.w800)),
                                         Text('@${p['username']}', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.6))),
+                                        if ((p['custom_badge'] as String?)?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 2), child: SalyaBadge(p['custom_badge'] as String, inverted: true)),
                                       ],
                                     ),
                                   ),
@@ -261,7 +262,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Text('@${c['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                                              Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [Text('@${c['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)), if ((c['custom_badge'] as String?)?.isNotEmpty == true) SalyaBadge(c['custom_badge'] as String, inverted: true)]),
                                               const SizedBox(height: 2),
                                               Text((c['body'] as String?) ?? '', style: const TextStyle(fontSize: 13)),
                                             ],

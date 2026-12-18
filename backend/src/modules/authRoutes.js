@@ -310,7 +310,7 @@ async function authRoutes(fastify) {
     );
 
     const user = db
-      .prepare('SELECT id, username, display_name, role, dorm_name, block_room, approval_status, avatar_url, theme_mode FROM users WHERE id = ?')
+      .prepare('SELECT id, username, display_name, role, custom_badge, staff_role, dorm_name, block_room, approval_status, avatar_url, theme_mode FROM users WHERE id = ?')
       .get(userId);
 
     if (requireApproval) {
@@ -422,7 +422,7 @@ async function authRoutes(fastify) {
   fastify.get('/api/v1/users/me', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const u = db
-      .prepare('SELECT id, username, display_name, email, phone_e164, role, dorm_name, block_room, approval_status, bio, avatar_url, theme_mode, notif_prefs_json, warning_count, restricted_until, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, username, display_name, email, phone_e164, role, custom_badge, staff_role, dorm_name, block_room, approval_status, bio, avatar_url, theme_mode, notif_prefs_json, warning_count, restricted_until, created_at FROM users WHERE id = ?')
       .get(request.user.id);
     return reply.send({
       ...u,

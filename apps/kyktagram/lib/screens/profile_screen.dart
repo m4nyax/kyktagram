@@ -263,6 +263,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                         spacing: 6,
                                         runSpacing: 4,
                                         children: [
+                                          if ((u['custom_badge'] as String?)?.isNotEmpty == true) SalyaBadge(u['custom_badge'] as String, inverted: true),
                                           if ((u['block_room'] as String?)?.isNotEmpty == true) SalyaBadge('Oda ${u['block_room']}'),
                                           if (u['trustBadge'] != null) SalyaBadge('${u['trustBadge']} (${u['reputationScore'] ?? 0})'),
                                         ],

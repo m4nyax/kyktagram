@@ -97,7 +97,7 @@ async function campusRoutes(fastify) {
     else if (sort === 'price_desc') orderBy = 'l.price_try DESC';
 
     const rows = db.prepare(`
-      SELECT l.*, u.username, u.display_name, u.avatar_url, u.block_room,
+      SELECT l.*, u.username, u.display_name, u.avatar_url, u.custom_badge, u.block_room,
         EXISTS(SELECT 1 FROM listing_saves ls WHERE ls.listing_id = l.id AND ls.user_id = ?) AS saved_by_me
       FROM listings l
       JOIN users u ON u.id = l.user_id
@@ -547,7 +547,7 @@ async function campusRoutes(fastify) {
     const stats = db.prepare('SELECT COUNT(*) AS cnt, AVG(rating) AS avg FROM menu_ratings WHERE menu_date = ?').get(dateKey);
     const myRow = db.prepare('SELECT rating FROM menu_ratings WHERE menu_date = ? AND user_id = ?').get(dateKey, request.user.id);
     const comments = db.prepare(`
-      SELECT mc.id, mc.body, mc.created_at, mc.user_id, u.username, u.display_name, u.avatar_url
+      SELECT mc.id, mc.body, mc.created_at, mc.user_id, u.username, u.display_name, u.avatar_url, u.custom_badge
       FROM menu_comments mc
       JOIN users u ON u.id = mc.user_id
       WHERE mc.menu_date = ? AND mc.moderation_status IN ('PUBLISHED', 'APPROVED')
@@ -683,7 +683,7 @@ async function campusRoutes(fastify) {
     const rawIdent = decodeURIComponent(String(request.params.identifier || '').trim());
     const ident = rawIdent === 'me' ? request.user.id : rawIdent;
     const u = db
-      .prepare("SELECT id, username, display_name, dorm_name, block_room, bio, avatar_url, warning_count, created_at FROM users WHERE (LOWER(username) = LOWER(?) OR id = ?) AND status = 'ACTIVE'")
+      .prepare("SELECT id, username, display_name, custom_badge, staff_role, dorm_name, block_room, bio, avatar_url, warning_count, created_at FROM users WHERE (LOWER(username) = LOWER(?) OR id = ?) AND status = 'ACTIVE'")
       .get(ident, ident);
     if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
 

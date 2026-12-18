@@ -60,7 +60,7 @@ async function socialRoutes(fastify) {
     const uid = request.user.id;
 
     const rows = db.prepare(`
-      SELECT p.*, u.username, u.display_name, u.avatar_url, u.dorm_name, u.block_room,
+      SELECT p.*, u.username, u.display_name, u.avatar_url, u.custom_badge, u.dorm_name, u.block_room,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
         EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me
       FROM posts p
@@ -222,7 +222,7 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const uid = request.user.id;
     const p = db.prepare(`
-      SELECT p.*, u.username, u.display_name, u.avatar_url, u.dorm_name, u.block_room,
+      SELECT p.*, u.username, u.display_name, u.avatar_url, u.custom_badge, u.dorm_name, u.block_room,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
         EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me
       FROM posts p
@@ -233,7 +233,7 @@ async function socialRoutes(fastify) {
 
     const media = db.prepare('SELECT id, url, thumb_url, sort_order FROM post_media WHERE post_id = ? ORDER BY sort_order ASC').all(p.id);
     const comments = db.prepare(`
-      SELECT c.*, u.username, u.display_name, u.avatar_url
+      SELECT c.*, u.username, u.display_name, u.avatar_url, u.custom_badge
       FROM post_comments c
       JOIN users u ON u.id = c.user_id
       WHERE c.post_id = ? AND c.moderation_status IN ('PUBLISHED', 'APPROVED')
@@ -345,7 +345,7 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const uid = request.user.id;
     const items = db.prepare(`
-      SELECT c.*, u.username, u.display_name, u.avatar_url
+      SELECT c.*, u.username, u.display_name, u.avatar_url, u.custom_badge
       FROM post_comments c
       JOIN users u ON u.id = c.user_id
       WHERE c.post_id = ?
@@ -429,7 +429,7 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const uid = request.user.id;
     const items = db.prepare(`
-      SELECT s.id, s.user_id, s.caption, s.url, s.expires_at, s.created_at, u.username, u.display_name, u.avatar_url
+      SELECT s.id, s.user_id, s.caption, s.url, s.expires_at, s.created_at, u.username, u.display_name, u.avatar_url, u.custom_badge
       FROM stories s
       JOIN users u ON u.id = s.user_id
       WHERE s.moderation_status IN ('PUBLISHED', 'APPROVED')
@@ -576,7 +576,7 @@ async function socialRoutes(fastify) {
     const uid = request.user.id;
 
     const users = db.prepare(`
-      SELECT id, username, display_name, dorm_name, block_room, bio, avatar_url
+      SELECT id, username, display_name, custom_badge, dorm_name, block_room, bio, avatar_url
       FROM users
       WHERE status = 'ACTIVE'
         AND (LOWER(username) LIKE ? OR LOWER(display_name) LIKE ?)
@@ -586,7 +586,7 @@ async function socialRoutes(fastify) {
     `).all(like, like, uid, uid);
 
     const posts = db.prepare(`
-      SELECT p.id, p.user_id, p.caption, p.hashtags, p.likes_count, p.created_at, u.username, u.display_name, u.avatar_url
+      SELECT p.id, p.user_id, p.caption, p.hashtags, p.likes_count, p.created_at, u.username, u.display_name, u.avatar_url, u.custom_badge
       FROM posts p
       JOIN users u ON u.id = p.user_id
       WHERE p.moderation_status IN ('PUBLISHED', 'APPROVED')

@@ -5,6 +5,7 @@ import 'package:salya_ui_kit/salya_ui_kit.dart';
 import '../services/update_dialog.dart';
 import 'panel_super_admin.dart';
 import 'panel_v23_screens.dart';
+import 'panel_v24_screens.dart';
 
 class PanelLoginScreen extends StatefulWidget {
   final SalyaApiClient api;
@@ -73,7 +74,7 @@ class _PanelLoginScreenState extends State<PanelLoginScreen> {
             ),
             const SizedBox(height: 12),
             const Text('PanelTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v2.2', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v2.4', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
             const SizedBox(height: 24),
             Row(
               children: [
@@ -969,7 +970,7 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       SalyaButton(
                         label: 'PanelTagram Güncellemesini Kontrol Et',
                         outlined: true,
-                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.3.0'),
+                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.4.0'),
                       ),
                     ],
                   ),
@@ -979,6 +980,11 @@ class _PanelServerTabState extends State<PanelServerTab> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    SalyaButton(
+                      label: 'Çamaşırhane & İdare',
+                      icon: Icons.local_laundry_service_outlined,
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelLaundryMgmtScreen(api: widget.api))),
+                    ),
                     SalyaButton(
                       label: 'İstatistik & Grafikler',
                       icon: Icons.bar_chart,

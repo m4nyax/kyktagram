@@ -51,6 +51,8 @@ Future<void> showSalyaUpdateDialog(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Mevcut sürüm: v${info.currentVersion}', style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 6),
+            const Text('Not: Eski test sürümünden v2.4.0 kalıcı imzalı sürüme geçerken Android paket çakışması verirse eski sürümü bir kez kaldırıp yeni APK\'yı kurmanız yeterlidir. Sonraki tüm güncellemeler doğrudan üzerine kurulur.', style: TextStyle(fontSize: 11)),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 160),

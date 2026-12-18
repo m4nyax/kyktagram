@@ -484,6 +484,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                             ),
                                             const SizedBox(width: 6),
                                             Text('@${l['username']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                            if ((l['custom_badge'] as String?)?.isNotEmpty == true) ...[const SizedBox(width: 6), SalyaBadge(l['custom_badge'] as String, inverted: true)],
                                           ],
                                         ),
                                       ),

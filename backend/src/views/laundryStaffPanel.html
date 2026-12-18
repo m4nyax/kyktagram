@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Çamaşırhane Görevli Takvimi · KYKTagram</title>
+<style>
+  :root { --bg:#ffffff; --fg:#000000; --card:#fafafa; --border:#d4d4d4; --muted:#555555; --inv-bg:#000000; --inv-fg:#ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0a0a0a; --fg:#f5f5f5; --card:#141414; --border:#2b2b2b; --muted:#a3a3a3; --inv-bg:#ffffff; --inv-fg:#000000; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.4; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 14px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border-bottom:2px solid var(--fg); padding-bottom:12px; margin-bottom:14px; }
+  .brand { font-size:18px; font-weight:900; letter-spacing:1.2px; }
+  .sub { font-size:12px; color:var(--muted); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  input, select, button { font-family:inherit; font-size:14px; border-radius:8px; }
+  input, select { padding:10px 12px; border:1px solid var(--border); background:var(--bg); color:var(--fg); }
+  button { padding:9px 13px; border:1px solid var(--fg); background:var(--bg); color:var(--fg); font-weight:700; cursor:pointer; }
+  button.primary { background:var(--inv-bg); color:var(--inv-fg); }
+  button.sm { padding:5px 8px; font-size:12px; border-radius:6px; }
+  button:disabled { opacity:0.5; cursor:not-allowed; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; border:1px solid var(--fg); }
+  .badge.inv { background:var(--inv-bg); color:var(--inv-fg); }
+  .login-box { max-width:380px; margin:60px auto; }
+  .login-box input { width:100%; margin-bottom:10px; }
+  .login-box button { width:100%; }
+  .err { color:var(--fg); border:1px dashed var(--fg); padding:8px 10px; border-radius:8px; font-size:13px; margin-bottom:10px; display:none; }
+  .grid-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+  table { width:100%; border-collapse:collapse; min-width:740px; }
+  th, td { border:1px solid var(--border); padding:8px; vertical-align:top; text-align:left; font-size:12px; }
+  th { background:var(--card); font-weight:800; position:sticky; top:0; }
+  .slot-col { width:78px; font-weight:900; white-space:nowrap; }
+  .cell-empty { color:var(--muted); font-size:11px; text-align:center; padding:16px 4px; }
+  .cell-broken { background:repeating-linear-gradient(45deg, transparent, transparent 6px, var(--border) 6px, var(--border) 7px); text-align:center; font-weight:800; padding:12px 4px; }
+  .bk-card { border:1px solid var(--fg); border-radius:8px; padding:7px; background:var(--bg); }
+  .bk-card.active { border-width:2px; }
+  .bk-name { font-weight:800; font-size:12px; }
+  .bk-meta { font-size:11px; color:var(--muted); margin:2px 0 6px; }
+  .bk-actions { display:flex; flex-wrap:wrap; gap:4px; }
+  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--inv-bg); color:var(--inv-fg); padding:10px 16px; border-radius:999px; font-size:13px; font-weight:700; display:none; z-index:99; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="loginView" class="card login-box">
+    <div class="brand">KYKTAGRAM // ÇAMAŞIRHANE</div>
+    <p class="sub">Ahmet Bican Erkek KYK · Görevli Takvim Ekranı</p>
+    <div id="loginErr" class="err"></div>
+    <input id="uInput" type="text" placeholder="Görevli kullanıcı adı (örn: camasir1)" autocomplete="username">
+    <input id="pInput" type="password" placeholder="Şifre" autocomplete="current-password">
+    <button class="primary" onclick="doLogin()">Giriş Yap</button>
+  </div>
+
+  <div id="appView" style="display:none;">
+    <div class="header">
+      <div>
+        <div class="brand">ÇAMAŞIRHANE TAKVİM PANELİ</div>
+        <div class="sub" id="staffLine">Görevli yükleniyor...</div>
+      </div>
+      <div class="row">
+        <button id="shiftBtn" class="primary" onclick="toggleShift()">Vardiyayı Başlat</button>
+        <input id="datePicker" type="date" onchange="loadCalendar()">
+        <button onclick="loadCalendar()">Yenile</button>
+        <button onclick="logout()">Çıkış</button>
+      </div>
+    </div>
+
+    <div class="card row" style="justify-content:space-between;">
+      <div class="row" id="statusPills"></div>
+      <div class="sub">15 saniyede bir otomatik güncellenir · Yıkama/Kurutma bildirimleri öğrencinin telefonuna anlık gider.</div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:800;margin-bottom:8px;">Makine Durumu (Arıza İşaretleme)</div>
+      <div class="row" id="machineStrip"></div>
+    </div>
+
+    <div class="grid-wrap">
+      <table id="calTable">
+        <thead><tr id="calHead"></tr></thead>
+        <tbody id="calBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+const TOKEN_KEY = 'kyk_laundry_staff_token';
+let staffToken = localStorage.getItem(TOKEN_KEY) || '';
+let currentStaff = null;
+let refreshTimer = null;
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
+}
+
+function todayTr() {
+  const d = new Date(Date.now() + 3 * 3600 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  if (staffToken) headers['Authorization'] = 'Bearer ' + staffToken;
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('Hata ' + res.status));
+  return data;
+}
+
+async function doLogin() {
+  const errEl = document.getElementById('loginErr');
+  errEl.style.display = 'none';
+  try {
+    const username = document.getElementById('uInput').value.trim();
+    const password = document.getElementById('pInput').value;
+    const data = await api('/api/v1/laundry/staff/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    staffToken = data.token;
+    localStorage.setItem(TOKEN_KEY, staffToken);
+    currentStaff = data.staff;
+    enterApp();
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.style.display = 'block';
+  }
+}
+
+function logout() {
+  localStorage.removeItem(TOKEN_KEY);
+  staffToken = '';
+  clearInterval(refreshTimer);
+  document.getElementById('appView').style.display = 'none';
+  document.getElementById('loginView').style.display = 'block';
+}
+
+function enterApp() {
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('appView').style.display = 'block';
+  const dp = document.getElementById('datePicker');
+  if (!dp.value) dp.value = todayTr();
+  loadCalendar();
+  clearInterval(refreshTimer);
+  refreshTimer = setInterval(loadCalendar, 15000);
+}
+
+async function toggleShift() {
+  const next = !(currentStaff && currentStaff.is_on_duty === 1);
+  try {
+    const r = await api('/api/v1/laundry/staff/shift', {
+      method: 'POST',
+      body: JSON.stringify({ onDuty: next }),
+    });
+    showToast(r.onDuty ? 'Vardiyan başlatıldı! Öğrenci ekranında adın görünüyor.' : 'Vardiyan sonlandırıldı.');
+    loadCalendar();
+  } catch (e) { showToast(e.message); }
+}
+
+async function setStatus(bookingId, status) {
+  try {
+    await api('/api/v1/laundry/staff/bookings/' + bookingId + '/status', {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    });
+    showToast('Randevu güncellendi ve öğrenciye bildirim gönderildi.');
+    loadCalendar();
+  } catch (e) { showToast(e.message); }
+}
+
+async function nudge(bookingId) {
+  try {
+    await api('/api/v1/laundry/staff/bookings/' + bookingId + '/nudge', { method: 'POST', body: '{}' });
+    showToast('Öğrenciye "Çamaşırın seni bekliyor" bildirimi gönderildi.');
+  } catch (e) { showToast(e.message); }
+}
+
+async function toggleFault(machineId, currentOut) {
+  try {
+    await api('/api/v1/laundry/staff/machines/' + machineId + '/fault', {
+      method: 'PATCH',
+      body: JSON.stringify({ isOutOfOrder: !currentOut }),
+    });
+    showToast(!currentOut ? 'Makine arızalı olarak işaretlendi.' : 'Makine tekrar aktif edildi.');
+    loadCalendar();
+  } catch (e) { showToast(e.message); }
+}
+
+function statusLabel(s) {
+  const m = { BOOKED:'Bekliyor', WASHING:'Yıkamada', WASH_DONE:'Yıkama Bitti', DRYING:'Kurutmada', DONE:'Kurutma Bitti', COMPLETED:'Teslim Edildi', NO_SHOW:'Gelmedi' };
+  return m[s] || s;
+}
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function loadCalendar() {
+  const date = document.getElementById('datePicker').value || todayTr();
+  try {
+    const data = await api('/api/v1/laundry/staff/calendar?date=' + encodeURIComponent(date));
+    currentStaff = data.staff;
+    const onDutyName = data.onDutyStaff ? data.onDutyStaff.displayName : 'Atanmadı';
+    document.getElementById('staffLine').textContent =
+      'Giriş yapan: ' + (currentStaff.display_name || currentStaff.username) + ' · Öğrenci ekranında aktif nöbetçi: ' + onDutyName;
+
+    const sBtn = document.getElementById('shiftBtn');
+    const isMeOnDuty = currentStaff && (currentStaff.is_on_duty === 1);
+    sBtn.textContent = isMeOnDuty ? 'Vardiyayı Bitir (Nöbettesin)' : 'Vardiyayı Başlat';
+
+    document.getElementById('statusPills').innerHTML =
+      '<span class="badge inv">Tarih: ' + esc(data.date) + '</span>' +
+      '<span class="badge">Saat: ' + esc(data.config.openHour) + ' - ' + esc(data.config.closeHour) + '</span>' +
+      '<span class="badge">Yıkama: ' + data.config.washMin + ' dk</span>' +
+      '<span class="badge">Kurutma: ' + data.config.dryMin + ' dk</span>' +
+      '<span class="badge">Randevu: ' + data.bookings.length + '</span>';
+
+    const strip = document.getElementById('machineStrip');
+    strip.innerHTML = data.machines.map((m) =>
+      '<button class="sm ' + (m.is_out_of_order ? 'primary' : '') + '" onclick="toggleFault(\'' + m.id + '\',' + Boolean(m.is_out_of_order) + ')">' +
+      esc(m.label) + (m.is_out_of_order ? ' · ARIZALI' : ' · Aktif') + '</button>'
+    ).join('');
+
+    const head = document.getElementById('calHead');
+    head.innerHTML = '<th class="slot-col">Saat</th>' + data.machines.map((m) =>
+      '<th>' + esc(m.label) + '<div class="sub">' + (m.kind === 'DRYER' ? 'Kurutma' : 'Yıkama') + (m.is_out_of_order ? ' · ARIZALI' : '') + '</div></th>'
+    ).join('');
+
+    const bkMap = {};
+    for (const b of data.bookings) {
+      bkMap[b.start_time + '|' + b.machine_id] = b;
+    }
+
+    const body = document.getElementById('calBody');
+    body.innerHTML = data.slots.map((sl) => {
+      const cols = data.machines.map((m) => {
+        if (m.is_out_of_order) return '<td class="cell-broken">ARIZALI</td>';
+        const b = bkMap[sl.startTime + '|' + m.id];
+        if (!b) return '<td class="cell-empty">Boş</td>';
+        const isWash = b.kind === 'WASH';
+        const btns = [];
+        if (b.status === 'BOOKED') {
+          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'' + (isWash ? 'WASHING' : 'DRYING') + '\')">' + (isWash ? 'Yıkama Başlat' : 'Kurutma Başlat') + '</button>');
+          btns.push('<button class="sm" onclick="setStatus(\'' + b.id + '\',\'NO_SHOW\')">Gelmedi</button>');
+        } else if (b.status === 'WASHING') {
+          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'WASH_DONE\')">Yıkama Bitti</button>');
+        } else if (b.status === 'DRYING') {
+          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'DONE\')">Kurutma Bitti</button>');
+        } else if (b.status === 'WASH_DONE' || b.status === 'DONE') {
+          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'COMPLETED\')">Teslim Aldı</button>');
+          btns.push('<button class="sm" onclick="nudge(\'' + b.id + '\')">Dürt</button>');
+        }
+        return '<td><div class="bk-card ' + ((b.status==='WASHING'||b.status==='DRYING')?'active':'') + '">' +
+          '<div class="bk-name">' + esc(b.display_name) + ' <span class="badge">' + esc(statusLabel(b.status)) + '</span></div>' +
+          '<div class="bk-meta">@' + esc(b.username) + ' · Oda ' + esc(b.room_no || b.block_room || '-') + ' · ' + esc(b.start_time) + '-' + esc(b.end_time) + '</div>' +
+          '<div class="bk-actions">' + btns.join('') + '</div></div></td>';
+      }).join('');
+      return '<tr><td class="slot-col">' + esc(sl.startTime) + '<div class="sub">' + esc(sl.endTime) + '</div></td>' + cols + '</tr>';
+    }).join('');
+  } catch (e) {
+    if (String(e.message).includes('401') || String(e.message).includes('Oturum')) logout();
+    else showToast(e.message);
+  }
+}
+
+if (staffToken) enterApp();
+</script>
+</body>
+</html>

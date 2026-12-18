@@ -188,7 +188,7 @@ async function v3Routes(fastify) {
   fastify.get('/api/v1/v3/announcements', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const items = db.prepare(`
-      SELECT id, title, body, priority, is_pinned, created_at
+      SELECT id, title, body, priority, is_pinned, created_at, (SELECT COUNT(*) FROM announcement_reads ar WHERE ar.announcement_id = dorm_announcements.id) AS read_count
       FROM dorm_announcements
       WHERE is_active = 1
       ORDER BY is_pinned DESC, created_at DESC
@@ -213,7 +213,7 @@ async function v3Routes(fastify) {
   fastify.get('/api/v1/v3/channels/:slug/messages', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const items = db.prepare(`
-      SELECT m.id, m.channel_slug, m.user_id, m.body, m.created_at, u.username, u.display_name, u.avatar_url
+      SELECT m.id, m.channel_slug, m.user_id, m.body, m.created_at, u.username, u.display_name, u.avatar_url, u.custom_badge
       FROM block_messages m
       JOIN users u ON u.id = m.user_id
       WHERE m.channel_slug = ? AND u.status = 'ACTIVE'

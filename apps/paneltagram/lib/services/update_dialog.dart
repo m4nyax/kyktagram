@@ -43,7 +43,7 @@ Future<void> showPanelUpdateDialog(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(info.releaseNotes, style: const TextStyle(fontSize: 13)),
+            Text('${info.releaseNotes}\n\nNot: Eski test sürümünden v2.4.0 kalıcı imzalı sürüme geçerken Android paket çakışması uyarısı verirse eski PanelTagram\'ı bir kez kaldırıp yeni APK\'yı kurmanız yeterlidir. Sonraki tüm güncellemeler doğrudan üzerine kurulur.', style: const TextStyle(fontSize: 13)),
             if (downloading) ...[
               const SizedBox(height: 12),
               LinearProgressIndicator(value: progress > 0 ? progress : null),

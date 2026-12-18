@@ -578,7 +578,87 @@ CREATE TABLE IF NOT EXISTS custom_banned_words (
   created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL
 );
+
+-- === V2.4 TABLOLARI (ÇAMAŞIRHANE RANDEVU + GÖREVLİ + ARIZA + DUYURU OKUNDU + İDARE ÖNERİ) ===
+
+CREATE TABLE IF NOT EXISTS laundry_staff (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  is_on_duty INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS laundry_bookings (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  machine_id TEXT NOT NULL REFERENCES laundry_machines(id) ON DELETE CASCADE,
+  booking_date TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('WASH', 'DRY')),
+  linked_booking_id TEXT,
+  status TEXT NOT NULL DEFAULT 'BOOKED' CHECK (status IN ('BOOKED', 'WASHING', 'WASH_DONE', 'DRYING', 'DONE', 'COMPLETED', 'CANCELLED', 'NO_SHOW')),
+  room_no TEXT DEFAULT '',
+  notified_pre INTEGER NOT NULL DEFAULT 0,
+  notified_start INTEGER NOT NULL DEFAULT 0,
+  notified_done INTEGER NOT NULL DEFAULT 0,
+  handled_by_staff TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lnd_book_date ON laundry_bookings(booking_date, start_time, status);
+CREATE INDEX IF NOT EXISTS idx_lnd_book_user ON laundry_bookings(user_id, booking_date);
+
+CREATE TABLE IF NOT EXISTS laundry_waitlist (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  booking_date TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('WASH', 'DRY')),
+  created_at TEXT NOT NULL,
+  UNIQUE(user_id, booking_date, start_time, kind)
+);
+
+CREATE TABLE IF NOT EXISTS maintenance_tickets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  room_no TEXT NOT NULL,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  photo_url TEXT,
+  photo_path TEXT,
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'REJECTED')),
+  admin_note TEXT DEFAULT '',
+  handled_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_status ON maintenance_tickets(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS announcement_reads (
+  announcement_id TEXT NOT NULL REFERENCES dorm_announcements(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (announcement_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS management_feedback (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW', 'READ', 'REPLIED', 'CLOSED')),
+  admin_reply TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
+
 
 
 const INITIAL_STUDIO_PRODUCTS = [
@@ -658,6 +738,9 @@ function runMigrations(db) {
   safeAlter(db, "ALTER TABLE posts ADD COLUMN poll_options_json TEXT DEFAULT ''");
   safeAlter(db, 'ALTER TABLE listings ADD COLUMN is_swap INTEGER NOT NULL DEFAULT 0');
   safeAlter(db, "ALTER TABLE listings ADD COLUMN swap_wanted TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE users ADD COLUMN custom_badge TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE users ADD COLUMN staff_role TEXT DEFAULT ''");
+  safeAlter(db, 'ALTER TABLE laundry_machines ADD COLUMN is_out_of_order INTEGER NOT NULL DEFAULT 0');
 }
 
 function initDatabase(customDbPath = null) {
@@ -697,6 +780,13 @@ function seedInitialData(db) {
     ['last_menu_sync_at', ''],
     ['last_menu_sync_status', ''],
     ['require_admin_approval_for_signup', 'false'],
+    ['laundry_open_hour', '08:00'],
+    ['laundry_close_hour', '22:00'],
+    ['laundry_wash_min', '60'],
+    ['laundry_dry_min', '45'],
+    ['laundry_weekly_quota', '2'],
+    ['laundry_is_closed', 'false'],
+    ['laundry_closed_reason', ''],
   ];
   for (const [k, v] of defaultSettings) {
     insertSetting.run(k, v, now);
@@ -765,6 +855,15 @@ function seedInitialData(db) {
     insertMachine.run(`dry_${i}`, i, 'DRYER', `Kurutma #${i}`, now);
   }
 
+
+
+  const existingStaff = db.prepare('SELECT id FROM laundry_staff LIMIT 1').get();
+  if (!existingStaff) {
+    db.prepare(`
+      INSERT INTO laundry_staff (id, username, display_name, password_hash, is_active, is_on_duty, created_at)
+      VALUES (?, 'camasir1', 'Çamaşırhane Görevlisi', ?, 1, 1, ?)
+    `).run(generateId('lstf'), hashPassword('SalyaCamasir2026!'), now);
+  }
 
   const today = getTurkeyDateKey();
   db.prepare(`

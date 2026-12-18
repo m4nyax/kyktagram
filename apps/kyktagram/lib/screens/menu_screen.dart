@@ -334,7 +334,7 @@ class _MenuScreenState extends State<MenuScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('@${c['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                                    Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [Text('@${c['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)), if ((c['custom_badge'] as String?)?.isNotEmpty == true) SalyaBadge(c['custom_badge'] as String, inverted: true)]),
                                     const SizedBox(height: 2),
                                     Text((c['body'] as String?) ?? '', style: const TextStyle(fontSize: 13)),
                                   ],

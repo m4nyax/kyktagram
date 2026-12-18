@@ -167,7 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       const Text('Uygulama Güncelleme (GitHub OTA)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
-                      const Text('Sürüm: v2.3.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
+                      const Text('Sürüm: v2.4.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
                       const SizedBox(height: 10),
                       SalyaButton(
                         label: 'Güncellemeleri Kontrol Et',
@@ -176,7 +176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onPressed: () => showSalyaUpdateDialog(
                           context,
                           api: widget.api,
-                          currentVersion: '2.3.0',
+                          currentVersion: '2.4.0',
                           appKeyword: 'kyktagram',
                         ),
                       ),

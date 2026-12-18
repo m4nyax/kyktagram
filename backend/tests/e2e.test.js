@@ -54,7 +54,7 @@ async function run() {
     // 1. Health & OTA Update Config
     const h = await app.inject({ method: 'GET', url: '/health' });
     assert.strictEqual(h.statusCode, 200);
-    assert.strictEqual(h.json().version, '2.3.0');
+    assert.strictEqual(h.json().version, '2.4.0');
 
     const ota = await app.inject({ method: 'GET', url: '/api/v1/app/update-config' });
     assert.strictEqual(ota.statusCode, 200);
@@ -831,7 +831,180 @@ async function run() {
     assert.ok(tgBackup.json().backupFile.endsWith('.db'));
     step('22. V2.3 PanelTagram 7 Günlük İstatistik Grafikleri + Telegram SQLite Yedek Gönderimi');
 
-    console.log('\n=== KYKTagram v2.3.0 E2E TEST SONUÇLARI ===');
+
+    // 23. V2.4: PanelTagram Resmi Kullanıcı Etiketleri & Görevli Rolü (Sadece Yönetici)
+    const studentBadgeTry = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/users/${veliId}/badge`,
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { customBadge: 'Sahte Yönetici', staffRole: 'DORM_OFFICER' },
+    });
+    assert.strictEqual(studentBadgeTry.statusCode, 403, 'Students must NEVER assign badges');
+
+    const badgeRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/users/${veliId}/badge`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { customBadge: 'Yurt Memuru', staffRole: 'DORM_OFFICER' },
+    });
+    assert.strictEqual(badgeRes.statusCode, 200);
+    assert.strictEqual(badgeRes.json().customBadge, 'Yurt Memuru');
+
+    const veliBadgeProf = await app.inject({ method: 'GET', url: `/api/v1/profiles/${veliId}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(veliBadgeProf.json().user.custom_badge, 'Yurt Memuru');
+    step('23. V2.4 PanelTagram Resmi Kullanıcı Etiketi & Görevli Rolü Atama (Sadece Yönetici)');
+
+    // 24. V2.4: Çamaşırhane Randevu Takvimi + Zincirli Kurutma + Yedek Sırası + Görevli HTML Paneli
+    const staffPanelHtml = await app.inject({ method: 'GET', url: '/camasirhane-ekrani' });
+    assert.strictEqual(staffPanelHtml.statusCode, 200);
+    assert.ok(staffPanelHtml.body.includes('ÇAMAŞIRHANE TAKVİM PANELİ'));
+
+    // Admin creates a new laundry staff account & updates settings
+    const createStaff = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/laundry/staff',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { username: 'mehmet_camasir', displayName: 'Mehmet Görevli', password: 'StaffPassword123!' },
+    });
+    assert.strictEqual(createStaff.statusCode, 201);
+
+    const staffLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/staff/login',
+      payload: { username: 'mehmet_camasir', password: 'StaffPassword123!' },
+    });
+    assert.strictEqual(staffLogin.statusCode, 200);
+    const staffToken = staffLogin.json().token;
+
+    // Staff starts shift -> visible on student schedule
+    const shiftRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/staff/shift',
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { onDuty: true },
+    });
+    assert.strictEqual(shiftRes.statusCode, 200);
+
+    const sched1 = await app.inject({ method: 'GET', url: '/api/v1/laundry/schedule', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(sched1.statusCode, 200);
+    assert.strictEqual(sched1.json().onDutyStaff.displayName, 'Mehmet Görevli');
+    assert.ok(sched1.json().slots.length >= 10);
+
+    // Student books Wash + chained Dry
+    const bookRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/bookings',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { startTime: '14:00', kind: 'WASH', chainDry: true, roomNo: 'A-204' },
+    });
+    assert.strictEqual(bookRes.statusCode, 201);
+    const bookingId = bookRes.json().id;
+    assert.ok(bookRes.json().dryBooking && bookRes.json().dryBooking.startTime === '15:00');
+
+    // Waitlist join
+    const wlRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/waitlist',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { startTime: '14:00', kind: 'WASH' },
+    });
+    assert.strictEqual(wlRes.statusCode, 201);
+
+    // Staff views calendar, starts wash, finishes wash, nudges student, marks machine fault
+    const staffCal = await app.inject({ method: 'GET', url: '/api/v1/laundry/staff/calendar', headers: { authorization: `Bearer ${staffToken}` } });
+    assert.strictEqual(staffCal.statusCode, 200);
+    assert.ok(staffCal.json().bookings.some((b) => b.id === bookingId));
+    const firstMachineId = staffCal.json().machines[0].id;
+
+    assert.strictEqual((await app.inject({
+      method: 'POST',
+      url: `/api/v1/laundry/staff/bookings/${bookingId}/status`,
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { status: 'WASHING' },
+    })).statusCode, 200);
+    assert.strictEqual((await app.inject({
+      method: 'POST',
+      url: `/api/v1/laundry/staff/bookings/${bookingId}/status`,
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { status: 'WASH_DONE' },
+    })).statusCode, 200);
+    assert.strictEqual((await app.inject({
+      method: 'POST',
+      url: `/api/v1/laundry/staff/bookings/${bookingId}/nudge`,
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: {},
+    })).statusCode, 200);
+    assert.strictEqual((await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/laundry/staff/machines/${firstMachineId}/fault`,
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { isOutOfOrder: true },
+    })).statusCode, 200);
+    step('24. V2.4 Çamaşırhane Takvim Randevu + Zincirli Kurutma + Görevli Vardiyası + HTML Paneli');
+
+    // 25. V2.4: Oda Bazlı Arıza / Teknik Talep Sistemi
+    const tktCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tickets',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { roomNo: 'A-204', category: 'Su / Tesisat', title: 'Lavabo musluğu damlatıyor', description: 'Gece boyunca damlama yapıyor, conta değişimi gerekiyor.' },
+    });
+    assert.strictEqual(tktCreate.statusCode, 201);
+    const ticketId = tktCreate.json().id;
+
+    // Veli (who has staff_role=DORM_OFFICER) can view and update tickets!
+    const tktAdminList = await app.inject({ method: 'GET', url: '/api/v1/admin/tickets', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(tktAdminList.statusCode, 200);
+    assert.ok(tktAdminList.json().items.some((t) => t.id === ticketId));
+
+    const tktPatch = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/tickets/${ticketId}`,
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { status: 'RESOLVED', adminNote: 'Tesisat ustası contayı yeniledi.' },
+    });
+    assert.strictEqual(tktPatch.statusCode, 200);
+
+    const myTickets = await app.inject({ method: 'GET', url: '/api/v1/tickets', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(myTickets.json().items[0].status, 'RESOLVED');
+    step('25. V2.4 Oda Bazlı Arıza / Teknik Talep Sistemi + Yurt Memuru Çözüm Akışı');
+
+    // 26. V2.4: Duyuru Okundu Takibi + İdareye Gizli Öneri Kutusu + Yurt İdaresi HTML Paneli
+    const mgmtHtml = await app.inject({ method: 'GET', url: '/yurt-yonetimi' });
+    assert.strictEqual(mgmtHtml.statusCode, 200);
+    assert.ok(mgmtHtml.body.includes('YURT İDARESİ PANELİ'));
+
+    const annList = await app.inject({ method: 'GET', url: '/api/v1/v3/announcements', headers: { authorization: `Bearer ${aliToken}` } });
+    if (annList.json().items.length > 0) {
+      const annId = annList.json().items[0].id;
+      const readRes = await app.inject({ method: 'POST', url: `/api/v1/v3/announcements/${annId}/read`, headers: { authorization: `Bearer ${aliToken}` } });
+      assert.strictEqual(readRes.statusCode, 200);
+      assert.ok(readRes.json().readCount >= 1);
+    }
+
+    const fbCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/management/feedback',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { category: 'Etüt Salonu', subject: 'Gece çalışma masaları', body: 'Etüt salonundaki priz sayısı artırılabilir mi?' },
+    });
+    assert.strictEqual(fbCreate.statusCode, 201);
+    const fbId = fbCreate.json().id;
+
+    const fbReply = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/management/feedback/${fbId}`,
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { status: 'REPLIED', adminReply: 'Talebiniz değerlendirmeye alındı, bu hafta ek priz takılacak.' },
+    });
+    assert.strictEqual(fbReply.statusCode, 200);
+
+    const ovRes = await app.inject({ method: 'GET', url: '/api/v1/admin/management/overview', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(ovRes.statusCode, 200);
+    assert.ok(ovRes.json().kpis.todayLaundry >= 1);
+    step('26. V2.4 Duyuru Okundu Sayacı + İdareye Öneri Kutusu + Yurt Yönetimi HTML Paneli');
+
+    console.log('\n=== KYKTagram v2.4.0 E2E TEST SONUÇLARI ===');
     for (const r of results) console.log(r);
     console.log(`TOPLAM: ${results.length}/${results.length} BAŞARILI\n`);
   } finally {

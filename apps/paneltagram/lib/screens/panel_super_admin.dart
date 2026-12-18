@@ -440,6 +440,7 @@ class _PanelUser360ScreenState extends State<PanelUser360Screen> {
                                     children: [
                                       Text('${u['display_name']} (@${u['username']})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                                       Text('Durum: ${u['status']} · Uyarı: ${u['warning_count']}', style: const TextStyle(fontSize: 12)),
+                                      if ((u['custom_badge'] as String?)?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 4), child: SalyaBadge(u['custom_badge'] as String, inverted: true)),
                                     ],
                                   ),
                                 ),
@@ -454,6 +455,64 @@ class _PanelUser360ScreenState extends State<PanelUser360Screen> {
                               spacing: 6,
                               runSpacing: 6,
                               children: [
+                                SalyaButton(
+                                  label: 'Etiket / Rol Ver',
+                                  onPressed: () async {
+                                    final badgeCtrl = TextEditingController(text: (u['custom_badge'] as String?) ?? '');
+                                    String role = (u['staff_role'] as String?) ?? '';
+                                    await showDialog(
+                                      context: context,
+                                      builder: (ctx) => StatefulBuilder(
+                                        builder: (ctx, setSt) => AlertDialog(
+                                          title: const Text('Resmi Etiket & Görevli Rolü'),
+                                          content: SingleChildScrollView(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 6,
+                                                  children: ['Yönetici', 'Yurt Memuru', 'Çamaşırhane Görevlisi', 'Teknik Personel', 'Blok Temsilcisi', 'Kurucu']
+                                                      .map((preset) => ActionChip(label: Text(preset), onPressed: () => setSt(() => badgeCtrl.text = preset)))
+                                                      .toList(),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                TextField(controller: badgeCtrl, decoration: const InputDecoration(labelText: 'Profil Etiketi (boş bırakırsan kaldırılır)')),
+                                                const SizedBox(height: 10),
+                                                DropdownButtonFormField<String>(
+                                                  value: role,
+                                                  decoration: const InputDecoration(labelText: 'Web Panel Yetkisi'),
+                                                  items: const [
+                                                    DropdownMenuItem(value: '', child: Text('Yok (Sadece Etiket)')),
+                                                    DropdownMenuItem(value: 'DORM_OFFICER', child: Text('Yurt Memuru (/yurt-yonetimi)')),
+                                                    DropdownMenuItem(value: 'LAUNDRY_STAFF', child: Text('Çamaşırhane Görevlisi (/camasirhane-ekrani)')),
+                                                    DropdownMenuItem(value: 'TECH_STAFF', child: Text('Teknik Personel (/yurt-yonetimi)')),
+                                                  ],
+                                                  onChanged: (v) => setSt(() => role = v ?? ''),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+                                            SalyaButton(
+                                              label: 'Kaydet',
+                                              onPressed: () async {
+                                                await widget.api.patch('/api/v1/admin/users/${u['id']}/badge', {
+                                                  'customBadge': badgeCtrl.text.trim(),
+                                                  'staffRole': role,
+                                                });
+                                                if (ctx.mounted) Navigator.pop(ctx);
+                                                _load();
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                                 SalyaButton(
                                   label: 'PP Sıfırla',
                                   outlined: true,

@@ -115,7 +115,7 @@ class _PanelShellState extends State<PanelShell> {
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.3.0', silentIfUpToDate: true);
+      showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.4.0', silentIfUpToDate: true);
     });
   }
 
