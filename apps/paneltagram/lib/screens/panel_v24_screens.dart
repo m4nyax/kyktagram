@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 
-/// V2.4.0: PanelTagram Çamaşırhane Görevli/Ayar + Oda Arıza + İdareye Talepler Kontrol Ekranı
+/// V2.5.0: PanelTagram Çamaşırhane Görevli + Periyot Yönetimi + Unutulan Eşya + Oda Arıza + İdareye Talepler
 class PanelLaundryMgmtScreen extends StatefulWidget {
   final SalyaApiClient api;
 
@@ -19,13 +19,17 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
   List<dynamic> _staff = [];
   Map<String, dynamic> _cfg = {};
   Map<String, dynamic> _report = {};
+  List<dynamic> _periods = [];
+  List<dynamic> _lostItems = [];
+  List<dynamic> _machines = [];
+  Map<String, dynamic> _lastUsersByMachine = {};
   List<dynamic> _tickets = [];
   List<dynamic> _feedback = [];
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
+    _tabCtrl = TabController(length: 5, vsync: this);
     _load();
   }
 
@@ -35,6 +39,8 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
       final res = await Future.wait([
         widget.api.get('/api/v1/admin/laundry/staff'),
         widget.api.get('/api/v1/admin/laundry/report'),
+        widget.api.get('/api/v1/laundry/staff/periods'),
+        widget.api.get('/api/v1/laundry/staff/lost-items'),
         widget.api.get('/api/v1/admin/tickets'),
         widget.api.get('/api/v1/admin/management/feedback'),
       ]);
@@ -43,8 +49,12 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
           _staff = (res[0]['items'] as List?) ?? [];
           _cfg = (res[0]['config'] as Map<String, dynamic>?) ?? {};
           _report = res[1];
-          _tickets = (res[2]['items'] as List?) ?? [];
-          _feedback = (res[3]['items'] as List?) ?? [];
+          _periods = (res[2]['items'] as List?) ?? [];
+          _lostItems = (res[3]['items'] as List?) ?? [];
+          _machines = (res[3]['machines'] as List?) ?? [];
+          _lastUsersByMachine = (res[3]['lastUsersByMachine'] as Map<String, dynamic>?) ?? {};
+          _tickets = (res[4]['items'] as List?) ?? [];
+          _feedback = (res[5]['items'] as List?) ?? [];
         });
       }
     } catch (e) {
@@ -160,6 +170,170 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
     );
   }
 
+  Future<void> _periodDialog({Map<String, dynamic>? existing}) async {
+    final labelCtrl = TextEditingController(text: (existing?['label'] as String?) ?? '');
+    final startCtrl = TextEditingController(text: (existing?['start_time'] as String?) ?? '08:00');
+    final endCtrl = TextEditingController(text: (existing?['end_time'] as String?) ?? '09:00');
+    final sortCtrl = TextEditingController(text: existing != null ? '${existing['sort_order'] ?? 1}' : '${_periods.length + 1}');
+    bool isActive = existing == null ? true : existing['is_active'] == 1;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: Text(existing == null ? 'Yeni Çamaşır Periyodu' : 'Periyodu Düzenle'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: labelCtrl, decoration: const InputDecoration(labelText: 'Periyot Adı (örn: Sabah 1. Seans)')),
+                const SizedBox(height: 8),
+                TextField(controller: startCtrl, decoration: const InputDecoration(labelText: 'Başlangıç Saati (HH:MM)')),
+                const SizedBox(height: 8),
+                TextField(controller: endCtrl, decoration: const InputDecoration(labelText: 'Bitiş Saati (HH:MM)')),
+                const SizedBox(height: 8),
+                TextField(controller: sortCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Sıra No')),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Aktif (Öğrencilere Görünür)'),
+                  value: isActive,
+                  onChanged: (v) => setSt(() => isActive = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            SalyaButton(
+              label: existing == null ? 'Ekle' : 'Kaydet',
+              onPressed: () async {
+                try {
+                  final body = {
+                    'label': labelCtrl.text.trim(),
+                    'startTime': startCtrl.text.trim(),
+                    'endTime': endCtrl.text.trim(),
+                    'isActive': isActive,
+                    'sortOrder': int.tryParse(sortCtrl.text.trim()) ?? 1,
+                  };
+                  if (existing == null) {
+                    await widget.api.post('/api/v1/laundry/staff/periods', body);
+                  } else {
+                    await widget.api.patch('/api/v1/laundry/staff/periods/${existing['id']}', body);
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _load();
+                } catch (e) {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _lostItemDialog() async {
+    String? selectedMachineId = _machines.isNotEmpty ? _machines.first['id'] as String? : null;
+    final manualMachineCtrl = TextEditingController();
+    final itemTypeCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    String targetMode = 'AUTO';
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) {
+          final lastU = selectedMachineId != null ? _lastUsersByMachine[selectedMachineId] as Map<String, dynamic>? : null;
+          return AlertDialog(
+            title: const Text('Unutulan Eşya Bildirimi'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_machines.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      value: selectedMachineId,
+                      decoration: const InputDecoration(labelText: 'Makine Seçin'),
+                      items: [
+                        const DropdownMenuItem<String>(value: null, child: Text('Manuel Giriş')),
+                        ..._machines.map((m) => DropdownMenuItem<String>(
+                              value: m['id'] as String?,
+                              child: Text('${m['label']}'),
+                            )),
+                      ],
+                      onChanged: (v) => setSt(() => selectedMachineId = v),
+                    ),
+                  if (lastU != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Son kullanan: ${lastU['display_name']} (@${lastU['username']})',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: manualMachineCtrl,
+                    decoration: const InputDecoration(labelText: 'Veya Manuel Makine Adı (opsiyonel)'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: itemTypeCtrl,
+                    decoration: const InputDecoration(labelText: 'Eşya / Kıyafet Türü (örn: Siyah kapüşonlu)'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Kısa Açıklama (renk, ayırt edici detay)'),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: targetMode,
+                    decoration: const InputDecoration(labelText: 'Bildirim Hedefi'),
+                    items: const [
+                      DropdownMenuItem(value: 'AUTO', child: Text('Otomatik (Son kullanan / Yoksa Herkes)')),
+                      DropdownMenuItem(value: 'USER', child: Text('Sadece Son Kullanan Öğrenciye')),
+                      DropdownMenuItem(value: 'ALL', child: Text('Tüm Öğrencilere Duyuru')),
+                    ],
+                    onChanged: (v) => setSt(() => targetMode = v ?? 'AUTO'),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+              SalyaButton(
+                label: 'Bildirimi Gönder',
+                onPressed: () async {
+                  try {
+                    final r = await widget.api.post('/api/v1/laundry/staff/lost-items', {
+                      'machineId': selectedMachineId ?? '',
+                      'machineLabel': manualMachineCtrl.text.trim(),
+                      'itemType': itemTypeCtrl.text.trim(),
+                      'description': descCtrl.text.trim(),
+                      'targetMode': targetMode,
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Unutulan eşya bildirimi gönderildi (${r['notifiedCount'] ?? 1} kişi).')),
+                      );
+                    }
+                    _load();
+                  } catch (e) {
+                    if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                  }
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _updateTicket(String id, String status) async {
     final noteCtrl = TextEditingController();
     await showDialog(
@@ -220,14 +394,18 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
 
   @override
   Widget build(BuildContext context) {
+    final openLostCount = _lostItems.where((e) => e['status'] == 'OPEN').length;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Çamaşırhane & Yurt İdaresi'),
         actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
         bottom: TabBar(
           controller: _tabCtrl,
+          isScrollable: true,
           tabs: [
             Tab(text: 'Çamaşır (${_staff.length})'),
+            Tab(text: 'Periyotlar (${_periods.length})'),
+            Tab(text: 'Unutulan ($openLostCount)'),
             Tab(text: 'Arızalar (${_tickets.length})'),
             Tab(text: 'Talepler (${_feedback.length})'),
           ],
@@ -295,7 +473,125 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                   ],
                 ),
 
-                // 2. Oda Arızaları
+                // 2. V2.5 Çamaşır Saatleri & Periyot Yönetimi
+                ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    SalyaButton(
+                      label: '+ Yeni Periyot Ekle',
+                      icon: Icons.add_alarm,
+                      onPressed: () => _periodDialog(),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_periods.isEmpty)
+                      const SalyaEmptyState(icon: Icons.schedule_outlined, title: 'Periyot yok', subtitle: 'Yukarıdan yeni çamaşır periyodu ekleyin.')
+                    else
+                      ..._periods.map((raw) {
+                        final p = raw as Map<String, dynamic>;
+                        final active = p['is_active'] == 1;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: SalyaCard(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('${p['label']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                      const SizedBox(height: 2),
+                                      Wrap(
+                                        spacing: 6,
+                                        children: [
+                                          SalyaBadge('${p['start_time']} - ${p['end_time']}', inverted: active),
+                                          SalyaBadge(active ? 'Aktif' : 'Pasif'),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined, size: 20),
+                                  tooltip: 'Düzenle',
+                                  onPressed: () => _periodDialog(existing: p),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, size: 20),
+                                  tooltip: 'Sil',
+                                  onPressed: () async {
+                                    await widget.api.delete('/api/v1/laundry/staff/periods/${p['id']}');
+                                    _load();
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+
+                // 3. V2.5 Çamaşırhanede Unutulan Eşyalar
+                ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    SalyaButton(
+                      label: '+ Unutulan Eşya Bildir',
+                      icon: Icons.checkroom_outlined,
+                      onPressed: _lostItemDialog,
+                    ),
+                    const SizedBox(height: 10),
+                    if (_lostItems.isEmpty)
+                      const SalyaEmptyState(icon: Icons.inventory_2_outlined, title: 'Kayıt yok', subtitle: 'Unutulan eşya bildirimi bulunmuyor.')
+                    else
+                      ..._lostItems.map((raw) {
+                        final it = raw as Map<String, dynamic>;
+                        final isOpen = it['status'] == 'OPEN';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: SalyaCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text('${it['machine_label']} · ${it['item_type']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                    ),
+                                    SalyaBadge(isOpen ? 'BEKLİYOR' : 'TESLİM', inverted: isOpen),
+                                  ],
+                                ),
+                                if ((it['description'] as String?)?.isNotEmpty == true) ...[
+                                  const SizedBox(height: 4),
+                                  Text('${it['description']}', style: const TextStyle(fontSize: 12)),
+                                ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  it['target_mode'] == 'USER'
+                                      ? 'Hedef: Özel (@${it['target_username'] ?? 'öğrenci'})'
+                                      : 'Hedef: Tüm Öğrenciler',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                if (isOpen) ...[
+                                  const SizedBox(height: 8),
+                                  SalyaButton(
+                                    label: 'Teslim Edildi Olarak Kapat',
+                                    outlined: true,
+                                    onPressed: () async {
+                                      await widget.api.patch('/api/v1/laundry/staff/lost-items/${it['id']}/deliver', {});
+                                      _load();
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+
+                // 4. Oda Arızaları
                 ListView.separated(
                   padding: const EdgeInsets.all(12),
                   itemCount: _tickets.length,
@@ -330,7 +626,7 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                   },
                 ),
 
-                // 3. İdareye Talepler
+                // 5. İdareye Talepler
                 ListView.separated(
                   padding: const EdgeInsets.all(12),
                   itemCount: _feedback.length,

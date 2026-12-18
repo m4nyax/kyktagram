@@ -1,6 +1,6 @@
 name: paneltagram
 description: PanelTagram v2.0.0 — KYKTagram Yönetici, Moderasyon ve Sunucu Kontrol Uygulaması
-version: 2.4.0+6
+version: 2.5.0+7
 publish_to: none
 
 environment:
@@ -27,3 +27,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logos/
+    - assets/sounds/

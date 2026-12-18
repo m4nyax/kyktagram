@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import 'screens/animated_splash_screen.dart';
 import 'screens/auth_screen.dart';
 import 'screens/feed_screen.dart';
 import 'screens/listings_screen.dart';
@@ -14,9 +15,7 @@ import 'services/update_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SalyaLocalNotifService.init();
   final api = SalyaApiClient();
-  await api.init();
   final themeStr = await api.loadThemeMode();
   runApp(KyktagramApp(api: api, initialThemeMode: themeStr == 'light' ? ThemeMode.light : ThemeMode.dark));
 }
@@ -33,11 +32,19 @@ class KyktagramApp extends StatefulWidget {
 
 class _KyktagramAppState extends State<KyktagramApp> {
   late ThemeMode _themeMode;
+  bool _splashDone = false;
 
   @override
   void initState() {
     super.initState();
     _themeMode = widget.initialThemeMode;
+  }
+
+  Future<void> _bootApp() async {
+    await Future.wait([
+      SalyaLocalNotifService.init(),
+      widget.api.init(),
+    ]);
   }
 
   Future<void> _setThemeMode(ThemeMode mode) async {
@@ -47,20 +54,35 @@ class _KyktagramAppState extends State<KyktagramApp> {
 
   @override
   Widget build(BuildContext context) {
+    Widget homeWidget;
+    if (!_splashDone) {
+      homeWidget = AnimatedSplashScreen(
+        onInit: _bootApp,
+        onFinished: () {
+          if (mounted) setState(() => _splashDone = true);
+        },
+      );
+    } else if (widget.api.accessToken != null) {
+      homeWidget = MainShell(
+        api: widget.api,
+        themeMode: _themeMode,
+        onThemeChanged: _setThemeMode,
+        onLoggedOut: () => setState(() {}),
+      );
+    } else {
+      homeWidget = AuthScreen(api: widget.api, onAuthenticated: () => setState(() {}));
+    }
+
     return MaterialApp(
       title: 'KYKTagram',
       debugShowCheckedModeBanner: false,
       theme: SalyaTheme.light(),
       darkTheme: SalyaTheme.dark(),
       themeMode: _themeMode,
-      home: widget.api.accessToken != null
-          ? MainShell(
-              api: widget.api,
-              themeMode: _themeMode,
-              onThemeChanged: _setThemeMode,
-              onLoggedOut: () => setState(() {}),
-            )
-          : AuthScreen(api: widget.api, onAuthenticated: () => setState(() {})),
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        child: homeWidget,
+      ),
     );
   }
 }
@@ -97,7 +119,7 @@ class _MainShellState extends State<MainShell> {
       showSalyaUpdateDialog(
         context,
         api: widget.api,
-        currentVersion: '2.4.0',
+        currentVersion: '2.5.0',
         appKeyword: 'kyktagram',
         silentIfUpToDate: true,
       );
@@ -158,9 +180,9 @@ class _MainShellState extends State<MainShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Post'),
           NavigationDestination(icon: Icon(Icons.restaurant_menu_outlined), selectedIcon: Icon(Icons.restaurant_menu), label: 'Menü'),
-          NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'İlan'),
-          NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Gel'),
-          NavigationDestination(icon: Icon(Icons.apps_outlined), selectedIcon: Icon(Icons.apps), label: 'Studio'),
+          NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'İlanlar'),
+          NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'Gel'),
+          NavigationDestination(icon: Icon(Icons.auto_awesome_mosaic_outlined), selectedIcon: Icon(Icons.auto_awesome_mosaic), label: 'Stüdyo'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profil'),
         ],
       ),

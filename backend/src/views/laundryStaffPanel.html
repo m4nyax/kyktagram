@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Çamaşırhane Görevli Takvimi · KYKTagram</title>
+<title>Çamaşırhane Görevli Paneli · KYKTagram v2.5</title>
 <style>
   :root { --bg:#ffffff; --fg:#000000; --card:#fafafa; --border:#d4d4d4; --muted:#555555; --inv-bg:#000000; --inv-fg:#ffffff; }
   @media (prefers-color-scheme: dark) {
@@ -17,12 +17,15 @@
   .brand { font-size:18px; font-weight:900; letter-spacing:1.2px; }
   .sub { font-size:12px; color:var(--muted); }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  input, select, button { font-family:inherit; font-size:14px; border-radius:8px; }
-  input, select { padding:10px 12px; border:1px solid var(--border); background:var(--bg); color:var(--fg); }
+  input, select, textarea, button { font-family:inherit; font-size:14px; border-radius:8px; }
+  input, select, textarea { padding:10px 12px; border:1px solid var(--border); background:var(--bg); color:var(--fg); }
   button { padding:9px 13px; border:1px solid var(--fg); background:var(--bg); color:var(--fg); font-weight:700; cursor:pointer; }
   button.primary { background:var(--inv-bg); color:var(--inv-fg); }
   button.sm { padding:5px 8px; font-size:12px; border-radius:6px; }
   button:disabled { opacity:0.5; cursor:not-allowed; }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+  .tab-btn { padding:9px 16px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--fg); font-weight:800; }
+  .tab-btn.active { background:var(--inv-bg); color:var(--inv-fg); border-color:var(--inv-bg); }
   .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; border:1px solid var(--fg); }
   .badge.inv { background:var(--inv-bg); color:var(--inv-fg); }
   .login-box { max-width:380px; margin:60px auto; }
@@ -33,7 +36,7 @@
   table { width:100%; border-collapse:collapse; min-width:740px; }
   th, td { border:1px solid var(--border); padding:8px; vertical-align:top; text-align:left; font-size:12px; }
   th { background:var(--card); font-weight:800; position:sticky; top:0; }
-  .slot-col { width:78px; font-weight:900; white-space:nowrap; }
+  .slot-col { width:100px; font-weight:900; white-space:nowrap; }
   .cell-empty { color:var(--muted); font-size:11px; text-align:center; padding:16px 4px; }
   .cell-broken { background:repeating-linear-gradient(45deg, transparent, transparent 6px, var(--border) 6px, var(--border) 7px); text-align:center; font-weight:800; padding:12px 4px; }
   .bk-card { border:1px solid var(--fg); border-radius:8px; padding:7px; background:var(--bg); }
@@ -41,6 +44,9 @@
   .bk-name { font-weight:800; font-size:12px; }
   .bk-meta { font-size:11px; color:var(--muted); margin:2px 0 6px; }
   .bk-actions { display:flex; flex-wrap:wrap; gap:4px; }
+  .form-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:10px; }
+  .list-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--bg); margin-bottom:8px; }
+  .lost-thumb { width:56px; height:56px; object-fit:cover; border-radius:8px; border:1px solid var(--border); }
   .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--inv-bg); color:var(--inv-fg); padding:10px 16px; border-radius:999px; font-size:13px; font-weight:700; display:none; z-index:99; }
 </style>
 </head>
@@ -48,7 +54,7 @@
 <div class="wrap">
   <div id="loginView" class="card login-box">
     <div class="brand">KYKTAGRAM // ÇAMAŞIRHANE</div>
-    <p class="sub">Ahmet Bican Erkek KYK · Görevli Takvim Ekranı</p>
+    <p class="sub">Ahmet Bican Erkek KYK · Görevli Paneli v2.5</p>
     <div id="loginErr" class="err"></div>
     <input id="uInput" type="text" placeholder="Görevli kullanıcı adı (örn: camasir1)" autocomplete="username">
     <input id="pInput" type="password" placeholder="Şifre" autocomplete="current-password">
@@ -58,32 +64,90 @@
   <div id="appView" style="display:none;">
     <div class="header">
       <div>
-        <div class="brand">ÇAMAŞIRHANE TAKVİM PANELİ</div>
+        <div class="brand">ÇAMAŞIRHANE GÖREVLİ PANELİ</div>
         <div class="sub" id="staffLine">Görevli yükleniyor...</div>
       </div>
       <div class="row">
         <button id="shiftBtn" class="primary" onclick="toggleShift()">Vardiyayı Başlat</button>
         <input id="datePicker" type="date" onchange="loadCalendar()">
-        <button onclick="loadCalendar()">Yenile</button>
+        <button onclick="refreshActiveTab()">Yenile</button>
         <button onclick="logout()">Çıkış</button>
       </div>
     </div>
 
-    <div class="card row" style="justify-content:space-between;">
-      <div class="row" id="statusPills"></div>
-      <div class="sub">15 saniyede bir otomatik güncellenir · Yıkama/Kurutma bildirimleri öğrencinin telefonuna anlık gider.</div>
+    <div class="tabs">
+      <button id="tabBtnCal" class="tab-btn active" onclick="switchTab('cal')">Randevu Takvimi</button>
+      <button id="tabBtnPer" class="tab-btn" onclick="switchTab('periods')">Saat &amp; Periyotlar</button>
+      <button id="tabBtnLost" class="tab-btn" onclick="switchTab('lost')">Unutulan Eşyalar</button>
     </div>
 
-    <div class="card">
-      <div style="font-weight:800;margin-bottom:8px;">Makine Durumu (Arıza İşaretleme)</div>
-      <div class="row" id="machineStrip"></div>
+    <!-- TAB 1: TAKVİM -->
+    <div id="tabCal">
+      <div class="card row" style="justify-content:space-between;">
+        <div class="row" id="statusPills"></div>
+        <div class="sub">15 saniyede bir otomatik güncellenir · Bildirimler öğrencinin telefonuna özel sesle anlık gider.</div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:800;margin-bottom:8px;">Makine Durumu (Arıza İşaretleme)</div>
+        <div class="row" id="machineStrip"></div>
+      </div>
+
+      <div class="grid-wrap">
+        <table id="calTable">
+          <thead><tr id="calHead"></tr></thead>
+          <tbody id="calBody"></tbody>
+        </table>
+      </div>
     </div>
 
-    <div class="grid-wrap">
-      <table id="calTable">
-        <thead><tr id="calHead"></tr></thead>
-        <tbody id="calBody"></tbody>
-      </table>
+    <!-- TAB 2: SAAT & PERİYOT YÖNETİMİ -->
+    <div id="tabPeriods" style="display:none;">
+      <div class="card">
+        <div style="font-weight:900;margin-bottom:8px;">Yeni Çamaşır Periyodu Ekle</div>
+        <div class="form-grid">
+          <input id="perLabel" type="text" placeholder="Periyot Adı (örn: Sabah 1. Seans)">
+          <input id="perStart" type="time" value="08:00">
+          <input id="perEnd" type="time" value="09:00">
+          <input id="perSort" type="number" placeholder="Sıra (opsiyonel)">
+        </div>
+        <div class="row">
+          <button class="primary" onclick="addPeriod()">+ Periyot Ekle</button>
+          <span class="sub">Çakışan aktif saatler otomatik engellenir; değişiklik KYKTagram'a anlık yansır.</span>
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-weight:900;margin-bottom:10px;">Kayıtlı Periyotlar</div>
+        <div id="periodsList"><div class="sub">Yükleniyor...</div></div>
+      </div>
+    </div>
+
+    <!-- TAB 3: UNUTULAN EŞYA BİLDİRİMİ -->
+    <div id="tabLost" style="display:none;">
+      <div class="card">
+        <div style="font-weight:900;margin-bottom:8px;">Unutulan Kıyafet / Eşya Bildirimi Gönder</div>
+        <div class="form-grid">
+          <select id="lostMachineSelect" onchange="onLostMachineChange()"></select>
+          <input id="lostMachineManual" type="text" placeholder="Veya manuel makine adı (örn: Yıkama #3)">
+          <input id="lostItemType" type="text" placeholder="Eşya / Kıyafet Türü (örn: Siyah kapüşonlu)">
+          <select id="lostTargetMode">
+            <option value="AUTO">Otomatik (Son kullanan öğrenci varsa ona, yoksa herkese)</option>
+            <option value="USER">Sadece son kullanan öğrenciye özel bildirim</option>
+            <option value="ALL">Tüm öğrencilere çamaşırhane duyurusu</option>
+          </select>
+        </div>
+        <div id="lastUserHint" class="sub" style="margin-bottom:8px;"></div>
+        <textarea id="lostDesc" rows="2" style="width:100%;margin-bottom:8px;" placeholder="Ayırt edici kısa açıklama (renk, marka, cep detayı vb.)"></textarea>
+        <div class="row" style="justify-content:space-between;">
+          <input id="lostPhoto" type="file" accept="image/*">
+          <button class="primary" onclick="submitLostItem()">Bildirim Gönder</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:900;margin-bottom:10px;">Unutulan Eşya Kayıtları</div>
+        <div id="lostList"><div class="sub">Yükleniyor...</div></div>
+      </div>
     </div>
   </div>
 </div>
@@ -94,13 +158,15 @@ const TOKEN_KEY = 'kyk_laundry_staff_token';
 let staffToken = localStorage.getItem(TOKEN_KEY) || '';
 let currentStaff = null;
 let refreshTimer = null;
+let activeTab = 'cal';
+let lastUsersMap = {};
 
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(el._t);
-  el._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, 3000);
 }
 
 function todayTr() {
@@ -108,13 +174,35 @@ function todayTr() {
   return d.toISOString().slice(0, 10);
 }
 
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 async function api(path, opts = {}) {
-  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  const isForm = opts.body instanceof FormData;
+  const headers = Object.assign(isForm ? {} : { 'Content-Type': 'application/json' }, opts.headers || {});
   if (staffToken) headers['Authorization'] = 'Bearer ' + staffToken;
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ('Hata ' + res.status));
   return data;
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById('tabCal').style.display = tab === 'cal' ? 'block' : 'none';
+  document.getElementById('tabPeriods').style.display = tab === 'periods' ? 'block' : 'none';
+  document.getElementById('tabLost').style.display = tab === 'lost' ? 'block' : 'none';
+  document.getElementById('tabBtnCal').className = 'tab-btn' + (tab === 'cal' ? ' active' : '');
+  document.getElementById('tabBtnPer').className = 'tab-btn' + (tab === 'periods' ? ' active' : '');
+  document.getElementById('tabBtnLost').className = 'tab-btn' + (tab === 'lost' ? ' active' : '');
+  refreshActiveTab();
+}
+
+function refreshActiveTab() {
+  if (activeTab === 'cal') loadCalendar();
+  else if (activeTab === 'periods') loadPeriods();
+  else if (activeTab === 'lost') loadLostItems();
 }
 
 async function doLogin() {
@@ -152,7 +240,7 @@ function enterApp() {
   if (!dp.value) dp.value = todayTr();
   loadCalendar();
   clearInterval(refreshTimer);
-  refreshTimer = setInterval(loadCalendar, 15000);
+  refreshTimer = setInterval(() => { if (activeTab === 'cal') loadCalendar(); }, 15000);
 }
 
 async function toggleShift() {
@@ -162,7 +250,7 @@ async function toggleShift() {
       method: 'POST',
       body: JSON.stringify({ onDuty: next }),
     });
-    showToast(r.onDuty ? 'Vardiyan başlatıldı! Öğrenci ekranında adın görünüyor.' : 'Vardiyan sonlandırıldı.');
+    showToast(r.onDuty ? 'Vardiyan başlatıldı!' : 'Vardiyan sonlandırıldı.');
     loadCalendar();
   } catch (e) { showToast(e.message); }
 }
@@ -181,7 +269,7 @@ async function setStatus(bookingId, status) {
 async function nudge(bookingId) {
   try {
     await api('/api/v1/laundry/staff/bookings/' + bookingId + '/nudge', { method: 'POST', body: '{}' });
-    showToast('Öğrenciye "Çamaşırın seni bekliyor" bildirimi gönderildi.');
+    showToast('Öğrenciye bildirim gönderildi.');
   } catch (e) { showToast(e.message); }
 }
 
@@ -191,7 +279,7 @@ async function toggleFault(machineId, currentOut) {
       method: 'PATCH',
       body: JSON.stringify({ isOutOfOrder: !currentOut }),
     });
-    showToast(!currentOut ? 'Makine arızalı olarak işaretlendi.' : 'Makine tekrar aktif edildi.');
+    showToast(!currentOut ? 'Makine arızalı işaretlendi.' : 'Makine tekrar aktif edildi.');
     loadCalendar();
   } catch (e) { showToast(e.message); }
 }
@@ -201,10 +289,6 @@ function statusLabel(s) {
   return m[s] || s;
 }
 
-function esc(s) {
-  return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
 async function loadCalendar() {
   const date = document.getElementById('datePicker').value || todayTr();
   try {
@@ -212,7 +296,7 @@ async function loadCalendar() {
     currentStaff = data.staff;
     const onDutyName = data.onDutyStaff ? data.onDutyStaff.displayName : 'Atanmadı';
     document.getElementById('staffLine').textContent =
-      'Giriş yapan: ' + (currentStaff.display_name || currentStaff.username) + ' · Öğrenci ekranında aktif nöbetçi: ' + onDutyName;
+      'Giriş yapan: ' + (currentStaff.display_name || currentStaff.username) + ' · Aktif nöbetçi: ' + onDutyName;
 
     const sBtn = document.getElementById('shiftBtn');
     const isMeOnDuty = currentStaff && (currentStaff.is_on_duty === 1);
@@ -220,29 +304,24 @@ async function loadCalendar() {
 
     document.getElementById('statusPills').innerHTML =
       '<span class="badge inv">Tarih: ' + esc(data.date) + '</span>' +
-      '<span class="badge">Saat: ' + esc(data.config.openHour) + ' - ' + esc(data.config.closeHour) + '</span>' +
+      '<span class="badge">Periyot: ' + data.slots.length + '</span>' +
       '<span class="badge">Yıkama: ' + data.config.washMin + ' dk</span>' +
       '<span class="badge">Kurutma: ' + data.config.dryMin + ' dk</span>' +
       '<span class="badge">Randevu: ' + data.bookings.length + '</span>';
 
-    const strip = document.getElementById('machineStrip');
-    strip.innerHTML = data.machines.map((m) =>
+    document.getElementById('machineStrip').innerHTML = data.machines.map((m) =>
       '<button class="sm ' + (m.is_out_of_order ? 'primary' : '') + '" onclick="toggleFault(\'' + m.id + '\',' + Boolean(m.is_out_of_order) + ')">' +
       esc(m.label) + (m.is_out_of_order ? ' · ARIZALI' : ' · Aktif') + '</button>'
     ).join('');
 
-    const head = document.getElementById('calHead');
-    head.innerHTML = '<th class="slot-col">Saat</th>' + data.machines.map((m) =>
+    document.getElementById('calHead').innerHTML = '<th class="slot-col">Periyot</th>' + data.machines.map((m) =>
       '<th>' + esc(m.label) + '<div class="sub">' + (m.kind === 'DRYER' ? 'Kurutma' : 'Yıkama') + (m.is_out_of_order ? ' · ARIZALI' : '') + '</div></th>'
     ).join('');
 
     const bkMap = {};
-    for (const b of data.bookings) {
-      bkMap[b.start_time + '|' + b.machine_id] = b;
-    }
+    for (const b of data.bookings) bkMap[b.start_time + '|' + b.machine_id] = b;
 
-    const body = document.getElementById('calBody');
-    body.innerHTML = data.slots.map((sl) => {
+    document.getElementById('calBody').innerHTML = data.slots.map((sl) => {
       const cols = data.machines.map((m) => {
         if (m.is_out_of_order) return '<td class="cell-broken">ARIZALI</td>';
         const b = bkMap[sl.startTime + '|' + m.id];
@@ -258,19 +337,182 @@ async function loadCalendar() {
           btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'DONE\')">Kurutma Bitti</button>');
         } else if (b.status === 'WASH_DONE' || b.status === 'DONE') {
           btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'COMPLETED\')">Teslim Aldı</button>');
-          btns.push('<button class="sm" onclick="nudge(\'' + b.id + '\')">Dürt</button>');
+          btns.push('<button class="sm" onclick="nudge(\'' + b.id + '\')">Çağır</button>');
         }
-        return '<td><div class="bk-card ' + ((b.status==='WASHING'||b.status==='DRYING')?'active':'') + '">' +
-          '<div class="bk-name">' + esc(b.display_name) + ' <span class="badge">' + esc(statusLabel(b.status)) + '</span></div>' +
-          '<div class="bk-meta">@' + esc(b.username) + ' · Oda ' + esc(b.room_no || b.block_room || '-') + ' · ' + esc(b.start_time) + '-' + esc(b.end_time) + '</div>' +
+        return '<td><div class="bk-card ' + (b.status === 'WASHING' || b.status === 'DRYING' ? 'active' : '') + '">' +
+          '<div class="bk-name">' + esc(b.display_name) + ' (@' + esc(b.username) + ')</div>' +
+          '<div class="bk-meta">Oda: ' + esc(b.room_no || b.block_room || '-') + ' · ' + esc(statusLabel(b.status)) + '</div>' +
           '<div class="bk-actions">' + btns.join('') + '</div></div></td>';
       }).join('');
-      return '<tr><td class="slot-col">' + esc(sl.startTime) + '<div class="sub">' + esc(sl.endTime) + '</div></td>' + cols + '</tr>';
+      return '<tr><td class="slot-col">' + esc(sl.startTime) + ' - ' + esc(sl.endTime) + '<div class="sub">' + esc(sl.label || '') + '</div></td>' + cols + '</tr>';
     }).join('');
   } catch (e) {
-    if (String(e.message).includes('401') || String(e.message).includes('Oturum')) logout();
+    if (e.message.includes('401') || e.message.includes('Oturum')) logout();
     else showToast(e.message);
   }
+}
+
+// === PERİYOT YÖNETİMİ ===
+async function loadPeriods() {
+  try {
+    const data = await api('/api/v1/laundry/staff/periods');
+    const el = document.getElementById('periodsList');
+    if (!data.items.length) {
+      el.innerHTML = '<div class="sub">Henüz periyot yok. Yukarıdan ekleyebilirsiniz.</div>';
+      return;
+    }
+    el.innerHTML = data.items.map((p) => {
+      const active = p.is_active === 1;
+      return '<div class="list-item">' +
+        '<div><strong>' + esc(p.label) + '</strong> · <span class="badge ' + (active ? 'inv' : '') + '">' + esc(p.start_time) + ' - ' + esc(p.end_time) + '</span> ' +
+        '<span class="sub">Sıra: ' + p.sort_order + ' · ' + (active ? 'Aktif' : 'Pasif') + '</span></div>' +
+        '<div class="row">' +
+          '<button class="sm" onclick="editPeriod(\'' + p.id + '\',\'' + esc(p.label) + '\',\'' + p.start_time + '\',\'' + p.end_time + '\',' + p.sort_order + ')">Düzenle</button>' +
+          '<button class="sm ' + (active ? '' : 'primary') + '" onclick="togglePeriod(\'' + p.id + '\',' + !active + ')">' + (active ? 'Pasife Al' : 'Aktif Et') + '</button>' +
+          '<button class="sm" onclick="deletePeriod(\'' + p.id + '\')">Sil</button>' +
+        '</div></div>';
+    }).join('');
+  } catch (e) { showToast(e.message); }
+}
+
+async function addPeriod() {
+  const label = document.getElementById('perLabel').value.trim();
+  const startTime = document.getElementById('perStart').value;
+  const endTime = document.getElementById('perEnd').value;
+  const sortRaw = document.getElementById('perSort').value;
+  try {
+    await api('/api/v1/laundry/staff/periods', {
+      method: 'POST',
+      body: JSON.stringify({ label, startTime, endTime, isActive: true, sortOrder: sortRaw ? Number(sortRaw) : undefined }),
+    });
+    document.getElementById('perLabel').value = '';
+    showToast('Periyot eklendi ve KYKTagram takvimine yansıdı.');
+    loadPeriods();
+  } catch (e) { showToast(e.message); }
+}
+
+async function editPeriod(id, oldLabel, oldStart, oldEnd, oldSort) {
+  const label = prompt('Periyot adı:', oldLabel);
+  if (label === null) return;
+  const startTime = prompt('Başlangıç saati (HH:MM):', oldStart);
+  if (startTime === null) return;
+  const endTime = prompt('Bitiş saati (HH:MM):', oldEnd);
+  if (endTime === null) return;
+  const sortOrder = prompt('Sıra numarası:', String(oldSort));
+  if (sortOrder === null) return;
+  try {
+    await api('/api/v1/laundry/staff/periods/' + id, {
+      method: 'PATCH',
+      body: JSON.stringify({ label, startTime, endTime, sortOrder: Number(sortOrder) || oldSort }),
+    });
+    showToast('Periyot güncellendi.');
+    loadPeriods();
+  } catch (e) { showToast(e.message); }
+}
+
+async function togglePeriod(id, nextActive) {
+  try {
+    await api('/api/v1/laundry/staff/periods/' + id, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive: nextActive }),
+    });
+    showToast(nextActive ? 'Periyot aktif edildi.' : 'Periyot pasife alındı.');
+    loadPeriods();
+  } catch (e) { showToast(e.message); }
+}
+
+async function deletePeriod(id) {
+  if (!confirm('Bu periyodu kalıcı olarak silmek istediğinize emin misiniz?')) return;
+  try {
+    await api('/api/v1/laundry/staff/periods/' + id, { method: 'DELETE' });
+    showToast('Periyot silindi.');
+    loadPeriods();
+  } catch (e) { showToast(e.message); }
+}
+
+// === UNUTULAN EŞYA ===
+async function loadLostItems() {
+  try {
+    const data = await api('/api/v1/laundry/staff/lost-items');
+    lastUsersMap = data.lastUsersByMachine || {};
+    const sel = document.getElementById('lostMachineSelect');
+    sel.innerHTML = '<option value="">Makine Seçin (Opsiyonel)</option>' +
+      (data.machines || []).map((m) => '<option value="' + m.id + '">' + esc(m.label) + '</option>').join('');
+    onLostMachineChange();
+
+    const listEl = document.getElementById('lostList');
+    if (!data.items.length) {
+      listEl.innerHTML = '<div class="sub">Kayıtlı unutulan eşya yok.</div>';
+      return;
+    }
+    listEl.innerHTML = data.items.map((it) => {
+      const isOpen = it.status === 'OPEN';
+      const targetStr = it.target_mode === 'USER'
+        ? ('Özel: ' + esc(it.target_display_name || it.target_username || 'Öğrenci'))
+        : 'Tüm Öğrenciler';
+      return '<div class="list-item">' +
+        '<div class="row">' +
+          (it.photo_url ? '<img class="lost-thumb" src="' + esc(it.photo_url) + '">' : '') +
+          '<div><strong>' + esc(it.machine_label) + ' · ' + esc(it.item_type) + '</strong> ' +
+          '<span class="badge ' + (isOpen ? 'inv' : '') + '">' + (isOpen ? 'BEKLİYOR' : 'TESLİM EDİLDİ') + '</span>' +
+          '<div class="sub">' + esc(it.description || '-') + ' · Hedef: ' + targetStr + '</div></div>' +
+        '</div>' +
+        (isOpen ? '<button class="sm primary" onclick="deliverLostItem(\'' + it.id + '\')">Teslim Edildi</button>' : '<span class="sub">Teslim: ' + esc(it.delivered_by || '') + '</span>') +
+      '</div>';
+    }).join('');
+  } catch (e) { showToast(e.message); }
+}
+
+function onLostMachineChange() {
+  const mid = document.getElementById('lostMachineSelect').value;
+  const hint = document.getElementById('lastUserHint');
+  const lu = mid ? lastUsersMap[mid] : null;
+  if (lu) {
+    hint.textContent = 'Bu makinede son kayıtlı öğrenci: ' + lu.display_name + ' (@' + lu.username + (lu.block_room ? ', Oda: ' + lu.block_room : '') + ')';
+  } else if (mid) {
+    hint.textContent = 'Bu makinede son işlem yapan kayıtlı öğrenci bulunamadı (Tüm öğrencilere duyuru önerilir).';
+  } else {
+    hint.textContent = '';
+  }
+}
+
+async function submitLostItem() {
+  const machineId = document.getElementById('lostMachineSelect').value;
+  const manual = document.getElementById('lostMachineManual').value.trim();
+  const itemType = document.getElementById('lostItemType').value.trim();
+  const description = document.getElementById('lostDesc').value.trim();
+  const targetMode = document.getElementById('lostTargetMode').value;
+  const photoFile = document.getElementById('lostPhoto').files[0];
+
+  if (!machineId && !manual) return showToast('Makine seçin veya adını yazın.');
+  if (!itemType) return showToast('Eşya / kıyafet türünü yazın.');
+
+  const fd = new FormData();
+  if (machineId) fd.append('machineId', machineId);
+  if (manual) fd.append('machineLabel', manual);
+  fd.append('itemType', itemType);
+  fd.append('description', description);
+  fd.append('targetMode', targetMode);
+  if (photoFile) fd.append('photo', photoFile);
+
+  try {
+    const r = await api('/api/v1/laundry/staff/lost-items', { method: 'POST', body: fd });
+    document.getElementById('lostItemType').value = '';
+    document.getElementById('lostDesc').value = '';
+    document.getElementById('lostMachineManual').value = '';
+    document.getElementById('lostPhoto').value = '';
+    showToast('Unutulan eşya bildirimi gönderildi (' + r.notifiedCount + ' kişiye iletildi).');
+    loadLostItems();
+  } catch (e) { showToast(e.message); }
+}
+
+async function deliverLostItem(id) {
+  if (!confirm('Eşya sahibine teslim edildi olarak işaretlensin mi? Varsa fotoğraf diskten temizlenir.')) return;
+  try {
+    await api('/api/v1/laundry/staff/lost-items/' + id + '/deliver', { method: 'PATCH', body: '{}' });
+    showToast('Eşya teslim edildi olarak kapatıldı.');
+    loadLostItems();
+  } catch (e) { showToast(e.message); }
 }
 
 if (staffToken) enterApp();

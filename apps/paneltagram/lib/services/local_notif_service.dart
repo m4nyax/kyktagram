@@ -24,7 +24,7 @@ class PanelLocalNotifService {
       if (!_initialized) await init();
       const details = NotificationDetails(
         android: AndroidNotificationDetails(
-          'panel_admin',
+          'kyktagram_default_sound_v2',
           'PanelTagram Yönetici Bildirimleri',
           importance: Importance.high,
           priority: Priority.high,

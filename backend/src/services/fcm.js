@@ -22,6 +22,8 @@ const TYPE_TO_PREF_KEY = {
   MENU_UPDATED: 'menu',
   ADMIN_BROADCAST: 'announcements',
   POLL_NEW: 'announcements',
+  LAUNDRY_LOST_ITEM: 'announcements',
+  LAUNDRY_LOST_ITEM_ALL: 'announcements',
 };
 
 function loadServiceAccount() {
@@ -109,7 +111,10 @@ async function sendFcmPush({ token, title, body, data = {} }) {
           data: strData,
           android: {
             priority: 'high',
-            notification: { channel_id: 'kyktagram_general' },
+            notification: {
+              channel_id: 'kyktagram_default_sound_v2',
+              sound: 'kyktagram_notify',
+            },
           },
         },
       }),

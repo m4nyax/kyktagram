@@ -253,7 +253,7 @@ class GroupOrdersTab extends StatelessWidget {
                               GestureDetector(
                                 onTap: () => Navigator.push(
                                   ctx,
-                                  MaterialPageRoute(builder: (_) => ProfileScreen(api: api, realtime: realtime, userIdOrUsername: o['user_id'] as String)),
+                                  MaterialPageRoute(builder: (_) => ProfileScreen(api: api, realtime: realtime, userIdOrUsername: (o['user_id'] ?? o['username'])?.toString())),
                                 ),
                                 child: Text('@${o['username']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                               ),
@@ -513,7 +513,7 @@ class StudyMatchesTab extends StatelessWidget {
                               GestureDetector(
                                 onTap: () => Navigator.push(
                                   ctx,
-                                  MaterialPageRoute(builder: (_) => ProfileScreen(api: api, realtime: realtime, userIdOrUsername: m['user_id'] as String)),
+                                  MaterialPageRoute(builder: (_) => ProfileScreen(api: api, realtime: realtime, userIdOrUsername: (m['user_id'] ?? m['username'])?.toString())),
                                 ),
                                 child: Text('@${m['username']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                               ),

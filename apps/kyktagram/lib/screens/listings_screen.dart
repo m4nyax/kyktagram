@@ -489,8 +489,36 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                         ),
                                       ),
                                       const Spacer(),
-                                      SalyaButton(
-                                        label: 'Talep Gönder',
+                                      if (l['user_id'] == widget.api.currentUser?['id'])
+                                        SalyaButton(
+                                          label: 'İlanı Sil',
+                                          icon: Icons.delete_outline,
+                                          outlined: true,
+                                          onPressed: () async {
+                                            final ok = await showDialog<bool>(
+                                              context: context,
+                                              builder: (ctx) => AlertDialog(
+                                                title: const Text('İlanı Sil'),
+                                                content: const Text('Bu ilanı kalıcı olarak silmek istediğinize emin misiniz?'),
+                                                actions: [
+                                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
+                                                  SalyaButton(label: 'Sil', onPressed: () => Navigator.pop(ctx, true)),
+                                                ],
+                                              ),
+                                            );
+                                            if (ok != true) return;
+                                            try {
+                                              await widget.api.delete('/api/v1/listings/${l['id']}');
+                                              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('İlan silindi.')));
+                                              _load();
+                                            } catch (e) {
+                                              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                            }
+                                          },
+                                        )
+                                      else
+                                        SalyaButton(
+                                          label: 'Talep Gönder',
                                         outlined: true,
                                         onPressed: () async {
                                           try {

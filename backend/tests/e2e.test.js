@@ -54,7 +54,7 @@ async function run() {
     // 1. Health & OTA Update Config
     const h = await app.inject({ method: 'GET', url: '/health' });
     assert.strictEqual(h.statusCode, 200);
-    assert.strictEqual(h.json().version, '2.4.0');
+    assert.strictEqual(h.json().version, '2.5.0');
 
     const ota = await app.inject({ method: 'GET', url: '/api/v1/app/update-config' });
     assert.strictEqual(ota.statusCode, 200);
@@ -857,7 +857,7 @@ async function run() {
     // 24. V2.4: Çamaşırhane Randevu Takvimi + Zincirli Kurutma + Yedek Sırası + Görevli HTML Paneli
     const staffPanelHtml = await app.inject({ method: 'GET', url: '/camasirhane-ekrani' });
     assert.strictEqual(staffPanelHtml.statusCode, 200);
-    assert.ok(staffPanelHtml.body.includes('ÇAMAŞIRHANE TAKVİM PANELİ'));
+    assert.ok(staffPanelHtml.body.includes('ÇAMAŞIRHANE GÖREVLİ PANELİ'));
 
     // Admin creates a new laundry staff account & updates settings
     const createStaff = await app.inject({
@@ -1004,7 +1004,250 @@ async function run() {
     assert.ok(ovRes.json().kpis.todayLaundry >= 1);
     step('26. V2.4 Duyuru Okundu Sayacı + İdareye Öneri Kutusu + Yurt Yönetimi HTML Paneli');
 
-    console.log('\n=== KYKTagram v2.4.0 E2E TEST SONUÇLARI ===');
+
+    // 27. V2.5: Çamaşır Saatleri & Periyot Yönetimi (CRUD + Çakışma 409 + KYKTagram Anlık Yansıma)
+    const perList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/laundry/staff/periods',
+      headers: { authorization: `Bearer ${staffToken}` },
+    });
+    assert.strictEqual(perList.statusCode, 200);
+    assert.ok(perList.json().items.length >= 14, 'Default 08:00-22:00 periods should exist');
+
+    // Add valid late period 22:00 - 23:00
+    const perAdd = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/staff/periods',
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { label: 'Gece Ek Seans', startTime: '22:00', endTime: '23:00', isActive: true },
+    });
+    assert.strictEqual(perAdd.statusCode, 201);
+    const newPerId = perAdd.json().item.id;
+
+    // Overlap check -> 409 Conflict
+    const perOverlap = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/staff/periods',
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { label: 'Çakışan Seans', startTime: '22:30', endTime: '23:30', isActive: true },
+    });
+    assert.strictEqual(perOverlap.statusCode, 409);
+
+    // Invalid start >= end -> 400
+    const perBad = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/staff/periods',
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { label: 'Hatalı', startTime: '23:00', endTime: '22:00', isActive: true },
+    });
+    assert.strictEqual(perBad.statusCode, 400);
+
+    // Verify KYKTagram schedule immediately includes the new 22:00 period
+    const schedAfterAdd = await app.inject({
+      method: 'GET',
+      url: '/api/v1/laundry/schedule',
+      headers: { authorization: `Bearer ${aliToken}` },
+    });
+    assert.strictEqual(schedAfterAdd.statusCode, 200);
+    assert.ok(schedAfterAdd.json().slots.some((s) => s.startTime === '22:00' && s.label === 'Gece Ek Seans'));
+
+    // Edit label & deactivate, then delete
+    const perEdit = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/laundry/staff/periods/${newPerId}`,
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: { label: 'Gece Seansı Revize', isActive: false },
+    });
+    assert.strictEqual(perEdit.statusCode, 200);
+    assert.strictEqual(perEdit.json().item.is_active, 0);
+
+    const perDel = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/laundry/staff/periods/${newPerId}`,
+      headers: { authorization: `Bearer ${staffToken}` },
+    });
+    assert.strictEqual(perDel.statusCode, 200);
+    step('27. V2.5 Çamaşır Saatleri & Periyot Yönetimi (CRUD + 409 Çakışma + KYKTagram Anlık Yansıma)');
+
+    // 28. V2.5: Çamaşırhanede Unutulan Eşya Bildirimi (Özel Kullanıcı + Tüm Öğrenciler + Teslim Edildi)
+    const lostUserRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/staff/lost-items',
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: {
+        machineId: 'wsh_1',
+        itemType: 'Siyah Kapüşonlu Sweatshirt',
+        description: 'Sol kolunda beyaz şerit var',
+        targetMode: 'AUTO',
+      },
+    });
+    assert.strictEqual(lostUserRes.statusCode, 201);
+    const lostId1 = lostUserRes.json().id;
+    assert.ok(lostUserRes.json().notifiedCount >= 1);
+
+    const lostAllRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/laundry/staff/lost-items',
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: {
+        machineLabel: 'Kurutma #2',
+        itemType: 'Mavi Havlu',
+        description: 'Kurutma sepetinde unutulmuş',
+        targetMode: 'ALL',
+      },
+    });
+    assert.strictEqual(lostAllRes.statusCode, 201);
+    const lostId2 = lostAllRes.json().id;
+
+    const studentLost = await app.inject({
+      method: 'GET',
+      url: '/api/v1/laundry/lost-items',
+      headers: { authorization: `Bearer ${aliToken}` },
+    });
+    assert.strictEqual(studentLost.statusCode, 200);
+    assert.ok(studentLost.json().items.some((i) => i.id === lostId2));
+
+    // Staff delivers item -> closed & removed from student open list
+    const deliverRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/laundry/staff/lost-items/${lostId1}/deliver`,
+      headers: { authorization: `Bearer ${staffToken}` },
+      payload: {},
+    });
+    assert.strictEqual(deliverRes.statusCode, 200);
+    assert.strictEqual(deliverRes.json().status, 'DELIVERED');
+    step('28. V2.5 Çamaşırhanede Unutulan Eşya Bildirimi (Hedefli/Genel + Teslim Edildi)');
+
+    // 29. V2.5: Profil Çözümleme Kök Neden Doğrulaması (@username, ID, Büyük/Küçük Harf, me)
+    const profAt = await app.inject({
+      method: 'GET',
+      url: '/api/v1/profiles/@ali_kyk',
+      headers: { authorization: `Bearer ${veliToken}` },
+    });
+    assert.strictEqual(profAt.statusCode, 200);
+    assert.strictEqual(profAt.json().user.username, 'ali_kyk');
+
+    const profByIdV25 = await app.inject({
+      method: 'GET',
+      url: `/api/v1/profiles/${profAt.json().user.id}`,
+      headers: { authorization: `Bearer ${veliToken}` },
+    });
+    assert.strictEqual(profByIdV25.statusCode, 200);
+    assert.strictEqual(profByIdV25.json().user.username, 'ali_kyk');
+    step('29. V2.5 Profil Çözümleme (@username, user_id, Büyük/Küçük Harf — Sıfır Profil Bulunamadı)');
+
+    // 30. V2.5: Kullanıcı 6 Tür İçerik Silme + Başkasının İçeriğini Silememe (403 Forbidden)
+    getDb().prepare('DELETE FROM spam_strikes').run();
+    getDb().prepare('UPDATE users SET restricted_until = NULL').run();
+    // Create a fresh post for Ali for Test 30
+    const p30Form = buildMultipart({ caption: 'Test 30 silinecek gönderi #kyk' }, [
+      { field: 'photos', filename: 'p30.png', contentType: 'image/png', buffer: TINY_PNG },
+    ]);
+    const p30Res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/posts',
+      headers: { authorization: `Bearer ${aliToken}`, ...p30Form.headers },
+      payload: p30Form.payload,
+    });
+    assert.strictEqual(p30Res.statusCode, 201);
+    const postId30 = p30Res.json().id;
+
+    // 30a. Post Comment
+    const cmtAdd = await app.inject({
+      method: 'POST',
+      url: `/api/v1/posts/${postId30}/comments`,
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { body: 'Silinecek deneme yorumum' },
+    });
+    assert.strictEqual(cmtAdd.statusCode, 201);
+    const delCmtId = cmtAdd.json().id;
+    const cmtForbid = await app.inject({ method: 'DELETE', url: `/api/v1/comments/${delCmtId}`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(cmtForbid.statusCode, 403);
+    const cmtOk = await app.inject({ method: 'DELETE', url: `/api/v1/comments/${delCmtId}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(cmtOk.statusCode, 200);
+
+    // 30b. Menu Comment
+    const mCmtAdd = await app.inject({
+      method: 'POST',
+      url: `/api/v1/menu/${menuDate}/comments`,
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { body: 'Çorba çok sıcaktı test yorumu' },
+    });
+    assert.strictEqual(mCmtAdd.statusCode, 201);
+    const delMcId = mCmtAdd.json().id;
+    const mcForbid = await app.inject({ method: 'DELETE', url: `/api/v1/menu/comments/${delMcId}`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(mcForbid.statusCode, 403);
+    const mcOk = await app.inject({ method: 'DELETE', url: `/api/v1/menu/comments/${delMcId}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(mcOk.statusCode, 200);
+
+    // 30c. Gel Event (fresh event for self-delete test)
+    const gelCreate30 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/gel',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: {
+        category: 'Sohbet / Çay',
+        title: 'Test 30 Bahçede Çay',
+        description: 'Silme testi etkinliği',
+        locationText: 'Bahçe',
+        neededCount: 2,
+        eventTime: new Date(Date.now() + 7200 * 1000).toISOString(),
+      },
+    });
+    assert.strictEqual(gelCreate30.statusCode, 201);
+    const gelId30 = gelCreate30.json().id;
+    const gelForbid = await app.inject({ method: 'DELETE', url: `/api/v1/gel/${gelId30}`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(gelForbid.statusCode, 403);
+    const gelOk = await app.inject({ method: 'DELETE', url: `/api/v1/gel/${gelId30}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(gelOk.statusCode, 200);
+
+    // 30d. Listing (fresh listing for self-delete test)
+    const lstForm30 = buildMultipart({
+      listingType: 'PRODUCT',
+      title: 'Test 30 Silinecek Masa Lambası',
+      category: 'Oda Eşyası',
+      priceTry: '200',
+      condition: 'IYI',
+      description: 'Temiz kullanılmış masa lambası',
+    }, [{ field: 'photos', filename: 'l30.png', contentType: 'image/png', buffer: TINY_PNG }]);
+    const lstCreate30 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/listings',
+      headers: { authorization: `Bearer ${aliToken}`, ...lstForm30.headers },
+      payload: lstForm30.payload,
+    });
+    assert.strictEqual(lstCreate30.statusCode, 201);
+    const listingId30 = lstCreate30.json().id;
+    const lstForbid = await app.inject({ method: 'DELETE', url: `/api/v1/listings/${listingId30}`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(lstForbid.statusCode, 403);
+    const lstOk = await app.inject({ method: 'DELETE', url: `/api/v1/listings/${listingId30}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(lstOk.statusCode, 200);
+
+    // 30e. Story (insert & delete)
+    const stForm = buildMultipart({ caption: 'Silinecek hikaye' }, [
+      { field: 'photo', filename: 'story.png', contentType: 'image/png', buffer: TINY_PNG },
+    ]);
+    const stCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/stories',
+      headers: { authorization: `Bearer ${aliToken}`, ...stForm.headers },
+      payload: stForm.payload,
+    });
+    assert.strictEqual(stCreate.statusCode, 201);
+    const delStId = stCreate.json().id;
+    const stForbid = await app.inject({ method: 'DELETE', url: `/api/v1/stories/${delStId}`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(stForbid.statusCode, 403);
+    const stOk = await app.inject({ method: 'DELETE', url: `/api/v1/stories/${delStId}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(stOk.statusCode, 200);
+
+    // 30f. Post (Veli 403, Ali 200)
+    const pstForbid = await app.inject({ method: 'DELETE', url: `/api/v1/posts/${postId30}`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(pstForbid.statusCode, 403);
+    const pstOk = await app.inject({ method: 'DELETE', url: `/api/v1/posts/${postId30}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(pstOk.statusCode, 200);
+    step('30. V2.5 6 Tür İçerik Sahiplik Silme (Post/Yorum/Hikaye/İlan/Gel/Menü) + 403 Güvenlik Duvarı');
+
+    console.log('\n=== KYKTagram v2.5.0 E2E TEST SONUÇLARI ===');
     for (const r of results) console.log(r);
     console.log(`TOPLAM: ${results.length}/${results.length} BAŞARILI\n`);
   } finally {

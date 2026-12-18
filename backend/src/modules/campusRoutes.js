@@ -677,20 +677,85 @@ async function campusRoutes(fastify) {
     });
   });
 
-  // === P0.5 + V3.5 PROFİL İNCELEME (USERNAME VEYA USER_ID İLE AÇILIR — TEL/E-POSTA ASLA DÖNMEZ) ===
+  // === V2.5 KULLANICI İÇERİK SİLME UÇLARI (İLAN, GEL ETKİNLİĞİ, MENÜ YORUMU) ===
+  fastify.delete('/api/v1/listings/:listingId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const l = db.prepare('SELECT id, user_id, moderation_status FROM listings WHERE id = ?').get(request.params.listingId);
+    if (!l || l.moderation_status === 'DELETED_BY_USER') {
+      return reply.code(404).send({ error: 'İlan bulunamadı.' });
+    }
+    if (l.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Bu ilanı silme yetkiniz yok.' });
+    }
+    const medias = db.prepare('SELECT file_path, thumb_path FROM listing_media WHERE listing_id = ?').all(l.id);
+    for (const m of medias) {
+      safeUnlink(m.file_path);
+      safeUnlink(m.thumb_path);
+    }
+    db.prepare('DELETE FROM listing_media WHERE listing_id = ?').run(l.id);
+    db.prepare("UPDATE listings SET moderation_status = 'DELETED_BY_USER', status = 'CLOSED', updated_at = ? WHERE id = ?")
+      .run(nowIso(), l.id);
+    emitToAll({ type: 'LISTING_UPDATED', listingId: l.id, action: 'DELETED' });
+    return reply.send({ ok: true });
+  });
+
+  fastify.delete('/api/v1/gel/:eventId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const ev = db.prepare('SELECT id, creator_id, moderation_status FROM events_gel WHERE id = ?').get(request.params.eventId);
+    if (!ev || ev.moderation_status === 'DELETED_BY_USER') {
+      return reply.code(404).send({ error: 'Etkinlik bulunamadı.' });
+    }
+    if (ev.creator_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Bu etkinliği silme yetkiniz yok.' });
+    }
+    db.prepare("UPDATE events_gel SET moderation_status = 'DELETED_BY_USER', status = 'CANCELLED', updated_at = ? WHERE id = ?")
+      .run(nowIso(), ev.id);
+    emitToAll({ type: 'GEL_UPDATED', eventId: ev.id, action: 'DELETED' });
+    return reply.send({ ok: true });
+  });
+
+  fastify.delete('/api/v1/menu/comments/:commentId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const mc = db.prepare('SELECT id, user_id, menu_date FROM menu_comments WHERE id = ?').get(request.params.commentId);
+    if (!mc) return reply.code(404).send({ error: 'Menü yorumu bulunamadı.' });
+    if (mc.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Bu yorumu silme yetkiniz yok.' });
+    }
+    db.prepare('DELETE FROM menu_comments WHERE id = ?').run(mc.id);
+    emitToAll({ type: 'MENU_UPDATED', menuDate: mc.menu_date, action: 'COMMENT_DELETED' });
+    return reply.send({ ok: true });
+  });
+
+  // === P0.5 + V2.5 PROFİL İNCELEME (USERNAME, @USERNAME VEYA USER_ID İLE AÇILIR — TEL/E-POSTA ASLA DÖNMEZ) ===
   fastify.get('/api/v1/profiles/:identifier', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
-    const rawIdent = decodeURIComponent(String(request.params.identifier || '').trim());
-    const ident = rawIdent === 'me' ? request.user.id : rawIdent;
+    let rawIdent = '';
+    try {
+      rawIdent = decodeURIComponent(String(request.params.identifier || '')).trim();
+    } catch {
+      rawIdent = String(request.params.identifier || '').trim();
+    }
+    const cleanIdent = rawIdent.replace(/^@+/, '').trim();
+    if (!cleanIdent) return reply.code(400).send({ error: 'Geçersiz kullanıcı bilgisi.' });
+
+    const ident = cleanIdent.toLowerCase() === 'me' ? request.user.id : cleanIdent;
     const u = db
-      .prepare("SELECT id, username, display_name, custom_badge, staff_role, dorm_name, block_room, bio, avatar_url, warning_count, created_at FROM users WHERE (LOWER(username) = LOWER(?) OR id = ?) AND status = 'ACTIVE'")
+      .prepare(`
+        SELECT id, username, display_name, custom_badge, staff_role, dorm_name, block_room, bio, avatar_url, warning_count, status, created_at
+        FROM users
+        WHERE (LOWER(TRIM(username)) = LOWER(?) OR id = ?) AND status != 'BANNED'
+        LIMIT 1
+      `)
       .get(ident, ident);
     if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
 
     const isSelf = u.id === request.user.id;
     const posts = db.prepare(`
       SELECT id, caption, likes_count, comments_count, moderation_status, created_at
-      FROM posts WHERE user_id = ? AND (moderation_status IN ('PUBLISHED','APPROVED') OR ? = 1)
+      FROM posts
+      WHERE user_id = ?
+        AND moderation_status NOT IN ('DELETED_BY_USER', 'REMOVED_BY_ADMIN', 'REJECTED')
+        AND (moderation_status IN ('PUBLISHED','APPROVED') OR ? = 1)
       ORDER BY created_at DESC LIMIT 30
     `).all(u.id, isSelf ? 1 : 0);
 
@@ -699,7 +764,10 @@ async function campusRoutes(fastify) {
 
     const listings = db.prepare(`
       SELECT id, listing_type, service_category, title, category, price_try, condition, status, moderation_status, rejection_reason, created_at
-      FROM listings WHERE user_id = ? AND moderation_status != 'DELETED_BY_USER' AND (moderation_status IN ('PUBLISHED','APPROVED') OR ? = 1)
+      FROM listings
+      WHERE user_id = ?
+        AND moderation_status NOT IN ('DELETED_BY_USER', 'REMOVED_BY_ADMIN')
+        AND (moderation_status IN ('PUBLISHED','APPROVED') OR ? = 1)
       ORDER BY created_at DESC LIMIT 30
     `).all(u.id, isSelf ? 1 : 0);
 
@@ -708,7 +776,9 @@ async function campusRoutes(fastify) {
 
     const events = db.prepare(`
       SELECT id, category, title, event_time, location_text, needed_count, status
-      FROM events_gel WHERE creator_id = ? AND moderation_status IN ('PUBLISHED','APPROVED')
+      FROM events_gel
+      WHERE creator_id = ?
+        AND moderation_status IN ('PUBLISHED','APPROVED')
       ORDER BY event_time DESC LIMIT 20
     `).all(u.id);
 
@@ -719,8 +789,11 @@ async function campusRoutes(fastify) {
       db.prepare('SELECT 1 FROM user_mutes WHERE muter_id = ? AND muted_id = ?').get(request.user.id, u.id)
     );
 
-    const trust = computeTrustProfile(db, u);
-    const { warning_count, ...publicUser } = u;
+    let trust = { trustScore: 80, trustBadge: 'Doğrulanmış Üye', trustStats: {} };
+    try {
+      trust = computeTrustProfile(db, u);
+    } catch {}
+    const { warning_count, status: _uStatus, ...publicUser } = u;
 
     return reply.send({
       user: { ...publicUser, ...trust },

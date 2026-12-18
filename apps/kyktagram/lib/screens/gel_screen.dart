@@ -178,7 +178,38 @@ class _GelScreenState extends State<GelScreen> {
                                 ),
                                 const Spacer(),
                                 if (isCreator)
-                                  const SalyaBadge('Kurucu')
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const SalyaBadge('Kurucu'),
+                                      const SizedBox(width: 6),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline, size: 20),
+                                        tooltip: 'Etkinliği Sil',
+                                        onPressed: () async {
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (ctx) => AlertDialog(
+                                              title: const Text('Etkinliği Sil'),
+                                              content: const Text('Bu Gel etkinliğini kalıcı olarak silmek istediğinize emin misiniz?'),
+                                              actions: [
+                                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
+                                                SalyaButton(label: 'Sil', onPressed: () => Navigator.pop(ctx, true)),
+                                              ],
+                                            ),
+                                          );
+                                          if (ok != true) return;
+                                          try {
+                                            await widget.api.delete('/api/v1/gel/${ev['id']}');
+                                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Etkinlik silindi.')));
+                                            _load(silent: true);
+                                          } catch (e) {
+                                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  )
                                 else if (myStatus == 'APPROVED' || myStatus == 'WAITLIST')
                                   SalyaButton(
                                     label: myStatus == 'APPROVED' ? 'Kadrodasın (Ayrıl)' : 'Yedektesin (Çık)',

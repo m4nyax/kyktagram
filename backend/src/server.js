@@ -107,7 +107,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 
   fastify.get('/health', async () => ({
     ok: true,
-    version: '2.4.0',
+    version: '2.5.0',
     service: 'kyktagram-backend',
     dorm: config.defaultDorm,
   }));

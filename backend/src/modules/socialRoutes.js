@@ -424,6 +424,23 @@ async function socialRoutes(fastify) {
     });
   });
 
+  fastify.delete('/api/v1/comments/:commentId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const c = db.prepare('SELECT id, post_id, user_id, moderation_status FROM post_comments WHERE id = ?').get(request.params.commentId);
+    if (!c || c.moderation_status === 'DELETED_BY_USER') {
+      return reply.code(404).send({ error: 'Yorum bulunamadı.' });
+    }
+    if (c.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Bu yorumu silme yetkiniz yok.' });
+    }
+    db.prepare("UPDATE post_comments SET moderation_status = 'DELETED_BY_USER' WHERE id = ?").run(c.id);
+    if (c.moderation_status === 'PUBLISHED' || c.moderation_status === 'APPROVED') {
+      db.prepare('UPDATE posts SET comments_count = MAX(0, comments_count - 1) WHERE id = ?').run(c.post_id);
+    }
+    emitToAll({ type: 'FEED_UPDATED', postId: c.post_id, action: 'COMMENT_DELETED' });
+    return reply.send({ ok: true });
+  });
+
   // === 24 SAATLİK HİKAYELER (STORY) ===
   fastify.get('/api/v1/stories', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
@@ -565,6 +582,21 @@ async function socialRoutes(fastify) {
       entityId: thread.id,
     });
     return reply.code(201).send({ ok: true, threadId: thread.id, messageId: msgId });
+  });
+
+  fastify.delete('/api/v1/stories/:storyId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const st = db.prepare('SELECT id, user_id, file_path, moderation_status FROM stories WHERE id = ?').get(request.params.storyId);
+    if (!st || st.moderation_status === 'DELETED_BY_USER') {
+      return reply.code(404).send({ error: 'Hikaye bulunamadı.' });
+    }
+    if (st.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Bu hikayeyi silme yetkiniz yok.' });
+    }
+    if (st.file_path) safeUnlink(st.file_path);
+    db.prepare("UPDATE stories SET moderation_status = 'DELETED_BY_USER' WHERE id = ?").run(st.id);
+    emitToAll({ type: 'FEED_UPDATED', action: 'STORY_DELETED', storyId: st.id });
+    return reply.send({ ok: true });
   });
 
   // === HIZLI ARAMA (KULLANICI ADI & #ETİKET) ===

@@ -4,7 +4,7 @@ const { getDb } = require('../db/database');
 const { hashPassword, verifyPassword, generateId } = require('../utils/crypto');
 const { nowIso, getTurkeyDateKey } = require('../utils/time');
 const { moderateText } = require('../moderation/engine');
-const { processAndSaveImage } = require('../media/processor');
+const { processAndSaveImage, safeUnlink } = require('../media/processor');
 const { notifyUser, notifyAdmins } = require('../services/fcm');
 const { emitToAll, emitToAdmins } = require('../services/realtime');
 const { verifyRequestUser, requireAdmin } = require('./authPlugin');
@@ -45,6 +45,49 @@ function buildHourlySlots(openHour, closeHour, stepMin = 60) {
     slots.push({ startTime: fromMinutes(t), endTime: fromMinutes(t + stepMin) });
   }
   return slots;
+}
+
+function isValidHHMM(v) {
+  if (!/^\d{2}:\d{2}$/.test(String(v || ''))) return false;
+  const [h, m] = String(v).split(':').map(Number);
+  return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
+function getActiveLaundryPeriods(db, cfg) {
+  const rows = db
+    .prepare('SELECT id, label, start_time, end_time, is_active, sort_order FROM laundry_periods WHERE is_active = 1 ORDER BY sort_order ASC, start_time ASC')
+    .all();
+  if (rows.length > 0) {
+    return rows.map((r) => ({
+      periodId: r.id,
+      label: r.label,
+      startTime: r.start_time,
+      endTime: r.end_time,
+      sortOrder: r.sort_order,
+    }));
+  }
+  return buildHourlySlots(cfg.openHour, cfg.closeHour, 60).map((s, idx) => ({
+    periodId: `auto_${idx}`,
+    label: `${s.startTime} - ${s.endTime}`,
+    startTime: s.startTime,
+    endTime: s.endTime,
+    sortOrder: idx + 1,
+  }));
+}
+
+function findOverlappingPeriod(db, startTime, endTime, excludeId = null) {
+  const newStart = toMinutes(startTime);
+  const newEnd = toMinutes(endTime);
+  const active = db
+    .prepare('SELECT id, label, start_time, end_time FROM laundry_periods WHERE is_active = 1')
+    .all();
+  for (const p of active) {
+    if (excludeId && p.id === excludeId) continue;
+    const pStart = toMinutes(p.start_time);
+    const pEnd = toMinutes(p.end_time);
+    if (newStart < pEnd && newEnd > pStart) return p;
+  }
+  return null;
 }
 
 function getOnDutyStaff(db) {
@@ -226,10 +269,13 @@ async function laundryMgmtRoutes(fastify) {
       `)
       .all(dateKey);
 
-    const slots = buildHourlySlots(cfg.openHour, cfg.closeHour, 60).map((sl) => {
+    const activePeriods = getActiveLaundryPeriods(db, cfg);
+    const slots = activePeriods.map((sl) => {
       const slotWash = bookings.filter((b) => b.kind === 'WASH' && b.start_time === sl.startTime);
       const slotDry = bookings.filter((b) => b.kind === 'DRY' && b.start_time === sl.startTime);
       return {
+        periodId: sl.periodId,
+        label: sl.label,
         startTime: sl.startTime,
         endTime: sl.endTime,
         freeWashers: Math.max(0, activeWashers.length - slotWash.length),
@@ -239,6 +285,16 @@ async function laundryMgmtRoutes(fastify) {
         myBookingId: bookings.find((b) => b.user_id === request.user.id && b.start_time === sl.startTime)?.id || null,
       };
     });
+
+    const lostItems = db
+      .prepare(`
+        SELECT id, machine_id, machine_label, item_type, description, photo_url, target_mode, target_user_id, reported_by, status, created_at
+        FROM laundry_lost_items
+        WHERE status = 'OPEN' AND (target_mode = 'ALL' OR target_user_id = ?)
+        ORDER BY created_at DESC
+        LIMIT 25
+      `)
+      .all(request.user.id);
 
     const myBookings = db
       .prepare(`
@@ -257,6 +313,7 @@ async function laundryMgmtRoutes(fastify) {
       onDutyStaff: onDuty ? { displayName: onDuty.display_name, username: onDuty.username } : null,
       slots,
       myBookings,
+      lostItems,
     });
   });
 
@@ -435,7 +492,7 @@ async function laundryMgmtRoutes(fastify) {
         ORDER BY b.start_time ASC, m.machine_no ASC
       `)
       .all(dateKey);
-    const slots = buildHourlySlots(cfg.openHour, cfg.closeHour, 60);
+    const slots = getActiveLaundryPeriods(db, cfg);
     const onDuty = getOnDutyStaff(db);
     return reply.send({
       date: dateKey,
@@ -533,6 +590,298 @@ async function laundryMgmtRoutes(fastify) {
     }
     emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
     return reply.send({ ok: true, isOutOfOrder: Boolean(isOutOfOrder) });
+  });
+
+
+  // === 3B. V2.5 ÇAMAŞIR SAATLERİ & PERİYOT YÖNETİMİ ===
+  fastify.get('/api/v1/laundry/periods', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const items = db
+      .prepare('SELECT id, label, start_time, end_time, is_active, sort_order, updated_at FROM laundry_periods WHERE is_active = 1 ORDER BY sort_order ASC, start_time ASC')
+      .all();
+    return reply.send({ items });
+  });
+
+  fastify.get('/api/v1/laundry/staff/periods', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const items = db
+      .prepare('SELECT id, label, start_time, end_time, is_active, sort_order, created_at, updated_at FROM laundry_periods ORDER BY sort_order ASC, start_time ASC')
+      .all();
+    return reply.send({ items });
+  });
+
+  fastify.post('/api/v1/laundry/staff/periods', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const { label = '', startTime, endTime, isActive = true, sortOrder } = request.body || {};
+    const st = String(startTime || '').trim();
+    const et = String(endTime || '').trim();
+    if (!isValidHHMM(st) || !isValidHHMM(et)) {
+      return reply.code(400).send({ error: 'Başlangıç ve bitiş saati HH:MM formatında olmalıdır (örn: 09:00).' });
+    }
+    if (toMinutes(st) >= toMinutes(et)) {
+      return reply.code(400).send({ error: 'Başlangıç saati bitiş saatinden küçük olmalıdır.' });
+    }
+    const db = getDb();
+    const activeInt = isActive ? 1 : 0;
+    if (activeInt === 1) {
+      const conflict = findOverlappingPeriod(db, st, et, null);
+      if (conflict) {
+        return reply.code(409).send({
+          error: `Saat çakışması: "${conflict.label}" (${conflict.start_time} - ${conflict.end_time}) periyodu ile örtüşüyor.`,
+        });
+      }
+    }
+    const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM laundry_periods').get().m;
+    const finalSort = Number.isFinite(Number(sortOrder)) ? Number(sortOrder) : maxSort + 1;
+    const cleanLabel = String(label || '').trim().slice(0, 60) || `${st} - ${et} Seansı`;
+    const id = generateId('lpr');
+    const now = nowIso();
+    db.prepare(`
+      INSERT INTO laundry_periods (id, label, start_time, end_time, is_active, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, cleanLabel, st, et, activeInt, finalSort, now, now);
+
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.code(201).send({
+      ok: true,
+      item: { id, label: cleanLabel, start_time: st, end_time: et, is_active: activeInt, sort_order: finalSort },
+    });
+  });
+
+  fastify.patch('/api/v1/laundry/staff/periods/:periodId', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM laundry_periods WHERE id = ?').get(request.params.periodId);
+    if (!existing) return reply.code(404).send({ error: 'Periyot bulunamadı.' });
+
+    const body = request.body || {};
+    const st = body.startTime !== undefined ? String(body.startTime).trim() : existing.start_time;
+    const et = body.endTime !== undefined ? String(body.endTime).trim() : existing.end_time;
+    if (!isValidHHMM(st) || !isValidHHMM(et)) {
+      return reply.code(400).send({ error: 'Başlangıç ve bitiş saati HH:MM formatında olmalıdır.' });
+    }
+    if (toMinutes(st) >= toMinutes(et)) {
+      return reply.code(400).send({ error: 'Başlangıç saati bitiş saatinden küçük olmalıdır.' });
+    }
+    const activeInt = body.isActive !== undefined ? (body.isActive ? 1 : 0) : existing.is_active;
+    if (activeInt === 1) {
+      const conflict = findOverlappingPeriod(db, st, et, existing.id);
+      if (conflict) {
+        return reply.code(409).send({
+          error: `Saat çakışması: "${conflict.label}" (${conflict.start_time} - ${conflict.end_time}) periyodu ile örtüşüyor.`,
+        });
+      }
+    }
+    const cleanLabel =
+      body.label !== undefined ? String(body.label).trim().slice(0, 60) || `${st} - ${et} Seansı` : existing.label;
+    const finalSort =
+      body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder))
+        ? Number(body.sortOrder)
+        : existing.sort_order;
+    const now = nowIso();
+    db.prepare(`
+      UPDATE laundry_periods
+      SET label = ?, start_time = ?, end_time = ?, is_active = ?, sort_order = ?, updated_at = ?
+      WHERE id = ?
+    `).run(cleanLabel, st, et, activeInt, finalSort, now, existing.id);
+
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.send({
+      ok: true,
+      item: { id: existing.id, label: cleanLabel, start_time: st, end_time: et, is_active: activeInt, sort_order: finalSort },
+    });
+  });
+
+  fastify.delete('/api/v1/laundry/staff/periods/:periodId', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT id FROM laundry_periods WHERE id = ?').get(request.params.periodId);
+    if (!existing) return reply.code(404).send({ error: 'Periyot bulunamadı.' });
+    db.prepare('DELETE FROM laundry_periods WHERE id = ?').run(existing.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.send({ ok: true });
+  });
+
+  // === 3C. V2.5 ÇAMAŞIRHANEDE UNUTULAN EŞYA / KIYAFET BİLDİRİMİ ===
+  fastify.get('/api/v1/laundry/lost-items', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const items = db
+      .prepare(`
+        SELECT id, machine_id, machine_label, item_type, description, photo_url, target_mode, target_user_id, reported_by, status, created_at
+        FROM laundry_lost_items
+        WHERE status = 'OPEN' AND (target_mode = 'ALL' OR target_user_id = ?)
+        ORDER BY created_at DESC
+        LIMIT 40
+      `)
+      .all(request.user.id);
+    return reply.send({ items });
+  });
+
+  fastify.get('/api/v1/laundry/staff/lost-items', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const items = db
+      .prepare(`
+        SELECT li.*, u.username AS target_username, u.display_name AS target_display_name, u.block_room AS target_room
+        FROM laundry_lost_items li
+        LEFT JOIN users u ON u.id = li.target_user_id
+        ORDER BY CASE WHEN li.status = 'OPEN' THEN 0 ELSE 1 END, li.created_at DESC
+        LIMIT 60
+      `)
+      .all();
+    const machines = db
+      .prepare('SELECT id, machine_no, kind, label, user_id FROM laundry_machines ORDER BY kind DESC, machine_no ASC')
+      .all();
+    const lastUsersByMachine = {};
+    for (const m of machines) {
+      const lastBooking = db
+        .prepare(`
+          SELECT b.user_id, u.username, u.display_name, u.block_room
+          FROM laundry_bookings b
+          JOIN users u ON u.id = b.user_id
+          WHERE b.machine_id = ? AND b.status NOT IN ('CANCELLED', 'NO_SHOW')
+          ORDER BY b.booking_date DESC, b.start_time DESC, b.updated_at DESC
+          LIMIT 1
+        `)
+        .get(m.id);
+      if (lastBooking) {
+        lastUsersByMachine[m.id] = lastBooking;
+      } else if (m.user_id) {
+        const u = db.prepare('SELECT id AS user_id, username, display_name, block_room FROM users WHERE id = ?').get(m.user_id);
+        if (u) lastUsersByMachine[m.id] = u;
+      }
+    }
+    return reply.send({ items, machines, lastUsersByMachine });
+  });
+
+  fastify.post('/api/v1/laundry/staff/lost-items', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    let fields = {};
+    let photoBuf = null;
+    if (request.isMultipart()) {
+      for await (const part of request.parts()) {
+        if (part.type === 'file' && !photoBuf) photoBuf = await part.toBuffer();
+        else fields[part.fieldname] = part.value;
+      }
+    } else {
+      fields = request.body || {};
+    }
+
+    const machineId = String(fields.machineId || '').trim() || null;
+    let machineLabel = String(fields.machineLabel || '').trim().slice(0, 60);
+    if (machineId && !machineLabel) {
+      const m = db.prepare('SELECT label FROM laundry_machines WHERE id = ?').get(machineId);
+      if (m) machineLabel = m.label;
+    }
+    if (!machineLabel) return reply.code(400).send({ error: 'Makine adı veya numarası zorunludur.' });
+
+    const itemType = String(fields.itemType || '').trim().slice(0, 80);
+    const description = String(fields.description || '').trim().slice(0, 300);
+    if (!itemType) return reply.code(400).send({ error: 'Unutulan eşya / kıyafet türü zorunludur.' });
+
+    let targetMode = String(fields.targetMode || 'AUTO').toUpperCase();
+    let targetUserId = String(fields.targetUserId || '').trim() || null;
+
+    if (!targetUserId && machineId && (targetMode === 'USER' || targetMode === 'AUTO')) {
+      const lastBooking = db
+        .prepare(`
+          SELECT user_id FROM laundry_bookings
+          WHERE machine_id = ? AND status NOT IN ('CANCELLED', 'NO_SHOW')
+          ORDER BY booking_date DESC, start_time DESC, updated_at DESC
+          LIMIT 1
+        `)
+        .get(machineId);
+      if (lastBooking) {
+        targetUserId = lastBooking.user_id;
+      } else {
+        const mRow = db.prepare('SELECT user_id FROM laundry_machines WHERE id = ?').get(machineId);
+        if (mRow && mRow.user_id) targetUserId = mRow.user_id;
+      }
+    }
+
+    if (targetMode === 'USER' && !targetUserId) {
+      return reply.code(400).send({ error: 'Bu makinede son işlem yapan öğrenci bulunamadı; tüm öğrencilere duyuru olarak gönderebilirsiniz.' });
+    }
+    if (targetMode === 'AUTO') {
+      targetMode = targetUserId ? 'USER' : 'ALL';
+    }
+    if (targetMode !== 'USER') {
+      targetMode = 'ALL';
+      targetUserId = null;
+    }
+
+    let photoUrl = null;
+    let photoPath = null;
+    if (photoBuf && photoBuf.length > 0) {
+      const saved = await processAndSaveImage({ buffer: photoBuf, subdir: 'laundry_lost', maxWidth: 900, quality: 72 });
+      photoUrl = saved.url;
+      photoPath = saved.filePath;
+    }
+
+    const id = generateId('llst');
+    const now = nowIso();
+    db.prepare(`
+      INSERT INTO laundry_lost_items
+        (id, machine_id, machine_label, item_type, description, photo_url, photo_path, target_mode, target_user_id, reported_by, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+    `).run(id, machineId, machineLabel, itemType, description, photoUrl, photoPath, targetMode, targetUserId, request.staff.display_name, now, now);
+
+    const notifTitle = 'Çamaşırhanede Unutulan Eşya!';
+    const notifBody = `${machineLabel} makinesinde ${itemType}${description ? ` (${description})` : ''} unutulmuş. Çamaşırhane görevlisinden teslim alabilirsin.`;
+
+    let notifiedCount = 0;
+    if (targetMode === 'USER' && targetUserId) {
+      await notifyUser(db, {
+        userId: targetUserId,
+        type: 'LAUNDRY_LOST_ITEM',
+        groupKey: `lndlost:${id}`,
+        title: notifTitle,
+        body: notifBody,
+        entityType: 'LAUNDRY_LOST',
+        entityId: id,
+      }).catch(() => {});
+      notifiedCount = 1;
+    } else {
+      const students = db.prepare("SELECT id FROM users WHERE status = 'ACTIVE'").all();
+      for (const s of students) {
+        await notifyUser(db, {
+          userId: s.id,
+          type: 'LAUNDRY_LOST_ITEM_ALL',
+          groupKey: `lndlost:${id}`,
+          title: notifTitle,
+          body: notifBody,
+          entityType: 'LAUNDRY_LOST',
+          entityId: id,
+        }).catch(() => {});
+        notifiedCount++;
+      }
+    }
+
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.code(201).send({
+      ok: true,
+      id,
+      machineLabel,
+      itemType,
+      description,
+      photoUrl,
+      targetMode,
+      targetUserId,
+      notifiedCount,
+    });
+  });
+
+  fastify.patch('/api/v1/laundry/staff/lost-items/:itemId/deliver', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const item = db.prepare('SELECT * FROM laundry_lost_items WHERE id = ?').get(request.params.itemId);
+    if (!item) return reply.code(404).send({ error: 'Unutulan eşya kaydı bulunamadı.' });
+    if (item.photo_path) {
+      safeUnlink(item.photo_path);
+    }
+    const now = nowIso();
+    db.prepare(`
+      UPDATE laundry_lost_items
+      SET status = 'DELIVERED', photo_url = NULL, photo_path = NULL, delivered_by = ?, delivered_at = ?, updated_at = ?
+      WHERE id = ?
+    `).run(request.staff.display_name, now, now, item.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.send({ ok: true, id: item.id, status: 'DELIVERED' });
   });
 
   // === 4. ADMIN ÇAMAŞIRHANE GÖREVLİ & AYAR YÖNETİMİ ===

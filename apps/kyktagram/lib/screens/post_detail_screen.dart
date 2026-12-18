@@ -268,6 +268,32 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                             ],
                                           ),
                                         ),
+                                        if (c['user_id'] == widget.api.currentUser?['id'])
+                                          IconButton(
+                                            icon: const Icon(Icons.delete_outline, size: 18),
+                                            tooltip: 'Yorumu Sil',
+                                            onPressed: () async {
+                                              final ok = await showDialog<bool>(
+                                                context: context,
+                                                builder: (ctx) => AlertDialog(
+                                                  title: const Text('Yorumu Sil'),
+                                                  content: const Text('Bu yorumu kalıcı olarak silmek istediğinize emin misiniz?'),
+                                                  actions: [
+                                                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
+                                                    SalyaButton(label: 'Sil', onPressed: () => Navigator.pop(ctx, true)),
+                                                  ],
+                                                ),
+                                              );
+                                              if (ok != true) return;
+                                              try {
+                                                await widget.api.delete('/api/v1/comments/${c['id']}');
+                                                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yorum silindi.')));
+                                                _load(silent: true);
+                                              } catch (e) {
+                                                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                              }
+                                            },
+                                          ),
                                       ],
                                     ),
                                   ),

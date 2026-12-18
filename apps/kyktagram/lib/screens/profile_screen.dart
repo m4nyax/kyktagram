@@ -27,16 +27,27 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _profile;
+  String? _error;
   bool _loading = true;
   bool _uploadingAvatar = false;
   StreamSubscription? _wsSub;
   late TabController _tabCtrl;
 
   String get _targetIdent {
-    final raw = widget.userIdOrUsername?.trim();
+    final raw = widget.userIdOrUsername?.trim().replaceAll(RegExp(r'^@+'), '').trim();
     if (raw != null && raw.isNotEmpty) return Uri.encodeComponent(raw);
-    final uname = (widget.api.currentUser?['username'] as String?)?.trim();
-    return (uname != null && uname.isNotEmpty) ? Uri.encodeComponent(uname) : 'me';
+    final uid = (widget.api.currentUser?['id']?.toString() ?? '').trim();
+    if (uid.isNotEmpty) return Uri.encodeComponent(uid);
+    final uname = (widget.api.currentUser?['username']?.toString() ?? '').trim();
+    return uname.isNotEmpty ? Uri.encodeComponent(uname) : 'me';
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userIdOrUsername != widget.userIdOrUsername) {
+      _load();
+    }
   }
 
   bool get _isOwnTab => widget.userIdOrUsername == null;
@@ -56,14 +67,41 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
   Future<void> _load() async {
     if (_targetIdent.isEmpty) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final res = await widget.api.get('/api/v1/profiles/$_targetIdent');
       if (mounted) setState(() => _profile = res);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) {
+        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _confirmAndDelete(String title, String path) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: const Text('Bu içeriği kalıcı olarak silmek istediğinize emin misiniz?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
+          SalyaButton(label: 'Sil', onPressed: () => Navigator.pop(ctx, true)),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await widget.api.delete(path);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('İçerik kalıcı olarak silindi.')));
+      _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -208,7 +246,23 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : u == null
-              ? const SalyaEmptyState(icon: Icons.person_off_outlined, title: 'Profil bulunamadı', subtitle: 'Kullanıcı aktif olmayabilir.')
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SalyaEmptyState(
+                          icon: _error != null ? Icons.wifi_off_outlined : Icons.person_off_outlined,
+                          title: _error != null ? 'Profil yüklenemedi' : 'Profil bulunamadı',
+                          subtitle: _error ?? 'Kullanıcı hesabı aktif olmayabilir.',
+                        ),
+                        const SizedBox(height: 12),
+                        SalyaButton(label: 'Tekrar Dene', icon: Icons.refresh, onPressed: _load),
+                      ],
+                    ),
+                  ),
+                )
               : RefreshIndicator(
                   onRefresh: _load,
                   child: Column(
@@ -425,6 +479,12 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                               children: [
                                                 Expanded(child: Text((l['title'] as String?) ?? '', style: const TextStyle(fontWeight: FontWeight.w800))),
                                                 SalyaBadge(_statusLabel(l['moderation_status'] as String?)),
+                                                if (isSelf)
+                                                  IconButton(
+                                                    icon: const Icon(Icons.delete_outline, size: 18),
+                                                    tooltip: 'İlanı Sil',
+                                                    onPressed: () => _confirmAndDelete('İlanı Sil', '/api/v1/listings/${l['id']}'),
+                                                  ),
                                               ],
                                             ),
                                             const SizedBox(height: 4),
@@ -460,7 +520,17 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Text((ev['title'] as String?) ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                            Row(
+                                              children: [
+                                                Expanded(child: Text((ev['title'] as String?) ?? '', style: const TextStyle(fontWeight: FontWeight.w800))),
+                                                if (isSelf)
+                                                  IconButton(
+                                                    icon: const Icon(Icons.delete_outline, size: 18),
+                                                    tooltip: 'Etkinliği Sil',
+                                                    onPressed: () => _confirmAndDelete('Etkinliği Sil', '/api/v1/gel/${ev['id']}'),
+                                                  ),
+                                              ],
+                                            ),
                                             Text('${ev['category']} · ${ev['location_text']}'),
                                           ],
                                         ),

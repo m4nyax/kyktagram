@@ -6,7 +6,10 @@ const { nowIso, getTurkeyDateKey } = require('../utils/time');
 
 let Database = null;
 try {
-  Database = require('better-sqlite3');
+  const BetterSqlite3 = require('better-sqlite3');
+  const testDb = new BetterSqlite3(':memory:');
+  testDb.close();
+  Database = BetterSqlite3;
 } catch {
   Database = require('node:sqlite').DatabaseSync;
 }
@@ -657,6 +660,39 @@ CREATE TABLE IF NOT EXISTS management_feedback (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- === V2.5 TABLOLARI (DİNAMİK ÇAMAŞIR PERİYOTLARI & UNUTULAN EŞYA BİLDİRİMİ) ===
+
+CREATE TABLE IF NOT EXISTS laundry_periods (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_laundry_periods_order ON laundry_periods(is_active, sort_order ASC, start_time ASC);
+
+CREATE TABLE IF NOT EXISTS laundry_lost_items (
+  id TEXT PRIMARY KEY,
+  machine_id TEXT REFERENCES laundry_machines(id) ON DELETE SET NULL,
+  machine_label TEXT NOT NULL,
+  item_type TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  photo_url TEXT,
+  photo_path TEXT,
+  target_mode TEXT NOT NULL DEFAULT 'ALL' CHECK (target_mode IN ('USER', 'ALL')),
+  target_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reported_by TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'DELIVERED')),
+  delivered_by TEXT DEFAULT '',
+  delivered_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_laundry_lost_status ON laundry_lost_items(status, created_at DESC);
 `;
 
 
@@ -856,6 +892,19 @@ function seedInitialData(db) {
   }
 
 
+
+  const existingPeriod = db.prepare('SELECT id FROM laundry_periods LIMIT 1').get();
+  if (!existingPeriod) {
+    const insertPeriod = db.prepare(`
+      INSERT INTO laundry_periods (id, label, start_time, end_time, is_active, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+    `);
+    for (let h = 8; h < 22; h++) {
+      const s = `${String(h).padStart(2, '0')}:00`;
+      const e = `${String(h + 1).padStart(2, '0')}:00`;
+      insertPeriod.run(`lpr_${String(h).padStart(2, '0')}`, `${s} - ${e} Seansı`, s, e, h - 7, now, now);
+    }
+  }
 
   const existingStaff = db.prepare('SELECT id FROM laundry_staff LIMIT 1').get();
   if (!existingStaff) {

@@ -1,6 +1,6 @@
 {
   "name": "kyktagram-backend",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "KYKTagram & PanelTagram v2.0.0 — 0 TL Termux + Fastify + SQLite (WAL) + Realtime WS Backend",
   "main": "src/server.js",
   "scripts": {

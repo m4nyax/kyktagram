@@ -24,6 +24,7 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
   Map<String, dynamic>? _onDutyStaff;
   List<dynamic> _slots = [];
   List<dynamic> _myBookings = [];
+  List<dynamic> _lostItems = [];
 
   String _dateKeyForOffset(int offset) {
     final tr = DateTime.now().toUtc().add(const Duration(hours: 3)).add(Duration(days: offset));
@@ -54,6 +55,7 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
           _onDutyStaff = res['onDutyStaff'] as Map<String, dynamic>?;
           _slots = (res['slots'] as List?) ?? [];
           _myBookings = (res['myBookings'] as List?) ?? [];
+          _lostItems = (res['lostItems'] as List?) ?? [];
         });
       }
     } catch (e) {
@@ -234,6 +236,62 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
+                ],
+                if (_lostItems.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text('Çamaşırhanede Unutulan Eşyalar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                  const SizedBox(height: 6),
+                  ..._lostItems.map((raw) {
+                    final it = raw as Map<String, dynamic>;
+                    final pUrl = widget.api.resolveMediaUrl(it['photo_url'] as String?);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: SalyaCard(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (pUrl.isNotEmpty) ...[
+                              GestureDetector(
+                                onTap: () => SalyaPhotoLightbox.open(context, imageUrls: [pUrl], caption: '${it['machine_label']} · ${it['item_type']}'),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.network(pUrl, width: 52, height: 52, fit: BoxFit.cover),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                            ] else
+                              const Padding(
+                                padding: EdgeInsets.only(right: 10, top: 2),
+                                child: Icon(Icons.checkroom_outlined, size: 22),
+                              ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${it['machine_label'] ?? ''} · ${it['item_type'] ?? ''}',
+                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                                        ),
+                                      ),
+                                      SalyaBadge(it['target_mode'] == 'USER' ? 'Sana Özel' : 'Duyuru', inverted: true),
+                                    ],
+                                  ),
+                                  if ((it['description'] as String?)?.isNotEmpty == true) ...[
+                                    const SizedBox(height: 3),
+                                    Text(it['description'] as String, style: const TextStyle(fontSize: 12)),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
                 ],
                 if (_myBookings.isNotEmpty) ...[
                   const SizedBox(height: 12),

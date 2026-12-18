@@ -207,6 +207,41 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                             ),
                           ),
                           const Spacer(),
+                          if (s['user_id'] == widget.api.currentUser?['id'])
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, color: Colors.white),
+                              tooltip: 'Hikayeyi Sil',
+                              onPressed: () async {
+                                setState(() => _paused = true);
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Hikayeyi Sil'),
+                                    content: const Text('Bu hikayeyi kalıcı olarak silmek istediğinize emin misiniz?'),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
+                                      SalyaButton(label: 'Sil', onPressed: () => Navigator.pop(ctx, true)),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true) {
+                                  if (mounted) setState(() => _paused = false);
+                                  return;
+                                }
+                                try {
+                                  await widget.api.delete('/api/v1/stories/${s['id']}');
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Hikaye silindi.')));
+                                    Navigator.of(context).pop(true);
+                                  }
+                                } catch (e) {
+                                  if (mounted) {
+                                    setState(() => _paused = false);
+                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                  }
+                                }
+                              },
+                            ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.white),
                             onPressed: () => Navigator.of(context).pop(),

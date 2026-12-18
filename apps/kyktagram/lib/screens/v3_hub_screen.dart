@@ -334,7 +334,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                                         if (lf['status'] == 'RESOLVED') const SalyaBadge('TESLİM EDİLDİ'),
                                         const Spacer(),
                                         GestureDetector(
-                                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: lf['user_id'] as String))),
+                                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: (lf['user_id'] ?? lf['username'])?.toString()))),
                                           child: Text('@${lf['username']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
                                         ),
                                       ],
@@ -476,7 +476,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                             itemBuilder: (_, i) {
                               final n = _notes[i] as Map<String, dynamic>;
                               return SalyaCard(
-                                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: n['user_id'] as String))),
+                                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: (n['user_id'] ?? n['username'])?.toString()))),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -650,7 +650,7 @@ class _BlockChannelChatScreenState extends State<_BlockChannelChatScreen> {
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: m['user_id'] as String),
+                              builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: (m['user_id'] ?? m['username'])?.toString()),
                             ),
                           ),
                           child: Column(
