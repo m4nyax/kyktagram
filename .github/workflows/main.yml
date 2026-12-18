@@ -1,4 +1,4 @@
-name: Build & Release KYKTagram + PanelTagram v2.0.0 APKs
+name: Build & Release KYKTagram + PanelTagram v2.3.0 APKs
 
 on:
   workflow_dispatch:
@@ -77,7 +77,7 @@ jobs:
           python3 /tmp/patch_android.py .
           flutter pub get
           flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v2.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v2.3.0.apk
 
       - name: PanelTagram Android İskeleti & APK Derleme (minSdk 24 + OTA + Bildirim)
         run: |
@@ -86,30 +86,30 @@ jobs:
           python3 /tmp/patch_android.py .
           flutter pub get
           flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v2.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v2.3.0.apk
 
       - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-v2.0.0-APK
-          path: KYKTagram-v2.0.0.apk
+          name: KYKTagram-v2.3.0-APK
+          path: KYKTagram-v2.3.0.apk
 
       - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-v2.0.0-APK
-          path: PanelTagram-v2.0.0.apk
+          name: PanelTagram-v2.3.0-APK
+          path: PanelTagram-v2.3.0.apk
 
-      - name: GitHub Releases OTA Sürümü Yayınla (v2.0.0)
+      - name: GitHub Releases OTA Sürümü Yayınla (v2.3.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: KYKTagram & PanelTagram v2.0.0
+          tag_name: v2.3.0
+          name: KYKTagram & PanelTagram v2.3.0
           body: |
-            ## KYKTagram Ekosistemi v2.0.0 (Salyasümükoğulları Studio)
+            ## KYKTagram Ekosistemi v2.3.0 (Salyasümükoğulları Studio)
             - P0 kritik hata düzeltmelerinin tamamı (Şikayet önizleme, 15 dk OTP, tam ekran Hikaye oynatıcısı, yakınlaştırmalı Lightbox, tıklanabilir profiller, anlık WebSocket DM + Optimistic UI, ilanlar, bildirimler, canlı yenileme)
             - P1 yeni özellikler (Panel onaylı ilanlar, Hizmet/İş ilanları, profil fotoğrafı sıkıştırma & temizliği, günlük menü puanlama/yorum, üst bar logosu, GitHub OTA güncelleyici, kapsamlı anti-spam, sunucu bağlantılı bildirim ayarları)
             - V3 Yurt Merkezi (Kayıp-Buluntu, Canlı Yoğunluk, Sabitlenmiş Duyurular, Blok Kanalları, Güvenilir Öğrenci Rozeti, Hızlı Anketler, Ders Notu Takası, 04:00 TR Otomatik Yedek & Telegram Özeti)
           files: |
-            KYKTagram-v2.0.0.apk
-            PanelTagram-v2.0.0.apk
+            KYKTagram-v2.3.0.apk
+            PanelTagram-v2.3.0.apk
