@@ -3,17 +3,52 @@ const { getDb } = require('../db/database');
 const { generateId } = require('../utils/crypto');
 const { nowIso, getTurkeyDateKey } = require('../utils/time');
 const { moderateText } = require('../moderation/engine');
+const { checkAntiSpam } = require('../moderation/antiSpam');
 const { processAndSaveImage, safeUnlink } = require('../media/processor');
 const { notifyUser, notifyAdmins } = require('../services/fcm');
+const { emitToAdmins, emitToAll } = require('../services/realtime');
 const { verifyRequestUser } = require('./authPlugin');
 const { enqueueModeration } = require('./socialRoutes');
 
+const SERVICE_CATEGORIES = [
+  'Yurt Berberi',
+  'Özel Ders',
+  'Teknik Tamir',
+  'Terzi / Ütü',
+  'Çeviri / Sunum',
+  'Diğer Hizmet',
+];
+
+function computeTrustProfile(db, user) {
+  const approvedPosts = db.prepare("SELECT COUNT(*) AS c FROM posts WHERE user_id = ? AND moderation_status IN ('PUBLISHED','APPROVED')").get(user.id).c;
+  const approvedListings = db.prepare("SELECT COUNT(*) AS c FROM listings WHERE user_id = ? AND moderation_status IN ('PUBLISHED','APPROVED')").get(user.id).c;
+  const approvedEvents = db.prepare("SELECT COUNT(*) AS c FROM events_gel WHERE creator_id = ? AND moderation_status IN ('PUBLISHED','APPROVED')").get(user.id).c;
+  const resolvedLf = db.prepare("SELECT COUNT(*) AS c FROM lost_found WHERE user_id = ? AND status = 'RESOLVED'").get(user.id).c;
+  const notesShared = db.prepare("SELECT COUNT(*) AS c FROM note_exchanges WHERE user_id = ? AND kind = 'SHARE'").get(user.id).c;
+
+  let score = 20; // Doğrulanmış öğrenci başlangıç puanı
+  score += Math.min(30, approvedPosts * 3);
+  score += Math.min(20, approvedListings * 5);
+  score += Math.min(15, approvedEvents * 5);
+  score += Math.min(10, resolvedLf * 5);
+  score += Math.min(15, notesShared * 5);
+  score -= (user.warning_count || 0) * 15;
+  score = Math.max(0, Math.min(100, score));
+
+  let badge = 'Yeni Üye';
+  if (score >= 70 && (user.warning_count || 0) === 0) badge = 'Güvenilir Öğrenci';
+  else if (score >= 40 && (user.warning_count || 0) === 0) badge = 'Aktif Yurt Üyesi';
+  else if ((user.warning_count || 0) > 0) badge = 'Dikkatli Üye';
+
+  return { reputationScore: score, trustBadge: badge };
+}
+
 async function campusRoutes(fastify) {
-  // === İLANLAR: GELİŞMİŞ FİLTRELEME ===
+  // === İLANLAR: GELİŞMİŞ FİLTRELEME (ÜRÜN + HİZMET/İŞ İLANLARI) ===
   fastify.get('/api/v1/listings', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
-    const { category, condition, minPrice, maxPrice, q, sort = 'newest' } = request.query || {};
+    const { listingType, serviceCategory, category, condition, minPrice, maxPrice, q, sort = 'newest' } = request.query || {};
 
     const where = [
       "l.moderation_status IN ('PUBLISHED', 'APPROVED')",
@@ -24,6 +59,14 @@ async function campusRoutes(fastify) {
     ];
     const params = [uid, uid];
 
+    if (listingType && ['PRODUCT', 'SERVICE'].includes(String(listingType).toUpperCase())) {
+      where.push('l.listing_type = ?');
+      params.push(String(listingType).toUpperCase());
+    }
+    if (serviceCategory) {
+      where.push('l.service_category = ?');
+      params.push(serviceCategory);
+    }
     if (category) {
       where.push('l.category = ?');
       params.push(category);
@@ -41,9 +84,9 @@ async function campusRoutes(fastify) {
       params.push(Number(maxPrice));
     }
     if (q && String(q).trim()) {
-      where.push('(LOWER(l.title) LIKE ? OR LOWER(l.description) LIKE ?)');
+      where.push('(LOWER(l.title) LIKE ? OR LOWER(l.description) LIKE ? OR LOWER(l.service_category) LIKE ?)');
       const like = `%${String(q).trim().toLowerCase()}%`;
-      params.push(like, like);
+      params.push(like, like, like);
     }
 
     let orderBy = 'l.created_at DESC';
@@ -51,22 +94,38 @@ async function campusRoutes(fastify) {
     else if (sort === 'price_desc') orderBy = 'l.price_try DESC';
 
     const rows = db.prepare(`
-      SELECT l.*, u.username, u.display_name,
+      SELECT l.*, u.username, u.display_name, u.avatar_url,
         EXISTS(SELECT 1 FROM listing_saves ls WHERE ls.listing_id = l.id AND ls.user_id = ?) AS saved_by_me
       FROM listings l
       JOIN users u ON u.id = l.user_id
       WHERE ${where.join(' AND ')}
       ORDER BY ${orderBy}
-      LIMIT 50
+      LIMIT 60
     `).all(uid, ...params);
 
     const mediaStmt = db.prepare('SELECT id, url, thumb_url, sort_order FROM listing_media WHERE listing_id = ? ORDER BY sort_order ASC');
     return reply.send({
+      serviceCategories: SERVICE_CATEGORIES,
       items: rows.map((r) => ({ ...r, saved_by_me: Boolean(r.saved_by_me), media: mediaStmt.all(r.id) })),
     });
   });
 
-  // === İLAN OLUŞTURMA (AYRINTILI FORM + ÇOKLU FOTOĞRAF + MODERASYON) ===
+  // P0.7 + P1.1: Kullanıcının kendi ilanları (Beklemede / Yayında / Reddedildi)
+  fastify.get('/api/v1/listings/mine', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT l.* FROM listings l
+      WHERE l.user_id = ? AND l.moderation_status != 'DELETED_BY_USER'
+      ORDER BY l.created_at DESC
+      LIMIT 50
+    `).all(request.user.id);
+    const mediaStmt = db.prepare('SELECT id, url, thumb_url, sort_order FROM listing_media WHERE listing_id = ? ORDER BY sort_order ASC');
+    return reply.send({
+      items: rows.map((r) => ({ ...r, media: mediaStmt.all(r.id) })),
+    });
+  });
+
+  // === İLAN OLUŞTURMA (HER ZAMAN PANEL ONAYI BEKLER + HİZMET/İŞ İLANI + ÇOKLU FOTO + ANTI-SPAM) ===
   fastify.post('/api/v1/listings', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     let fields = {};
@@ -87,12 +146,33 @@ async function campusRoutes(fastify) {
       fields = request.body || {};
     }
 
-    const { title, category, priceTry, condition, description, dormLocation, deliveryNote } = fields;
-    if (!title || !category || priceTry === undefined || !condition || !description) {
-      return reply.code(400).send({ error: 'Başlık, kategori, fiyat, ürün durumu ve açıklama zorunludur.' });
+    const listingType = String(fields.listingType || 'PRODUCT').toUpperCase() === 'SERVICE' ? 'SERVICE' : 'PRODUCT';
+    const serviceCategory = listingType === 'SERVICE' ? String(fields.serviceCategory || 'Diğer Hizmet').trim() : '';
+    const pricingNote = String(fields.pricingNote || '').trim().slice(0, 120);
+    const availabilityHours = String(fields.availabilityHours || '').trim().slice(0, 120);
+    const title = String(fields.title || '').trim();
+    const category = listingType === 'SERVICE' ? 'Hizmet / İş' : String(fields.category || '').trim();
+    const priceTry = fields.priceTry !== undefined && fields.priceTry !== '' ? Math.max(0, Math.round(Number(fields.priceTry))) : 0;
+    const condition = listingType === 'SERVICE' ? 'HIZMET' : String(fields.condition || 'IYI').toUpperCase();
+    const description = String(fields.description || '').trim();
+    const dormLocation = String(fields.dormLocation || config.defaultDorm).trim();
+    const deliveryNote = String(fields.deliveryNote || (listingType === 'SERVICE' ? 'Yurt içi randevu' : 'Yurt içi elden teslim')).trim();
+
+    if (!title || !category || !description) {
+      return reply.code(400).send({ error: 'Başlık, kategori ve açıklama zorunludur.' });
     }
 
-    const combinedText = `${title} ${description} ${deliveryNote || ''}`;
+    const spam = await checkAntiSpam(db, {
+      userId: request.user.id,
+      ip: request.ip,
+      actionType: 'LISTING',
+      contentText: `${title} ${description}`,
+    });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+
+    const combinedText = `${title} ${description} ${deliveryNote} ${pricingNote} ${availabilityHours}`;
     const textMod = moderateText({ text: combinedText, userId: request.user.id, allowHashtags: false });
     let risk = textMod.riskScore;
     const reasons = [...textMod.reasons];
@@ -115,26 +195,32 @@ async function campusRoutes(fastify) {
       return reply.code(err.statusCode || 400).send({ error: err.message });
     }
 
-    const status = risk >= 0.6 ? 'PENDING_MODERATION' : 'PUBLISHED';
+    // P1.1: Tüm yeni ilanlar PanelTagram onayına düşer
+    const modStatus = 'PENDING_MODERATION';
     const listingId = generateId('lst');
     const now = nowIso();
 
     db.prepare(`
       INSERT INTO listings (
-        id, user_id, title, category, price_try, condition, description,
+        id, user_id, listing_type, service_category, pricing_note, availability_hours,
+        title, category, price_try, condition, description,
         dorm_location, delivery_note, status, moderation_status, risk_score, risk_reasons_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)
     `).run(
       listingId,
       request.user.id,
-      String(title).trim().slice(0, 120),
-      String(category).trim(),
-      Math.max(0, Math.round(Number(priceTry))),
-      String(condition).toUpperCase(),
-      String(description).trim().slice(0, 1500),
-      String(dormLocation || config.defaultDorm).trim(),
-      String(deliveryNote || 'Yurt içi elden teslim').trim(),
-      status,
+      listingType,
+      serviceCategory,
+      pricingNote,
+      availabilityHours,
+      title.slice(0, 120),
+      category,
+      priceTry,
+      condition,
+      description.slice(0, 1500),
+      dormLocation,
+      deliveryNote,
+      modStatus,
       risk,
       JSON.stringify(reasons),
       now,
@@ -149,32 +235,43 @@ async function campusRoutes(fastify) {
       insMedia.run(m.id, listingId, m.filePath, m.thumbPath, m.url, m.thumbUrl, m.sizeBytes, idx, now);
     });
 
-    if (status === 'PENDING_MODERATION') {
-      enqueueModeration(db, {
-        entityType: 'LISTING',
-        entityId: listingId,
-        authorId: request.user.id,
-        reasons,
-        riskScore: risk,
-        snapshot: { title, priceTry, description, mediaUrls: savedMedia.map((m) => m.url) },
-      });
-      await notifyAdmins(db, {
-        title: 'Karantina İlanı',
-        body: `@${request.user.username} ilanı filtreye takıldı (${reasons.join(', ')}).`,
-        entityType: 'LISTING',
-        entityId: listingId,
-      });
-    }
+    enqueueModeration(db, {
+      entityType: 'LISTING',
+      entityId: listingId,
+      authorId: request.user.id,
+      reasons: reasons.length ? reasons : ['LISTING_APPROVAL_REQUIRED'],
+      riskScore: risk,
+      snapshot: {
+        listingType,
+        serviceCategory,
+        title,
+        priceTry,
+        pricingNote,
+        availabilityHours,
+        description,
+        mediaUrls: savedMedia.map((m) => m.url),
+      },
+    });
+
+    emitToAdmins({ type: 'ADMIN_LISTING_PENDING', listingId, title, listingType });
+    await notifyAdmins(db, {
+      title: listingType === 'SERVICE' ? 'Onay Bekleyen Hizmet İlanı' : 'Onay Bekleyen İlan',
+      body: `@${request.user.username}: "${title.slice(0, 50)}" (${priceTry} TL)`,
+      entityType: 'LISTING',
+      entityId: listingId,
+    });
 
     return reply.code(201).send({
       id: listingId,
-      moderationStatus: status,
-      quarantined: status === 'PENDING_MODERATION',
-      reasons: status === 'PENDING_MODERATION' ? reasons : [],
+      listingType,
+      moderationStatus: modStatus,
+      pendingApproval: true,
+      reasons,
+      media: savedMedia.map((m) => ({ id: m.id, url: m.url, thumb_url: m.thumbUrl })),
     });
   });
 
-  // === İLAN KAYDET & GÜVENLİ UYGULAMA İÇİ TALEP ===
+  // İlan kaydet & talep
   fastify.post('/api/v1/listings/:listingId/save', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const { listingId } = request.params;
@@ -197,7 +294,7 @@ async function campusRoutes(fastify) {
       return reply.code(422).send({ error: 'Talep mesajında telefon, link veya yasaklı içerik kullanılamaz.', reasons: mod.reasons });
     }
     const inqId = generateId('inq');
-    db.prepare('INSERT INTO listing_inquiries (id, listing_id, buyer_id, message, status, created_at) VALUES (?, ?, ?, ?, \'PENDING\', ?)')
+    db.prepare("INSERT INTO listing_inquiries (id, listing_id, buyer_id, message, status, created_at) VALUES (?, ?, ?, ?, 'PENDING', ?)")
       .run(inqId, listing.id, request.user.id, msg.slice(0, 400), nowIso());
 
     await notifyUser(db, {
@@ -213,12 +310,12 @@ async function campusRoutes(fastify) {
     return reply.code(201).send({ id: inqId, ok: true });
   });
 
-  // === KAYDEDİLENLER (POSTLAR & İLANLAR AYRI SEKMELER) ===
+  // === KAYDEDİLENLER ===
   fastify.get('/api/v1/users/me/saved', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
     const savedPosts = db.prepare(`
-      SELECT p.*, u.username, u.display_name
+      SELECT p.*, u.username, u.display_name, u.avatar_url
       FROM post_saves ps
       JOIN posts p ON p.id = ps.post_id
       JOIN users u ON u.id = p.user_id
@@ -227,7 +324,7 @@ async function campusRoutes(fastify) {
     `).all(uid);
 
     const savedListings = db.prepare(`
-      SELECT l.*, u.username, u.display_name
+      SELECT l.*, u.username, u.display_name, u.avatar_url
       FROM listing_saves ls
       JOIN listings l ON l.id = ls.listing_id
       JOIN users u ON u.id = l.user_id
@@ -242,12 +339,11 @@ async function campusRoutes(fastify) {
   fastify.get('/api/v1/gel', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const now = nowIso();
-    // Süresi dolan etkinlikleri otomatik kapat
     db.prepare("UPDATE events_gel SET status = 'EXPIRED', updated_at = ? WHERE status IN ('OPEN', 'FULL') AND event_time < ?")
       .run(now, now);
 
     const rows = db.prepare(`
-      SELECT g.*, u.username AS creator_username, u.display_name AS creator_name,
+      SELECT g.*, u.username AS creator_username, u.display_name AS creator_name, u.avatar_url AS creator_avatar_url,
         (SELECT COUNT(*) FROM event_participants ep WHERE ep.event_id = g.id AND ep.request_status = 'APPROVED') AS approved_count
       FROM events_gel g
       JOIN users u ON u.id = g.creator_id
@@ -285,6 +381,8 @@ async function campusRoutes(fastify) {
         riskScore: mod.riskScore,
         snapshot: { category, title, description, locationText },
       });
+    } else {
+      emitToAll({ type: 'GEL_UPDATED', eventId: gId });
     }
     return reply.code(201).send({ id: gId, moderationStatus: status });
   });
@@ -329,6 +427,7 @@ async function campusRoutes(fastify) {
       db.prepare("UPDATE events_gel SET status = 'FULL', updated_at = ? WHERE id = ?").run(nowIso(), ev.id);
     }
 
+    emitToAll({ type: 'GEL_UPDATED', eventId: ev.id });
     await notifyUser(db, {
       userId: request.params.userId,
       actorId: request.user.id,
@@ -342,31 +441,101 @@ async function campusRoutes(fastify) {
     return reply.send({ ok: true, approvedCount });
   });
 
-  // === KYK GÜNÜN MENÜSÜ ===
+  // === KYK GÜNÜN MENÜSÜ + P1.4 PUANLAMA & YORUM SİSTEMİ ===
   fastify.get('/api/v1/menu/today', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const dateKey = request.query.date || getTurkeyDateKey();
     const row = db.prepare('SELECT * FROM daily_menus WHERE menu_date = ?').get(dateKey);
-    if (!row) {
-      return reply.send({
-        menuDate: dateKey,
-        dormName: config.defaultDorm,
-        breakfast: [],
-        dinner: [],
-        note: 'Bugün için henüz menü girilmedi.',
-      });
-    }
+
+    const stats = db.prepare('SELECT COUNT(*) AS cnt, AVG(rating) AS avg FROM menu_ratings WHERE menu_date = ?').get(dateKey);
+    const myRow = db.prepare('SELECT rating FROM menu_ratings WHERE menu_date = ? AND user_id = ?').get(dateKey, request.user.id);
+    const comments = db.prepare(`
+      SELECT mc.id, mc.body, mc.created_at, mc.user_id, u.username, u.display_name, u.avatar_url
+      FROM menu_comments mc
+      JOIN users u ON u.id = mc.user_id
+      WHERE mc.menu_date = ? AND mc.moderation_status IN ('PUBLISHED', 'APPROVED')
+        AND u.status = 'ACTIVE'
+      ORDER BY mc.created_at DESC
+      LIMIT 60
+    `).all(dateKey);
+
     return reply.send({
-      menuDate: row.menu_date,
+      menuDate: dateKey,
       dormName: config.defaultDorm,
-      breakfast: JSON.parse(row.breakfast_json || '[]'),
-      dinner: JSON.parse(row.dinner_json || '[]'),
-      note: row.note || '',
-      updatedAt: row.updated_at,
+      breakfast: row ? JSON.parse(row.breakfast_json || '[]') : [],
+      dinner: row ? JSON.parse(row.dinner_json || '[]') : [],
+      note: row ? row.note || '' : 'Bugün için henüz menü girilmedi.',
+      updatedAt: row ? row.updated_at : null,
+      avgRating: stats && stats.avg ? Number(Number(stats.avg).toFixed(2)) : 0,
+      ratingCount: stats ? Number(stats.cnt) : 0,
+      myRating: myRow ? myRow.rating : 0,
+      comments,
     });
   });
 
-  // === SALYASÜMÜKOĞULLARI STUDIO VİTRİNİ (DİNAMİK) ===
+  fastify.post('/api/v1/menu/:menuDate/rate', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const rating = Math.round(Number((request.body && request.body.rating) || 0));
+    if (rating < 1 || rating > 5) {
+      return reply.code(400).send({ error: 'Puan 1 ile 5 arasında olmalıdır.' });
+    }
+    const db = getDb();
+    const menuDate = request.params.menuDate;
+    const now = nowIso();
+    const existing = db.prepare('SELECT id FROM menu_ratings WHERE menu_date = ? AND user_id = ?').get(menuDate, request.user.id);
+    if (existing) {
+      db.prepare('UPDATE menu_ratings SET rating = ?, updated_at = ? WHERE id = ?').run(rating, now, existing.id);
+    } else {
+      db.prepare('INSERT INTO menu_ratings (id, menu_date, user_id, rating, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(generateId('mrt'), menuDate, request.user.id, rating, now, now);
+    }
+    const stats = db.prepare('SELECT COUNT(*) AS cnt, AVG(rating) AS avg FROM menu_ratings WHERE menu_date = ?').get(menuDate);
+    emitToAll({ type: 'MENU_UPDATED', menuDate });
+    return reply.send({
+      ok: true,
+      myRating: rating,
+      avgRating: stats && stats.avg ? Number(Number(stats.avg).toFixed(2)) : rating,
+      ratingCount: stats ? Number(stats.cnt) : 1,
+    });
+  });
+
+  fastify.post('/api/v1/menu/:menuDate/comments', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const body = String((request.body && request.body.body) || '').trim();
+    if (!body) return reply.code(400).send({ error: 'Yorum boş olamaz.' });
+    const db = getDb();
+    const menuDate = request.params.menuDate;
+
+    const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'MENU_COMMENT', contentText: body });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+
+    const mod = moderateText({ text: body, userId: request.user.id, allowHashtags: false });
+    const status = mod.action === 'QUARANTINE' ? 'PENDING_MODERATION' : 'PUBLISHED';
+    const cId = generateId('mcm');
+    const now = nowIso();
+
+    db.prepare(`
+      INSERT INTO menu_comments (id, menu_date, user_id, body, moderation_status, risk_score, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(cId, menuDate, request.user.id, body.slice(0, 300), status, mod.riskScore, now);
+
+    if (status === 'PENDING_MODERATION') {
+      enqueueModeration(db, {
+        entityType: 'MENU_COMMENT',
+        entityId: cId,
+        authorId: request.user.id,
+        reasons: mod.reasons,
+        riskScore: mod.riskScore,
+        snapshot: { menuDate, body },
+      });
+    } else {
+      emitToAll({ type: 'MENU_UPDATED', menuDate });
+    }
+
+    return reply.code(201).send({ id: cId, moderationStatus: status, quarantined: status === 'PENDING_MODERATION' });
+  });
+
+  // === SALYASÜMÜKOĞULLARI STUDIO VİTRİNİ ===
   fastify.get('/api/v1/studio/products', async (request, reply) => {
     const db = getDb();
     const products = db
@@ -382,25 +551,33 @@ async function campusRoutes(fastify) {
     });
   });
 
-  // === PROFİL ÖNİZLEME (KENDİ VEYA BAŞKASI — TEL/E-POSTA ASLA DÖNMEZ) ===
-  fastify.get('/api/v1/profiles/:username', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+  // === P0.5 + V3.5 PROFİL İNCELEME (USERNAME VEYA USER_ID İLE AÇILIR — TEL/E-POSTA ASLA DÖNMEZ) ===
+  fastify.get('/api/v1/profiles/:identifier', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
+    const ident = String(request.params.identifier || '').trim();
     const u = db
-      .prepare('SELECT id, username, display_name, dorm_name, bio, avatar_url, created_at FROM users WHERE username = ? AND status = \'ACTIVE\'')
-      .get(request.params.username);
+      .prepare("SELECT id, username, display_name, dorm_name, bio, avatar_url, warning_count, created_at FROM users WHERE (username = ? OR id = ?) AND status = 'ACTIVE'")
+      .get(ident, ident);
     if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
 
+    const isSelf = u.id === request.user.id;
     const posts = db.prepare(`
       SELECT id, caption, likes_count, comments_count, moderation_status, created_at
-      FROM posts WHERE user_id = ? AND (moderation_status IN ('PUBLISHED','APPROVED') OR user_id = ?)
+      FROM posts WHERE user_id = ? AND (moderation_status IN ('PUBLISHED','APPROVED') OR ? = 1)
       ORDER BY created_at DESC LIMIT 30
-    `).all(u.id, request.user.id);
+    `).all(u.id, isSelf ? 1 : 0);
+
+    const postMediaStmt = db.prepare('SELECT id, url, thumb_url, sort_order FROM post_media WHERE post_id = ? ORDER BY sort_order ASC');
+    const enrichedPosts = posts.map((p) => ({ ...p, media: postMediaStmt.all(p.id) }));
 
     const listings = db.prepare(`
-      SELECT id, title, category, price_try, condition, status, moderation_status, created_at
-      FROM listings WHERE user_id = ? AND (moderation_status IN ('PUBLISHED','APPROVED') OR user_id = ?)
+      SELECT id, listing_type, service_category, title, category, price_try, condition, status, moderation_status, rejection_reason, created_at
+      FROM listings WHERE user_id = ? AND moderation_status != 'DELETED_BY_USER' AND (moderation_status IN ('PUBLISHED','APPROVED') OR ? = 1)
       ORDER BY created_at DESC LIMIT 30
-    `).all(u.id, request.user.id);
+    `).all(u.id, isSelf ? 1 : 0);
+
+    const listingMediaStmt = db.prepare('SELECT id, url, thumb_url, sort_order FROM listing_media WHERE listing_id = ? ORDER BY sort_order ASC');
+    const enrichedListings = listings.map((l) => ({ ...l, media: listingMediaStmt.all(l.id) }));
 
     const events = db.prepare(`
       SELECT id, category, title, event_time, location_text, needed_count, status
@@ -408,7 +585,25 @@ async function campusRoutes(fastify) {
       ORDER BY event_time DESC LIMIT 20
     `).all(u.id);
 
-    return reply.send({ user: u, posts, listings, events });
+    const isBlocked = Boolean(
+      db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(request.user.id, u.id)
+    );
+    const isMuted = Boolean(
+      db.prepare('SELECT 1 FROM user_mutes WHERE muter_id = ? AND muted_id = ?').get(request.user.id, u.id)
+    );
+
+    const trust = computeTrustProfile(db, u);
+    const { warning_count, ...publicUser } = u;
+
+    return reply.send({
+      user: { ...publicUser, ...trust },
+      isSelf,
+      isBlocked,
+      isMuted,
+      posts: enrichedPosts,
+      listings: enrichedListings,
+      events,
+    });
   });
 }
 

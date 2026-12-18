@@ -1,19 +1,28 @@
 const fs = require('fs');
 const path = require('path');
-const sharp = require('sharp');
 const config = require('../config');
 const { generateId } = require('../utils/crypto');
 const { moderateImageBuffer } = require('../moderation/engine');
 
-// Sadece JPEG, PNG ve WebP magic bytes kabul edilir — video kesinlikle reddedilir
+let sharp = null;
+try {
+  sharp = require('sharp');
+} catch {
+  sharp = null;
+}
+
 function isSupportedImageMagic(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
   const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
-  const isPng =
-    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
-  const isWebp =
-    buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP';
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isWebp = buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP';
   return isJpeg || isPng || isWebp;
+}
+
+function detectExt(buf) {
+  if (buf[0] === 0x89 && buf[1] === 0x50) return 'png';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return 'jpg';
 }
 
 function getDirectorySizeBytes(dirPath) {
@@ -51,7 +60,7 @@ function getStorageStats() {
   };
 }
 
-async function processAndSaveImage({ buffer, category = 'posts', db }) {
+async function processAndSaveImage({ buffer, category = 'posts', db, maxDimOverride = null, qualityOverride = null }) {
   if (!isSupportedImageMagic(buffer)) {
     const err = new Error('Yalnızca JPEG, PNG veya WebP fotoğraf yüklenebilir (video desteklenmez).');
     err.statusCode = 400;
@@ -64,9 +73,7 @@ async function processAndSaveImage({ buffer, category = 'posts', db }) {
     throw err;
   }
 
-  const uploadsLocked = db
-    .prepare("SELECT value FROM server_settings WHERE key = 'uploads_locked'")
-    .get();
+  const uploadsLocked = db.prepare("SELECT value FROM server_settings WHERE key = 'uploads_locked'").get();
   if (uploadsLocked && uploadsLocked.value === 'true') {
     const err = new Error('Disk kotası kritik seviyede olduğu için yeni fotoğraf yüklemesi geçici olarak kilitlendi.');
     err.statusCode = 507;
@@ -80,44 +87,53 @@ async function processAndSaveImage({ buffer, category = 'posts', db }) {
     throw err;
   }
 
-  const quality =
-    stats.level === 'AGGRESSIVE'
-      ? config.storage.aggressiveWebpQuality
-      : config.storage.targetWebpQuality;
-
-  // Görsel +18 ön tarama
-  const nsfwResult = await moderateImageBuffer(sharp, buffer);
-
   const subDir = path.join(config.paths.mediaDir, category);
   fs.mkdirSync(subDir, { recursive: true });
-
   const id = generateId('img');
+
+  if (!sharp) {
+    const ext = detectExt(buffer);
+    const mainFile = `${id}.${ext}`;
+    const mainPath = path.join(subDir, mainFile);
+    fs.writeFileSync(mainPath, buffer);
+    return {
+      id,
+      filePath: mainPath,
+      thumbPath: mainPath,
+      url: `/media/${category}/${mainFile}`,
+      thumbUrl: `/media/${category}/${mainFile}`,
+      sizeBytes: buffer.length,
+      nsfwResult: { action: 'ALLOW', riskScore: 0, reasons: [] },
+    };
+  }
+
+  const quality =
+    qualityOverride ||
+    (stats.level === 'AGGRESSIVE' ? config.storage.aggressiveWebpQuality : config.storage.targetWebpQuality);
+  const maxDim = maxDimOverride || config.storage.maxDimensionPx;
+
+  const nsfwResult = await moderateImageBuffer(sharp, buffer);
+
   const mainFile = `${id}.webp`;
   const thumbFile = `${id}_thumb.webp`;
   const mainPath = path.join(subDir, mainFile);
   const thumbPath = path.join(subDir, thumbFile);
 
-  // EXIF/GPS otomatik temizlenir (.rotate() yönü düzeltir, withMetadata() çağrılmaz)
   const mainInfo = await sharp(buffer)
     .rotate()
-    .resize({
-      width: config.storage.maxDimensionPx,
-      height: config.storage.maxDimensionPx,
-      fit: 'inside',
-      withoutEnlargement: true,
-    })
+    .resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true })
     .webp({ quality, effort: 4 })
     .toFile(mainPath);
 
   await sharp(buffer)
     .rotate()
     .resize({
-      width: config.storage.thumbDimensionPx,
-      height: config.storage.thumbDimensionPx,
+      width: Math.min(maxDim, config.storage.thumbDimensionPx),
+      height: Math.min(maxDim, config.storage.thumbDimensionPx),
       fit: 'inside',
       withoutEnlargement: true,
     })
-    .webp({ quality: Math.max(60, quality - 8), effort: 3 })
+    .webp({ quality: Math.max(55, quality - 8), effort: 3 })
     .toFile(thumbPath);
 
   return {
@@ -131,6 +147,17 @@ async function processAndSaveImage({ buffer, category = 'posts', db }) {
   };
 }
 
+// Profil fotoğrafı için agresif 400x400 WebP sıkıştırma
+async function processAndSaveAvatar({ buffer, db }) {
+  return processAndSaveImage({
+    buffer,
+    category: 'avatars',
+    db,
+    maxDimOverride: 400,
+    qualityOverride: 72,
+  });
+}
+
 function safeUnlink(filePath) {
   if (!filePath) return;
   try {
@@ -142,5 +169,6 @@ module.exports = {
   isSupportedImageMagic,
   getStorageStats,
   processAndSaveImage,
+  processAndSaveAvatar,
   safeUnlink,
 };

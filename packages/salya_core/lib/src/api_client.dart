@@ -24,7 +24,7 @@ class SalyaApiClient {
   String? accessToken;
   Map<String, dynamic>? currentUser;
 
-  SalyaApiClient({this.baseUrl = 'https://api.kyktagram.example.com'});
+  SalyaApiClient({this.baseUrl = 'https://properties-focuses-stylish-zero.trycloudflare.com'});
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -50,6 +50,12 @@ class SalyaApiClient {
     await prefs.setString(_kUserJsonKey, jsonEncode(user));
   }
 
+  Future<void> updateCachedUser(Map<String, dynamic> patch) async {
+    currentUser = {...(currentUser ?? {}), ...patch};
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kUserJsonKey, jsonEncode(currentUser));
+  }
+
   Future<void> clearSession() async {
     accessToken = null;
     currentUser = null;
@@ -72,6 +78,14 @@ class SalyaApiClient {
     if (path == null || path.isEmpty) return '';
     if (path.startsWith('http://') || path.startsWith('https://')) return path;
     return '$baseUrl$path';
+  }
+
+  String resolveWsUrl(String path) {
+    final wsBase = baseUrl.startsWith('https://')
+        ? baseUrl.replaceFirst('https://', 'wss://')
+        : baseUrl.replaceFirst('http://', 'ws://');
+    final sep = path.contains('?') ? '&' : '?';
+    return '$wsBase$path${sep}token=${Uri.encodeQueryComponent(accessToken ?? '')}';
   }
 
   Map<String, String> _headers({bool json = true}) {
@@ -130,6 +144,12 @@ class SalyaApiClient {
     return _handle(res);
   }
 
+  Future<Map<String, dynamic>> delete(String path) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final res = await http.delete(uri, headers: _headers()).timeout(const Duration(seconds: 20));
+    return _handle(res);
+  }
+
   Future<Map<String, dynamic>> postMultipart(
     String path, {
     required Map<String, String> fields,
@@ -145,7 +165,7 @@ class SalyaApiClient {
     for (final f in imageFiles) {
       req.files.add(await http.MultipartFile.fromPath(fileField, f.path));
     }
-    final streamed = await req.send().timeout(const Duration(seconds: 40));
+    final streamed = await req.send().timeout(const Duration(seconds: 45));
     final res = await http.Response.fromStream(streamed);
     return _handle(res);
   }

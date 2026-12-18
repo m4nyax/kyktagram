@@ -1,6 +1,6 @@
 name: kyktagram
-description: KYKTagram — Ahmet Bican Erkek KYK Öğrenci Sosyal, İlan, Etkinlik ve Menü Uygulaması
-version: 1.0.0+1
+description: KYKTagram v2.0.0 — Ahmet Bican Erkek KYK Öğrenci Sosyal, İlan, Etkinlik, Menü ve Yurt Merkezi Uygulaması
+version: 2.0.0+2
 publish_to: none
 
 environment:
@@ -16,6 +16,8 @@ dependencies:
     path: ../../packages/salya_core
   image_picker: ^1.1.2
   url_launcher: ^6.3.1
+  flutter_local_notifications: ^17.2.3
+  open_filex: ^4.5.0
 
 dev_dependencies:
   flutter_test:

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
@@ -15,23 +16,26 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   bool _isRegister = false;
-  bool _useTempCode = false;
   bool _loading = false;
   String? _error;
+  String? _info;
 
   final _serverCtrl = TextEditingController();
   final _idCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
-  final _tempCodeCtrl = TextEditingController();
 
-  // Kayıt alanları (Seçenek B: Telegram request_contact + Gmail SMTP OTP)
   final _usernameCtrl = TextEditingController();
-  final _displayNameCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController(text: '+90');
   final _emailOtpCtrl = TextEditingController();
   String? _tgSessionToken;
   bool _tgVerified = false;
+
+  // P0.2: 15:00 OTP kalan süre sayacı & 45 sn yeniden gönderim bekleme sayacı
+  Timer? _otpTimer;
+  int _otpRemainingSec = 0;
+  int _resendCooldownSec = 0;
 
   @override
   void initState() {
@@ -39,17 +43,70 @@ class _AuthScreenState extends State<AuthScreen> {
     _serverCtrl.text = widget.api.baseUrl;
   }
 
-  Future<void> _startTelegramVerify() async {
+  @override
+  void dispose() {
+    _otpTimer?.cancel();
+    _serverCtrl.dispose();
+    _idCtrl.dispose();
+    _passCtrl.dispose();
+    _usernameCtrl.dispose();
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailOtpCtrl.dispose();
+    super.dispose();
+  }
+
+  void _startOtpCountdown(int expiresSec, int cooldownSec) {
+    _otpTimer?.cancel();
+    setState(() {
+      _otpRemainingSec = expiresSec;
+      _resendCooldownSec = cooldownSec;
+    });
+    _otpTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() {
+        if (_otpRemainingSec > 0) _otpRemainingSec--;
+        if (_resendCooldownSec > 0) _resendCooldownSec--;
+        if (_otpRemainingSec <= 0 && _resendCooldownSec <= 0) t.cancel();
+      });
+    });
+  }
+
+  String _fmtMmSs(int sec) {
+    final m = (sec ~/ 60).toString().padLeft(2, '0');
+    final s = (sec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  Future<void> _applyServer() async {
+    if (_serverCtrl.text.trim().isNotEmpty) {
+      await widget.api.setBaseUrl(_serverCtrl.text.trim());
+    }
+  }
+
+  Future<void> _sendEmailOtp() async {
+    if (_resendCooldownSec > 0) return;
+    await _applyServer();
     setState(() {
       _loading = true;
       _error = null;
+      _info = null;
     });
     try {
-      await widget.api.setBaseUrl(_serverCtrl.text);
-      final res = await widget.api.post('/api/v1/auth/otp/telegram/start');
-      _tgSessionToken = res['sessionToken'] as String;
-      final link = res['telegramDeepLink'] as String;
-      await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+      final res = await widget.api.post('/api/v1/auth/otp/email/send', {'email': _emailCtrl.text.trim()});
+      final preview = res['devPreviewCode'];
+      final expSec = (res['expiresInSeconds'] as num?)?.toInt() ?? 900;
+      final cdSec = (res['cooldownSeconds'] as num?)?.toInt() ?? 45;
+      _startOtpCountdown(expSec, cdSec);
+      setState(() {
+        _info = preview != null
+            ? 'Geliştirici test kodu: $preview (15 dk geçerli)'
+            : '6 haneli doğrulama kodu e-postanıza gönderildi (15 dakika geçerli).';
+      });
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -57,67 +114,73 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  Future<void> _checkTelegramVerify() async {
+  Future<void> _startTelegramVerify() async {
+    await _applyServer();
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.api.post('/api/v1/auth/otp/telegram/start');
+      _tgSessionToken = res['sessionToken'] as String?;
+      final link = res['telegramDeepLink'] as String?;
+      if (link != null && link.isNotEmpty) {
+        await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+      }
+      setState(() {
+        _info = 'Telegram açıldı. Alttaki "Başlat" (Start) ve ardından "Telefon Numaramı Paylaş" butonuna basıp buraya dönün.';
+      });
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _checkTelegramStatus() async {
     if (_tgSessionToken == null) return;
     try {
       final res = await widget.api.get('/api/v1/auth/otp/telegram/status/$_tgSessionToken');
       if (res['verified'] == true) {
         setState(() {
           _tgVerified = true;
-          _phoneCtrl.text = (res['phoneE164'] as String?) ?? _phoneCtrl.text;
+          if (res['phoneE164'] != null) _phoneCtrl.text = res['phoneE164'] as String;
+          _info = 'Telegram telefon doğrulaması tamamlandı.';
         });
       } else {
-        setState(() => _error = 'Telegram botundan telefon paylaşımı henüz tamamlanmadı.');
+        setState(() => _error = 'Henüz Telegram üzerinden numara paylaşılmadı. Botta "Başlat" ve "Numaramı Paylaş" adımlarını tamamlayın.');
       }
     } catch (e) {
       setState(() => _error = e.toString());
-    }
-  }
-
-  Future<void> _sendEmailOtp() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      await widget.api.setBaseUrl(_serverCtrl.text);
-      await widget.api.post('/api/v1/auth/otp/email/send', {'email': _emailCtrl.text.trim()});
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Doğrulama kodu e-posta adresinize gönderildi.')),
-        );
-      }
-    } catch (e) {
-      setState(() => _error = e.toString());
-    } finally {
-      setState(() => _loading = false);
     }
   }
 
   Future<void> _submit() async {
+    await _applyServer();
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      await widget.api.setBaseUrl(_serverCtrl.text);
       if (_isRegister) {
         final res = await widget.api.post('/api/v1/auth/register', {
           'username': _usernameCtrl.text.trim(),
-          'displayName': _displayNameCtrl.text.trim(),
+          'displayName': _nameCtrl.text.trim(),
           'email': _emailCtrl.text.trim(),
           'phoneE164': _phoneCtrl.text.trim(),
           'password': _passCtrl.text,
-          'emailOtpCode': _emailOtpCtrl.text.trim(),
-          'telegramSessionToken': _tgSessionToken,
-          'deviceId': 'android_${_usernameCtrl.text.trim()}',
+          if (_emailOtpCtrl.text.trim().isNotEmpty) 'emailOtpCode': _emailOtpCtrl.text.trim(),
+          if (_tgSessionToken != null) 'telegramSessionToken': _tgSessionToken,
+          'deviceId': 'android-kyk-v2',
+          'deviceName': 'KYKTagram Android v2',
         });
         await widget.api.saveSession(res['accessToken'] as String, res['user'] as Map<String, dynamic>);
       } else {
         final res = await widget.api.post('/api/v1/auth/login', {
           'identifier': _idCtrl.text.trim(),
-          if (_useTempCode) 'tempCode': _tempCodeCtrl.text.trim() else 'password': _passCtrl.text,
-          'deviceId': 'android_client',
+          'password': _passCtrl.text,
+          'deviceId': 'android-kyk-v2',
+          'deviceName': 'KYKTagram Android v2',
         });
         await widget.api.saveSession(res['accessToken'] as String, res['user'] as Map<String, dynamic>);
       }
@@ -131,102 +194,108 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 12),
-              Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Image.asset('assets/logos/studio_logo.jpg', width: 78, height: 78, fit: BoxFit.cover),
-                ),
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const SizedBox(height: 12),
+            Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Image.asset('assets/logos/kyktagram_logo.jpg', width: 72, height: 72, fit: BoxFit.cover),
               ),
-              const SizedBox(height: 14),
-              const Text('KYKTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 4),
-              const Text(
-                'Ahmet Bican Erkek KYK • Salyasümükoğulları Studio',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 22),
-              TextField(
-                controller: _serverCtrl,
-                decoration: const InputDecoration(labelText: 'Sunucu Adresi (Cloudflare Tunnel URL)', prefixIcon: Icon(Icons.dns_outlined)),
-              ),
-              const SizedBox(height: 14),
-              if (!_isRegister) ...[
-                TextField(controller: _idCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı / E-posta / Telefon')),
-                const SizedBox(height: 12),
-                if (!_useTempCode)
-                  TextField(controller: _passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre'))
-                else
-                  TextField(controller: _tempCodeCtrl, decoration: const InputDecoration(labelText: 'PanelTagram Geçici Giriş Kodu (8 Hane)')),
-                TextButton(
-                  onPressed: () => setState(() => _useTempCode = !_useTempCode),
-                  child: Text(_useTempCode ? 'Şifre ile giriş yap' : 'Yöneticiden aldığım geçici kod ile gir'),
-                ),
-              ] else ...[
-                TextField(controller: _usernameCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı')),
-                const SizedBox(height: 10),
-                TextField(controller: _displayNameCtrl, decoration: const InputDecoration(labelText: 'Ad Soyad')),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: TextField(controller: _emailCtrl, decoration: const InputDecoration(labelText: 'E-posta (Gizli tutulur)'))),
-                    const SizedBox(width: 8),
-                    SalyaButton(label: 'Kod Al', outlined: true, onPressed: _sendEmailOtp),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(controller: _emailOtpCtrl, decoration: const InputDecoration(labelText: 'E-posta 6 Haneli OTP Kodu')),
-                const SizedBox(height: 10),
-                SalyaCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text('0 TL Telegram Telefon Doğrulama', style: TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 6),
-                      Text(
-                        _tgVerified ? 'Telefon doğrulandı: ${_phoneCtrl.text}' : 'Telegram botu ile numaranızı tek dokunuşla doğrulayın.',
-                        style: const TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(child: SalyaButton(label: 'Telegram ile Doğrula', outlined: true, onPressed: _startTelegramVerify)),
-                          const SizedBox(width: 8),
-                          SalyaButton(label: 'Kontrol Et', outlined: true, onPressed: _checkTelegramVerify),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(controller: _phoneCtrl, decoration: const InputDecoration(labelText: 'Telefon (+905XXXXXXXXX — Gizli)')),
-                const SizedBox(height: 10),
-                TextField(controller: _passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre (En az 8 karakter)')),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
-              ],
-              const SizedBox(height: 16),
-              SalyaButton(label: _isRegister ? 'Kayıt Ol' : 'Giriş Yap', loading: _loading, onPressed: _submit),
+            ),
+            const SizedBox(height: 12),
+            const Text('KYKTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+            Text(
+              'Ahmet Bican Erkek KYK · Salyasümükoğulları Studio',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65)),
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: _serverCtrl,
+              decoration: const InputDecoration(labelText: 'Sunucu Adresi (Cloudflare Tunnel URL)'),
+            ),
+            const SizedBox(height: 14),
+            if (!_isRegister) ...[
+              TextField(controller: _idCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı / E-posta / Telefon')),
               const SizedBox(height: 10),
-              TextButton(
-                onPressed: () => setState(() {
-                  _isRegister = !_isRegister;
-                  _error = null;
-                }),
-                child: Text(_isRegister ? 'Zaten hesabın var mı? Giriş Yap' : 'Hesabın yok mu? 0 TL ile Kayıt Ol'),
+              TextField(controller: _passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre')),
+            ] else ...[
+              TextField(controller: _usernameCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı (örn: ahmet.kyk)')),
+              const SizedBox(height: 10),
+              TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Ad Soyad')),
+              const SizedBox(height: 10),
+              TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta (Gizli tutulur)')),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _emailOtpCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: _otpRemainingSec > 0 ? 'E-posta Kodu (${_fmtMmSs(_otpRemainingSec)})' : 'E-posta 6 Haneli Kod',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SalyaButton(
+                    label: _resendCooldownSec > 0 ? '${_resendCooldownSec}s' : 'Kod Gönder',
+                    outlined: true,
+                    onPressed: _loading || _resendCooldownSec > 0 ? null : _sendEmailOtp,
+                  ),
+                ],
               ),
+              const SizedBox(height: 10),
+              TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefon (+90... — Gizli tutulur)')),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: SalyaButton(
+                      label: _tgVerified ? 'Telegram Doğrulandı' : '1. Telegram ile Doğrula',
+                      outlined: true,
+                      icon: Icons.send_outlined,
+                      onPressed: _loading ? null : _startTelegramVerify,
+                    ),
+                  ),
+                  if (_tgSessionToken != null && !_tgVerified) ...[
+                    const SizedBox(width: 8),
+                    SalyaButton(label: '2. Kontrol Et', outlined: true, onPressed: _checkTelegramStatus),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(controller: _passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre (en az 8 karakter)')),
             ],
-          ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+            ],
+            if (_info != null) ...[
+              const SizedBox(height: 12),
+              Text(_info!, style: TextStyle(color: cs.onSurface.withOpacity(0.85), fontSize: 13)),
+            ],
+            const SizedBox(height: 16),
+            SalyaButton(
+              label: _isRegister ? 'Hesap Oluştur' : 'Giriş Yap',
+              loading: _loading,
+              onPressed: _submit,
+            ),
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: () => setState(() {
+                _isRegister = !_isRegister;
+                _error = null;
+                _info = null;
+              }),
+              child: Text(_isRegister ? 'Zaten hesabım var, Giriş Yap' : 'Yeni öğrenci misin? Kayıt Ol'),
+            ),
+          ],
         ),
       ),
     );

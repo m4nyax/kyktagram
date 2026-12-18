@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
-import 'extras_screens.dart';
+import '../services/update_dialog.dart';
 
+/// P1.8 + P1.6: Sunucuya tam bağlı Bildirim Ayarları, Tema, Biyografi ve GitHub OTA Güncelleme ekranı
 class SettingsScreen extends StatefulWidget {
   final SalyaApiClient api;
   final ThemeMode themeMode;
@@ -22,10 +23,19 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final _nameCtrl = TextEditingController();
   final _bioCtrl = TextEditingController();
-  bool _notifLikes = true;
-  bool _notifComments = true;
-  bool _notifDm = true;
+  Map<String, bool> _notifPrefs = {
+    'dm': true,
+    'comments': true,
+    'likes': true,
+    'listings': true,
+    'gel': true,
+    'menu': true,
+    'announcements': true,
+  };
+  bool _loading = true;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -36,128 +46,152 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadMe() async {
     try {
       final me = await widget.api.get('/api/v1/users/me');
+      _nameCtrl.text = (me['display_name'] as String?) ?? '';
       _bioCtrl.text = (me['bio'] as String?) ?? '';
-      final prefs = (me['notif_prefs'] as Map?) ?? {};
-      setState(() {
-        _notifLikes = prefs['likes'] != false;
-        _notifComments = prefs['comments'] != false;
-        _notifDm = prefs['dm'] != false;
+      final rawPrefs = me['notif_prefs'];
+      if (rawPrefs is Map) {
+        final next = Map<String, bool>.from(_notifPrefs);
+        rawPrefs.forEach((k, v) {
+          if (v is bool) next[k.toString()] = v;
+        });
+        _notifPrefs = next;
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _saveSettings() async {
+    setState(() => _saving = true);
+    try {
+      await widget.api.patch('/api/v1/users/me/settings', {
+        'displayName': _nameCtrl.text.trim(),
+        'bio': _bioCtrl.text.trim(),
+        'notifPrefs': _notifPrefs,
       });
+      await widget.api.updateCachedUser({
+        'display_name': _nameCtrl.text.trim(),
+        'bio': _bioCtrl.text.trim(),
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ayarlar sunucuya kaydedildi.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _togglePref(String key, bool val) async {
+    setState(() => _notifPrefs[key] = val);
+    try {
+      await widget.api.patch('/api/v1/users/me/settings', {'notifPrefs': _notifPrefs});
     } catch (_) {}
   }
 
-  Future<void> _saveBioAndNotifs() async {
-    try {
-      await widget.api.patch('/api/v1/users/me/settings', {
-        'bio': _bioCtrl.text.trim(),
-        'notifPrefs': {'likes': _notifLikes, 'comments': _notifComments, 'dm': _notifDm},
-      });
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ayarlar kaydedildi.')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _bioCtrl.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = widget.themeMode == ThemeMode.dark;
+    final labels = {
+      'dm': 'Özel Mesajlar (DM)',
+      'comments': 'Post Yorumları',
+      'likes': 'Beğeniler',
+      'listings': 'İlan Onay / Ret & Talepler',
+      'gel': 'Gel Etkinlik İstekleri',
+      'menu': 'Günün Menüsü Güncellemeleri',
+      'announcements': 'Yurt Duyuruları & Toplu Bildirim',
+    };
+
     return Scaffold(
       appBar: AppBar(title: const Text('Ayarlar')),
-      body: ListView(
-        padding: const EdgeInsets.all(14),
-        children: [
-          SalyaCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(14),
               children: [
-                const Text('Tema Ayarları (Siyah & Beyaz)', style: TextStyle(fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                SegmentedButton<ThemeMode>(
-                  segments: const [
-                    ButtonSegment(value: ThemeMode.light, label: Text('Açık Tema'), icon: Icon(Icons.light_mode_outlined)),
-                    ButtonSegment(value: ThemeMode.dark, label: Text('Koyu Tema'), icon: Icon(Icons.dark_mode_outlined)),
-                  ],
-                  selected: {isDark ? ThemeMode.dark : ThemeMode.light},
-                  onSelectionChanged: (set) => widget.onThemeChanged(set.first),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SalyaCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Hesap Ayarları', style: TextStyle(fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _bioCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Profil Biyografisi (Link ve telefon numarası yasaktır)',
+                SalyaCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Profil Bilgileri', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 10),
+                      TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Ad Soyad')),
+                      const SizedBox(height: 8),
+                      TextField(controller: _bioCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Biyografi')),
+                      const SizedBox(height: 10),
+                      SalyaButton(label: 'Profili Kaydet', loading: _saving, onPressed: _saveSettings),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Beğeni bildirimleri'),
-                  value: _notifLikes,
-                  onChanged: (v) => setState(() => _notifLikes = v),
+                const SizedBox(height: 12),
+                SalyaCard(
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Koyu Monokrom Tema', style: TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: const Text('Salyasümükoğulları Studio Siyah/Beyaz Tasarım'),
+                    value: widget.themeMode == ThemeMode.dark,
+                    onChanged: (isDark) => widget.onThemeChanged(isDark ? ThemeMode.dark : ThemeMode.light),
+                  ),
                 ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Yorum bildirimleri'),
-                  value: _notifComments,
-                  onChanged: (v) => setState(() => _notifComments = v),
+                const SizedBox(height: 12),
+                SalyaCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Bildirim Ayarları (Sunucuya Bağlı)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      ...labels.entries.map((e) => SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(e.value, style: const TextStyle(fontSize: 14)),
+                            value: _notifPrefs[e.key] ?? true,
+                            onChanged: (v) => _togglePref(e.key, v),
+                          )),
+                    ],
+                  ),
                 ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('DM mesaj bildirimleri'),
-                  value: _notifDm,
-                  onChanged: (v) => setState(() => _notifDm = v),
+                const SizedBox(height: 12),
+                SalyaCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Uygulama Güncelleme (GitHub OTA)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      const Text('Sürüm: v2.0.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
+                      const SizedBox(height: 10),
+                      SalyaButton(
+                        label: 'Güncellemeleri Kontrol Et',
+                        outlined: true,
+                        icon: Icons.system_update,
+                        onPressed: () => showSalyaUpdateDialog(
+                          context,
+                          api: widget.api,
+                          currentVersion: '2.0.0',
+                          appKeyword: 'kyktagram',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                SizedBox(width: double.infinity, child: SalyaButton(label: 'Kaydet', onPressed: _saveBioAndNotifs)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SalyaCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.bookmark_outline),
-                  title: const Text('Kaydedilenler'),
-                  subtitle: const Text('Postlar ve İlanlar ayrı sekmelerde'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedItemsScreen(api: widget.api))),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.block),
-                  title: const Text('Engellenenler'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BlockedUsersScreen(api: widget.api))),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.logout),
-                  title: const Text('Çıkış Yap'),
-                  onTap: () async {
+                const SizedBox(height: 16),
+                SalyaButton(
+                  label: 'Çıkış Yap',
+                  outlined: true,
+                  icon: Icons.logout,
+                  onPressed: () async {
                     try {
                       await widget.api.post('/api/v1/auth/logout');
                     } catch (_) {}
                     await widget.api.clearSession();
-                    if (mounted) Navigator.pop(context);
+                    if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
                     widget.onLoggedOut();
                   },
                 ),
               ],
             ),
-          ),
-        ],
-      ),
     );
   }
 }

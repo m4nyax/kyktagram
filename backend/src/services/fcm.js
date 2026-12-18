@@ -3,10 +3,26 @@ const crypto = require('crypto');
 const config = require('../config');
 const { generateId } = require('../utils/crypto');
 const { nowIso } = require('../utils/time');
+const { emitToUser } = require('./realtime');
 
 let cachedSa = null;
 let cachedAccessToken = null;
 let cachedTokenExpiry = 0;
+
+// Bildirim türü -> users.notif_prefs_json anahtarı eşlemesi
+const TYPE_TO_PREF_KEY = {
+  LIKE: 'likes',
+  COMMENT: 'comments',
+  DM: 'dm',
+  LISTING_INQUIRY: 'listings',
+  LISTING_APPROVED: 'listings',
+  LISTING_REJECTED: 'listings',
+  GEL_JOIN_REQUEST: 'gel',
+  GEL_DECISION: 'gel',
+  MENU_UPDATED: 'menu',
+  ADMIN_BROADCAST: 'announcements',
+  POLL_NEW: 'announcements',
+};
 
 function loadServiceAccount() {
   if (cachedSa) return cachedSa;
@@ -19,6 +35,10 @@ function loadServiceAccount() {
   } catch {
     return null;
   }
+}
+
+function isFcmConfigured() {
+  return Boolean(loadServiceAccount());
 }
 
 function base64url(input) {
@@ -68,7 +88,7 @@ async function getGoogleAccessToken(sa) {
 async function sendFcmPush({ token, title, body, data = {} }) {
   const sa = loadServiceAccount();
   if (!sa || !token) {
-    return { delivered: false, mode: 'local_only' };
+    return { delivered: false, mode: sa ? 'no_token' : 'fcm_not_configured' };
   }
   try {
     const accessToken = await getGoogleAccessToken(sa);
@@ -87,7 +107,10 @@ async function sendFcmPush({ token, title, body, data = {} }) {
           token,
           notification: { title, body },
           data: strData,
-          android: { priority: 'high' },
+          android: {
+            priority: 'high',
+            notification: { channel_id: 'kyktagram_general' },
+          },
         },
       }),
     });
@@ -98,27 +121,49 @@ async function sendFcmPush({ token, title, body, data = {} }) {
 }
 
 async function notifyUser(db, { userId, actorId = null, type, groupKey, title, body, entityType = null, entityId = null }) {
+  const user = db.prepare('SELECT fcm_token, notif_prefs_json FROM users WHERE id = ?').get(userId);
+  let prefs = {};
+  try {
+    prefs = JSON.parse((user && user.notif_prefs_json) || '{}');
+  } catch {}
+
+  const prefKey = TYPE_TO_PREF_KEY[type];
+  const skippedByPrefs = Boolean(prefKey && prefs[prefKey] === false);
+
   const id = generateId('ntf');
+  const createdAt = nowIso();
   db.prepare(`
     INSERT INTO notifications (id, user_id, actor_id, group_key, type, title, body, entity_type, entity_id, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, userId, actorId, groupKey || `${type}:${entityId || id}`, type, title, body, entityType, entityId, nowIso());
+  `).run(id, userId, actorId, groupKey || `${type}:${entityId || id}`, type, title, body, entityType, entityId, createdAt);
 
-  const user = db.prepare('SELECT fcm_token FROM users WHERE id = ?').get(userId);
+  if (skippedByPrefs) {
+    return { id, wsDelivered: false, fcmDelivered: false, skippedByPrefs: true };
+  }
+
+  // 1. Anlık WebSocket teslimi (Firebase olmadan bile anında Android yerel bildirimi tetikler)
+  const wsCount = emitToUser(userId, 'NOTIFICATION_NEW', {
+    notification: { id, type, title, body, entityType, entityId, createdAt },
+  });
+
+  // 2. FCM teslimi (uygulama kapalıyken; service account + token varsa)
+  let fcmDelivered = false;
   if (user && user.fcm_token) {
-    await sendFcmPush({
+    const fcmRes = await sendFcmPush({
       token: user.fcm_token,
       title,
       body,
-      data: { type, entityType: entityType || '', entityId: entityId || '' },
+      data: { id, type, entityType: entityType || '', entityId: entityId || '' },
     });
+    fcmDelivered = Boolean(fcmRes.delivered);
   }
-  return id;
+
+  return { id, wsDelivered: wsCount > 0, fcmDelivered, skippedByPrefs: false };
 }
 
 async function notifyAdmins(db, { title, body, entityType = 'MODERATION', entityId = '' }) {
   const admins = db
-    .prepare("SELECT id, fcm_token FROM users WHERE role IN ('MODERATOR', 'SUPER_ADMIN') AND status = 'ACTIVE'")
+    .prepare("SELECT id FROM users WHERE role IN ('MODERATOR', 'SUPER_ADMIN') AND status = 'ACTIVE'")
     .all();
 
   for (const admin of admins) {
@@ -135,6 +180,7 @@ async function notifyAdmins(db, { title, body, entityType = 'MODERATION', entity
 }
 
 module.exports = {
+  isFcmConfigured,
   sendFcmPush,
   notifyUser,
   notifyAdmins,

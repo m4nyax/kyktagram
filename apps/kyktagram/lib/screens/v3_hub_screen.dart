@@ -1,0 +1,635 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:salya_core/salya_core.dart';
+import 'package:salya_ui_kit/salya_ui_kit.dart';
+import 'profile_screen.dart';
+
+/// V3 Yurt Merkezi: Yoğunluk, Kayıp-Buluntu, Blok Kanalları, Anketler, Ders Notları, Duyurular
+class V3HubScreen extends StatefulWidget {
+  final SalyaApiClient api;
+  final SalyaRealtimeClient? realtime;
+
+  const V3HubScreen({super.key, required this.api, this.realtime});
+
+  @override
+  State<V3HubScreen> createState() => _V3HubScreenState();
+}
+
+class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabCtrl;
+  StreamSubscription? _wsSub;
+
+  List<dynamic> _crowd = [];
+  List<dynamic> _lostFound = [];
+  List<dynamic> _channels = [];
+  List<dynamic> _polls = [];
+  List<dynamic> _notes = [];
+  List<dynamic> _announcements = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 6, vsync: this);
+    _loadAll();
+    _wsSub = widget.realtime?.events.listen((ev) {
+      final t = ev['type'];
+      if (t == 'V3_UPDATED' || t == 'ANNOUNCEMENT_UPDATED' || t == 'BLOCK_MSG_NEW') {
+        _loadAll(silent: true);
+      }
+    });
+  }
+
+  Future<void> _loadAll({bool silent = false}) async {
+    if (!silent) setState(() => _loading = true);
+    try {
+      final res = await Future.wait([
+        widget.api.get('/api/v1/v3/crowd'),
+        widget.api.get('/api/v1/v3/lost-found'),
+        widget.api.get('/api/v1/v3/channels'),
+        widget.api.get('/api/v1/v3/polls'),
+        widget.api.get('/api/v1/v3/notes'),
+        widget.api.get('/api/v1/v3/announcements'),
+      ]);
+      if (mounted) {
+        setState(() {
+          _crowd = (res[0]['areas'] as List?) ?? [];
+          _lostFound = (res[1]['items'] as List?) ?? [];
+          _channels = (res[2]['items'] as List?) ?? [];
+          _polls = (res[3]['items'] as List?) ?? [];
+          _notes = (res[4]['items'] as List?) ?? [];
+          _announcements = (res[5]['items'] as List?) ?? [];
+        });
+      }
+    } catch (e) {
+      if (!silent && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _reportCrowd(String area, String level) async {
+    try {
+      await widget.api.post('/api/v1/v3/crowd', {'area': area, 'level': level});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yoğunluk bildirimin paylaşıldı!')));
+      _loadAll(silent: true);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Future<void> _createLostFoundDialog() async {
+    String kind = 'LOST';
+    final titleCtrl = TextEditingController();
+    final locCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    File? photo;
+    bool sending = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Kayıp / Buluntu İlanı (7 Gün)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'LOST', label: Text('Kaybettim')),
+                  ButtonSegment(value: 'FOUND', label: Text('Buldum')),
+                ],
+                selected: {kind},
+                onSelectionChanged: (s) => setSt(() => kind = s.first),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Eşya Adı')),
+              const SizedBox(height: 8),
+              TextField(controller: locCtrl, decoration: const InputDecoration(labelText: 'Konum (örn: 2. Kat Etüt / Yemekhane)')),
+              const SizedBox(height: 8),
+              TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Açıklama')),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  SalyaButton(
+                    label: photo == null ? 'Fotoğraf (Opsiyonel)' : '1 Foto Seçildi',
+                    outlined: true,
+                    onPressed: () async {
+                      final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80);
+                      if (x != null) setSt(() => photo = File(x.path));
+                    },
+                  ),
+                  const Spacer(),
+                  SalyaButton(
+                    label: 'Paylaş',
+                    loading: sending,
+                    onPressed: () async {
+                      setSt(() => sending = true);
+                      try {
+                        await widget.api.postMultipart(
+                          '/api/v1/v3/lost-found',
+                          fields: {
+                            'kind': kind,
+                            'title': titleCtrl.text.trim(),
+                            'locationText': locCtrl.text.trim(),
+                            'description': descCtrl.text.trim(),
+                          },
+                          imageFiles: photo != null ? [photo!] : [],
+                          fileField: 'photo',
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _loadAll(silent: true);
+                      } catch (e) {
+                        setSt(() => sending = false);
+                        if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _createNoteDialog() async {
+    String kind = 'SHARE';
+    final deptCtrl = TextEditingController();
+    final courseCtrl = TextEditingController();
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Ders Notu / Çıkmış Soru Takası', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'SHARE', label: Text('Not Paylaşıyorum')),
+                  ButtonSegment(value: 'REQUEST', label: Text('Not Arıyorum')),
+                ],
+                selected: {kind},
+                onSelectionChanged: (s) => setSt(() => kind = s.first),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: deptCtrl, decoration: const InputDecoration(labelText: 'Bölüm')),
+              const SizedBox(height: 8),
+              TextField(controller: courseCtrl, decoration: const InputDecoration(labelText: 'Ders Adı')),
+              const SizedBox(height: 8),
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Başlık (örn: Vize Çıkmışları)')),
+              const SizedBox(height: 8),
+              TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Açıklama (Hangi blok/oda veya DM)')),
+              const SizedBox(height: 10),
+              SalyaButton(
+                label: 'Yayınla',
+                onPressed: () async {
+                  try {
+                    await widget.api.post('/api/v1/v3/notes', {
+                      'kind': kind,
+                      'department': deptCtrl.text.trim(),
+                      'courseName': courseCtrl.text.trim(),
+                      'title': titleCtrl.text.trim(),
+                      'description': descCtrl.text.trim(),
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    _loadAll(silent: true);
+                  } catch (e) {
+                    if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    _tabCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Yurt Merkezi'),
+        bottom: TabBar(
+          controller: _tabCtrl,
+          isScrollable: true,
+          tabs: const [
+            Tab(text: 'Yoğunluk'),
+            Tab(text: 'Kayıp/Buluntu'),
+            Tab(text: 'Blok Kanalları'),
+            Tab(text: 'Anketler'),
+            Tab(text: 'Ders Notları'),
+            Tab(text: 'Duyurular'),
+          ],
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : TabBarView(
+              controller: _tabCtrl,
+              children: [
+                // 1. Yoğunluk
+                RefreshIndicator(
+                  onRefresh: () => _loadAll(),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _crowd.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, i) {
+                      final a = _crowd[i] as Map<String, dynamic>;
+                      final lvl = a['currentLevel'] as String? ?? 'BILINMIYOR';
+                      final label = lvl == 'BOS' ? 'BOŞ' : (lvl == 'ORTA' ? 'ORTA' : (lvl == 'DOLU' ? 'DOLU' : 'Veri Yok'));
+                      return SalyaCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: Text((a['label'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+                                SalyaBadge('$label (${a['reportCount'] ?? 0})'),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(child: SalyaButton(label: 'Boş', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'BOS'))),
+                                const SizedBox(width: 6),
+                                Expanded(child: SalyaButton(label: 'Orta', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'ORTA'))),
+                                const SizedBox(width: 6),
+                                Expanded(child: SalyaButton(label: 'Dolu', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'DOLU'))),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                // 2. Kayıp / Buluntu
+                Scaffold(
+                  floatingActionButton: FloatingActionButton(onPressed: _createLostFoundDialog, child: const Icon(Icons.add)),
+                  body: RefreshIndicator(
+                    onRefresh: () => _loadAll(),
+                    child: _lostFound.isEmpty
+                        ? const SalyaEmptyState(icon: Icons.search_off, title: 'Kayıp/Buluntu yok', subtitle: 'Kaybettiğin veya bulduğun eşyaları buradan paylaş.')
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+                            itemCount: _lostFound.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final lf = _lostFound[i] as Map<String, dynamic>;
+                              final photoUrl = widget.api.resolveMediaUrl(lf['photo_url'] as String?);
+                              return SalyaCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        SalyaBadge(lf['kind'] == 'FOUND' ? 'BULDUM' : 'KAYIP'),
+                                        const SizedBox(width: 6),
+                                        if (lf['status'] == 'RESOLVED') const SalyaBadge('TESLİM EDİLDİ'),
+                                        const Spacer(),
+                                        GestureDetector(
+                                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: lf['user_id'] as String))),
+                                          child: Text('@${lf['username']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text((lf['title'] as String?) ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                                    Text('${lf['location_text']} · ${lf['description']}'),
+                                    if (photoUrl.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      GestureDetector(
+                                        onTap: () => SalyaPhotoLightbox.open(context, imageUrls: [photoUrl], caption: lf['title'] as String?),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(10),
+                                          child: Image.network(photoUrl, height: 150, width: double.infinity, fit: BoxFit.cover),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ),
+
+                // 3. Blok Kanalları
+                ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: _channels.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) {
+                    final ch = _channels[i] as Map<String, dynamic>;
+                    return SalyaCard(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => _BlockChannelChatScreen(
+                            api: widget.api,
+                            realtime: widget.realtime,
+                            slug: ch['slug'] as String,
+                            name: ch['name'] as String,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.forum_outlined, size: 28),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text((ch['name'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                                Text((ch['last_message'] as String?) ?? (ch['description'] as String? ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65))),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+
+                // 4. Anketler
+                RefreshIndicator(
+                  onRefresh: () => _loadAll(),
+                  child: _polls.isEmpty
+                      ? const SalyaEmptyState(icon: Icons.poll_outlined, title: 'Aktif anket yok', subtitle: 'Yönetim yeni bir yurt anketi açtığında burada görünür.')
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: _polls.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            final p = _polls[i] as Map<String, dynamic>;
+                            final opts = (p['options'] as List?) ?? [];
+                            final myVote = p['myVote'];
+                            return SalyaCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text((p['question'] as String?) ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                                  Text('${p['totalVotes'] ?? 0} oy', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                  const SizedBox(height: 10),
+                                  ...opts.map((raw) {
+                                    final o = raw as Map<String, dynamic>;
+                                    final idx = o['index'] as int;
+                                    final pct = (o['percent'] as num?)?.toInt() ?? 0;
+                                    final selected = myVote == idx;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: InkWell(
+                                        onTap: () async {
+                                          await widget.api.post('/api/v1/v3/polls/${p['id']}/vote', {'optionIndex': idx});
+                                          _loadAll(silent: true);
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(color: selected ? cs.primary : cs.outline, width: selected ? 2 : 1),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  Expanded(child: Text((o['text'] as String?) ?? '', style: TextStyle(fontWeight: selected ? FontWeight.w800 : FontWeight.w500))),
+                                                  Text('%$pct (${o['votes']})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 6),
+                                              LinearProgressIndicator(value: pct / 100.0, minHeight: 5),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+
+                // 5. Ders Notları
+                Scaffold(
+                  floatingActionButton: FloatingActionButton(onPressed: _createNoteDialog, child: const Icon(Icons.add)),
+                  body: RefreshIndicator(
+                    onRefresh: () => _loadAll(),
+                    child: _notes.isEmpty
+                        ? const SalyaEmptyState(icon: Icons.menu_book_outlined, title: 'Ders notu ilanı yok', subtitle: 'Bölümüne ait ders notu veya çıkmış soru takası başlat.')
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+                            itemCount: _notes.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final n = _notes[i] as Map<String, dynamic>;
+                              return SalyaCard(
+                                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: n['user_id'] as String))),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        SalyaBadge(n['kind'] == 'SHARE' ? 'PAYLAŞIYOR' : 'ARIYOR'),
+                                        const SizedBox(width: 6),
+                                        Expanded(child: Text('${n['department']} · ${n['course_name']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text((n['title'] as String?) ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                                    Text((n['description'] as String?) ?? ''),
+                                    const SizedBox(height: 4),
+                                    Text('@${n['username']} (profile gitmek için dokun)', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ),
+
+                // 6. Duyurular
+                RefreshIndicator(
+                  onRefresh: () => _loadAll(),
+                  child: _announcements.isEmpty
+                      ? const SalyaEmptyState(icon: Icons.campaign_outlined, title: 'Duyuru yok', subtitle: 'Yurt yönetimi duyuru yayınladığında burada görünür.')
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: _announcements.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            final a = _announcements[i] as Map<String, dynamic>;
+                            return SalyaCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      if (a['priority'] == 'URGENT') const SalyaBadge('ACİL'),
+                                      if (a['priority'] == 'URGENT') const SizedBox(width: 6),
+                                      Expanded(child: Text((a['title'] as String?) ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800))),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text((a['body'] as String?) ?? ''),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _BlockChannelChatScreen extends StatefulWidget {
+  final SalyaApiClient api;
+  final SalyaRealtimeClient? realtime;
+  final String slug;
+  final String name;
+
+  const _BlockChannelChatScreen({required this.api, this.realtime, required this.slug, required this.name});
+
+  @override
+  State<_BlockChannelChatScreen> createState() => _BlockChannelChatScreenState();
+}
+
+class _BlockChannelChatScreenState extends State<_BlockChannelChatScreen> {
+  final _ctrl = TextEditingController();
+  List<dynamic> _msgs = [];
+  bool _loading = true;
+  StreamSubscription? _wsSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _wsSub = widget.realtime?.events.listen((ev) {
+      if (ev['type'] == 'BLOCK_MSG_NEW' && ev['channelSlug'] == widget.slug) {
+        final m = ev['message'];
+        if (m != null && mounted && !_msgs.any((x) => x['id'] == m['id'])) {
+          setState(() => _msgs.add(m));
+        }
+      }
+    });
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await widget.api.get('/api/v1/v3/channels/${widget.slug}/messages');
+      if (mounted) setState(() => _msgs = (res['items'] as List?) ?? []);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _send() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return;
+    _ctrl.clear();
+    try {
+      final res = await widget.api.post('/api/v1/v3/channels/${widget.slug}/messages', {'body': text});
+      if (mounted && !_msgs.any((x) => x['id'] == res['id'])) {
+        setState(() => _msgs.add(res));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('# ${widget.name}')),
+      body: Column(
+        children: [
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _msgs.length,
+                    itemBuilder: (_, i) {
+                      final m = _msgs[i] as Map<String, dynamic>;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SalyaCard(
+                          padding: const EdgeInsets.all(10),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ProfileScreen(api: widget.api, realtime: widget.realtime, userIdOrUsername: m['user_id'] as String),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('@${m['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                              const SizedBox(height: 2),
+                              Text((m['body'] as String?) ?? ''),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  Expanded(child: TextField(controller: _ctrl, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: '${widget.name} kanalına yaz...'))),
+                  const SizedBox(width: 8),
+                  IconButton.filled(onPressed: _send, icon: const Icon(Icons.send)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

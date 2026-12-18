@@ -1,6 +1,6 @@
 name: salya_core
-description: KYKTagram ve PanelTagram ortak API istemcisi ve veri modelleri
-version: 1.0.0
+description: KYKTagram ve PanelTagram ortak API, WebSocket Realtime ve GitHub OTA istemcisi
+version: 2.0.0
 publish_to: none
 
 environment:
@@ -9,3 +9,5 @@ environment:
 dependencies:
   http: ^1.2.2
   shared_preferences: ^2.3.2
+  web_socket_channel: ^3.0.1
+  path_provider: ^2.1.4

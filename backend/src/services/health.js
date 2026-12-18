@@ -5,7 +5,9 @@ const { execSync } = require('child_process');
 const config = require('../config');
 const { getStorageStats, safeUnlink } = require('../media/processor');
 const { nowIso, addDaysIso } = require('../utils/time');
-const { notifyAdmins } = require('./fcm');
+const { notifyAdmins, isFcmConfigured } = require('./fcm');
+const { sendTelegramText } = require('./authChannels');
+const { getOnlineUserCount } = require('./realtime');
 
 let requestCounter = 0;
 
@@ -44,10 +46,13 @@ function getServerHealth(db) {
 
   const stats = {
     totalUsers: db.prepare('SELECT COUNT(*) AS c FROM users').get().c,
+    onlineUsers: getOnlineUserCount(),
     activeSessions: db.prepare('SELECT COUNT(*) AS c FROM user_sessions WHERE revoked = 0').get().c,
     pendingModeration: db.prepare("SELECT COUNT(*) AS c FROM moderation_queue WHERE status = 'PENDING'").get().c,
+    pendingListings: db.prepare("SELECT COUNT(*) AS c FROM listings WHERE moderation_status = 'PENDING_MODERATION'").get().c,
     openReports: db.prepare("SELECT COUNT(*) AS c FROM reports WHERE status = 'OPEN'").get().c,
     activeStories: db.prepare("SELECT COUNT(*) AS c FROM stories WHERE moderation_status IN ('PUBLISHED','APPROVED') AND expires_at > ?").get(nowIso()).c,
+    fcmConfigured: isFcmConfigured(),
     totalRequestsSinceBoot: requestCounter,
   };
 
@@ -78,7 +83,6 @@ function runBackup(db) {
   const dest = path.join(config.paths.backupDir, `kyktagram-${stamp}.db`);
   db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
 
-  // Son 14 yedekten eskisini temizle
   const files = fs
     .readdirSync(config.paths.backupDir)
     .filter((f) => f.endsWith('.db'))
@@ -93,11 +97,34 @@ function runBackup(db) {
   return { backupFile: path.basename(dest), createdAt: now };
 }
 
+async function sendNightlyTelegramSummary(db, backupInfo = null) {
+  const row = db.prepare("SELECT value FROM server_settings WHERE key = 'admin_telegram_chat_id'").get();
+  const chatId = row && row.value ? row.value.trim() : '';
+  const h = getServerHealth(db);
+  const since24h = addDaysIso(-1);
+  const newUsers24h = db.prepare('SELECT COUNT(*) AS c FROM users WHERE created_at >= ?').get(since24h).c;
+  const newPosts24h = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE created_at >= ?').get(since24h).c;
+
+  const text = [
+    'KYKTagram Günlük Sunucu Özeti (04:00)',
+    `Yurt: ${config.defaultDorm}`,
+    `Toplam Üye: ${h.stats.totalUsers} (+${newUsers24h} son 24s)`,
+    `Son 24s Post: ${newPosts24h}`,
+    `Bekleyen Moderasyon: ${h.stats.pendingModeration} | İlan Onayı: ${h.stats.pendingListings} | Şikayet: ${h.stats.openReports}`,
+    `Disk: ${h.storage.usedMb} MB / ${h.storage.quotaGb} GB (%${h.storage.usedPercent} - ${h.storage.level})`,
+    `RAM: ${h.memory.processRssMb} MB | Pil: ${h.battery.available ? `%${h.battery.percentage} (${h.battery.temperatureC}°C)` : 'Termux dışı'}`,
+    backupInfo ? `Yedek: ${backupInfo.backupFile}` : 'Yedek: Manuel özet',
+  ].join('\n');
+
+  if (!chatId) return { sent: false, reason: 'admin_telegram_chat_id_missing', preview: text };
+  const res = await sendTelegramText(chatId, text);
+  return { ...res, preview: text };
+}
+
 async function runMaintenanceCleanup(db) {
   const now = nowIso();
-  const report = { expiredStories: 0, expiredGel: 0, purgedListings: 0, cleanedOtps: 0 };
+  const report = { expiredStories: 0, expiredGel: 0, purgedListings: 0, cleanedOtps: 0, expiredLostFound: 0, cleanedSpam: 0 };
 
-  // 1. 24 saati dolan hikayelerin dosyalarını ve kayıtlarını temizle
   const expiredStories = db.prepare('SELECT id, file_path FROM stories WHERE expires_at <= ?').all(now);
   for (const s of expiredStories) {
     safeUnlink(s.file_path);
@@ -105,13 +132,19 @@ async function runMaintenanceCleanup(db) {
     report.expiredStories += 1;
   }
 
-  // 2. Süresi geçen Gel etkinliklerini EXPIRED yap
   const gelRes = db
     .prepare("UPDATE events_gel SET status = 'EXPIRED', updated_at = ? WHERE status IN ('OPEN', 'FULL') AND event_time < ?")
     .run(now, now);
   report.expiredGel = gelRes.changes;
 
-  // 3. 30 günden eski satılmış/kapanmış ilanların medyalarını temizle
+  // 7 günden eski Kayıp & Buluntu ilanlarını arşivle ve fotoğrafını temizle
+  const expiredLf = db.prepare("SELECT id, photo_path FROM lost_found WHERE status = 'OPEN' AND expires_at <= ?").all(now);
+  for (const lf of expiredLf) {
+    safeUnlink(lf.photo_path);
+    db.prepare("UPDATE lost_found SET status = 'ARCHIVED', photo_path = NULL WHERE id = ?").run(lf.id);
+    report.expiredLostFound += 1;
+  }
+
   const cutoff30 = addDaysIso(-30);
   const oldListings = db
     .prepare("SELECT id FROM listings WHERE status IN ('SOLD', 'CLOSED') AND updated_at < ?")
@@ -126,11 +159,14 @@ async function runMaintenanceCleanup(db) {
     report.purgedListings += 1;
   }
 
-  // 4. Süresi dolan OTP kayıtlarını sil
   const otpRes = db.prepare('DELETE FROM otp_verifications WHERE expires_at < ?').run(now);
   report.cleanedOtps = otpRes.changes;
 
-  // 5. Disk kotası eşik kontrolü ve otomatik bildirim
+  // 24 saatten eski spam kayıtlarını temizle
+  const cutoff1d = addDaysIso(-1);
+  const spmRes = db.prepare('DELETE FROM spam_strikes WHERE created_at < ?').run(cutoff1d);
+  report.cleanedSpam = spmRes.changes;
+
   const storage = getStorageStats();
   if (storage.level === 'CRITICAL') {
     db.prepare("INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES ('uploads_locked', 'true', ?)").run(now);
@@ -157,5 +193,6 @@ module.exports = {
   incrementRequestCounter,
   getServerHealth,
   runBackup,
+  sendNightlyTelegramSummary,
   runMaintenanceCleanup,
 };

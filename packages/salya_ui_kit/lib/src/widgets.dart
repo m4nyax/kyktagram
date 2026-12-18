@@ -63,7 +63,7 @@ class SalyaButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
-              Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Flexible(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)),
             ],
           );
 
@@ -111,6 +111,83 @@ class SalyaBadge extends StatelessWidget {
         text,
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cs.onSurface),
       ),
+    );
+  }
+}
+
+class SalyaAvatar extends StatelessWidget {
+  final String? imageUrl;
+  final String fallbackText;
+  final double radius;
+  final VoidCallback? onTap;
+
+  const SalyaAvatar({
+    super.key,
+    this.imageUrl,
+    required this.fallbackText,
+    this.radius = 20,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final initial = fallbackText.trim().isNotEmpty ? fallbackText.trim()[0].toUpperCase() : '?';
+    final hasImg = imageUrl != null && imageUrl!.isNotEmpty;
+    final av = Container(
+      width: radius * 2,
+      height: radius * 2,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: cs.surface,
+        border: Border.all(color: cs.outline, width: 1.2),
+      ),
+      child: ClipOval(
+        child: hasImg
+            ? Image.network(
+                imageUrl!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Center(
+                  child: Text(initial, style: TextStyle(fontWeight: FontWeight.w800, fontSize: radius * 0.8)),
+                ),
+              )
+            : Center(
+                child: Text(initial, style: TextStyle(fontWeight: FontWeight.w800, fontSize: radius * 0.8)),
+              ),
+      ),
+    );
+    if (onTap == null) return av;
+    return GestureDetector(onTap: onTap, child: av);
+  }
+}
+
+class SalyaStarBar extends StatelessWidget {
+  final int rating;
+  final ValueChanged<int>? onSelect;
+  final double size;
+
+  const SalyaStarBar({super.key, required this.rating, this.onSelect, this.size = 24});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(5, (i) {
+        final starNum = i + 1;
+        final filled = starNum <= rating;
+        return GestureDetector(
+          onTap: onSelect == null ? null : () => onSelect!(starNum),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Icon(
+              filled ? Icons.star : Icons.star_border,
+              size: size,
+              color: filled ? cs.primary : cs.onSurface.withOpacity(0.45),
+            ),
+          ),
+        );
+      }),
     );
   }
 }

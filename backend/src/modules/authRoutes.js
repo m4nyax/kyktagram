@@ -8,8 +8,12 @@ const {
   buildTelegramDeepLink,
   parseTelegramContactUpdate,
   sendTelegramRequestContactPrompt,
+  sendTelegramText,
 } = require('../services/authChannels');
 const { moderateText } = require('../moderation/engine');
+const { checkAntiSpam } = require('../moderation/antiSpam');
+const { processAndSaveAvatar, safeUnlink } = require('../media/processor');
+const { emitToAll } = require('../services/realtime');
 const { verifyRequestUser } = require('./authPlugin');
 
 function issueSessionTokens(db, user, deviceId, deviceName = 'Android') {
@@ -53,6 +57,23 @@ function checkDeviceOrContactBanned(db, { phoneE164, email, deviceId }) {
 }
 
 async function authRoutes(fastify) {
+  // 0. Uygulama OTA Güncelleme & Genel Yapılandırma
+  fastify.get('/api/v1/app/update-config', async (request, reply) => {
+    const db = getDb();
+    const getVal = (k, def) => {
+      const r = db.prepare('SELECT value FROM server_settings WHERE key = ?').get(k);
+      return r ? r.value : def;
+    };
+    return reply.send({
+      serverVersion: '2.0.0',
+      githubRepo: getVal('github_repo', 'm4nyax/kyktagram'),
+      minRequiredVersionKyktagram: getVal('min_required_version_kyktagram', '1.0.0'),
+      minRequiredVersionPaneltagram: getVal('min_required_version_paneltagram', '1.0.0'),
+      maintenanceMode: getVal('maintenance_mode', 'false') === 'true',
+      maintenanceMessage: getVal('maintenance_message', ''),
+    });
+  });
+
   // 1. Seçenek B (0 TL): Telegram request_contact doğrulama oturumu başlat
   fastify.post('/api/v1/auth/otp/telegram/start', async (request, reply) => {
     const db = getDb();
@@ -73,11 +94,21 @@ async function authRoutes(fastify) {
     });
   });
 
-  // Telegram Bot Webhook (request_contact ile doğrulanmış gerçek telefon numarasını kaydeder)
+  // Telegram Bot Webhook (request_contact + /adminbagla desteği)
   fastify.post('/api/v1/auth/otp/telegram/webhook', async (request, reply) => {
     const db = getDb();
     const parsed = parseTelegramContactUpdate(request.body);
     if (!parsed) return reply.send({ ok: true });
+
+    if (parsed.kind === 'ADMIN_BIND') {
+      db.prepare('INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)')
+        .run('admin_telegram_chat_id', parsed.chatId, nowIso());
+      await sendTelegramText(
+        parsed.chatId,
+        '✅ <b>PanelTagram Yönetici Bildirimleri Bağlandı!</b>\nHer gece 04:00 (TR) sunucu sağlık ve yedekleme özeti bu sohbete otomatik gönderilecektir.'
+      );
+      return reply.send({ ok: true });
+    }
 
     if (parsed.kind === 'START_VERIFY') {
       db.prepare("UPDATE otp_verifications SET target = ? WHERE session_token = ? AND channel = 'TELEGRAM_PHONE'")
@@ -93,6 +124,10 @@ async function authRoutes(fastify) {
       if (otp) {
         db.prepare('UPDATE otp_verifications SET verified = 1, verified_phone_e164 = ? WHERE id = ?')
           .run(parsed.phoneE164, otp.id);
+        await sendTelegramText(
+          parsed.chatId,
+          '✅ <b>Telefon numaranız doğrulandı!</b>\nŞimdi KYKTagram uygulamasına dönüp "Doğrulamayı Kontrol Et" butonuna basabilirsiniz.'
+        );
       }
       return reply.send({ ok: true });
     }
@@ -113,7 +148,7 @@ async function authRoutes(fastify) {
     });
   });
 
-  // 2. Seçenek B (0 TL): Gmail SMTP E-posta OTP gönder
+  // 2. Seçenek B (0 TL): Gmail SMTP E-posta OTP gönder (15 dk geçerli + 45 sn cooldown + anti-spam)
   fastify.post('/api/v1/auth/otp/email/send', async (request, reply) => {
     const { email } = request.body || {};
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -121,19 +156,49 @@ async function authRoutes(fastify) {
     }
     const db = getDb();
     const normalized = email.trim().toLowerCase();
+
+    // Anti-spam kontrolü
+    const spam = await checkAntiSpam(db, {
+      userId: null,
+      ip: request.ip,
+      actionType: 'OTP_EMAIL',
+    });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+
+    // 45 saniye yeniden gönderim bekleme süresi (production'da)
+    const recent = db.prepare(`
+      SELECT created_at FROM otp_verifications
+      WHERE channel = 'EMAIL_OTP' AND target = ?
+      ORDER BY created_at DESC LIMIT 1
+    `).get(normalized);
+    if (recent && config.nodeEnv === 'production') {
+      const elapsedSec = Math.floor((Date.now() - Date.parse(recent.created_at)) / 1000);
+      if (elapsedSec < 45) {
+        return reply.code(429).send({
+          error: `Yeni kod istemek için ${45 - elapsedSec} saniye bekleyin.`,
+          cooldownSeconds: 45 - elapsedSec,
+        });
+      }
+    }
+
     const code = randomCode(6);
     const id = generateId('otp');
+    const expiresAt = addMinutesIso(15);
 
     db.prepare(`
       INSERT INTO otp_verifications (id, channel, target, code_hash, verified, attempts, expires_at, created_at)
       VALUES (?, 'EMAIL_OTP', ?, ?, 0, 0, ?, ?)
-    `).run(id, normalized, sha256(code), addMinutesIso(10), nowIso());
+    `).run(id, normalized, sha256(code), expiresAt, nowIso());
 
     const mailRes = await sendEmailOtp({ to: normalized, code });
     return reply.send({
       sent: true,
       mode: mailRes.mode,
-      // Yalnızca SMTP yapılandırılmamış yerel geliştirme/test modunda önizleme döner
+      expiresInSeconds: 900,
+      cooldownSeconds: 45,
+      serverTime: nowIso(),
       ...(config.nodeEnv !== 'production' && mailRes.previewCode ? { devPreviewCode: mailRes.previewCode } : {}),
     });
   });
@@ -166,22 +231,28 @@ async function authRoutes(fastify) {
     const normEmail = email.trim().toLowerCase();
     const normPhone = phoneE164.trim();
 
-    // Yasaklı telefon/e-posta/cihaz kontrolü
     const banReason = checkDeviceOrContactBanned(db, { phoneE164: normPhone, email: normEmail, deviceId });
     if (banReason) {
       return reply.code(403).send({ error: `Kayıt engellendi: ${banReason}` });
     }
 
-    // E-posta OTP doğrulaması
+    // P0.2: E-posta OTP doğrulaması (son 2 aktif kod kabul edilir + 1 dk saat toleransı)
     let emailVerified = 0;
     if (emailOtpCode) {
-      const otp = db
-        .prepare("SELECT id, code_hash, expires_at FROM otp_verifications WHERE channel = 'EMAIL_OTP' AND target = ? AND verified = 0 ORDER BY created_at DESC LIMIT 1")
-        .get(normEmail);
-      if (!otp || otp.expires_at < nowIso() || otp.code_hash !== sha256(String(emailOtpCode).trim())) {
-        return reply.code(400).send({ error: 'E-posta doğrulama kodu geçersiz veya süresi dolmuş.' });
+      const toleranceIso = new Date(Date.now() - 60 * 1000).toISOString();
+      const recentOtps = db
+        .prepare(`
+          SELECT id, code_hash, expires_at FROM otp_verifications
+          WHERE channel = 'EMAIL_OTP' AND target = ? AND verified = 0
+          ORDER BY created_at DESC LIMIT 2
+        `)
+        .all(normEmail);
+      const inputHash = sha256(String(emailOtpCode).trim());
+      const matched = recentOtps.find((o) => o.code_hash === inputHash && o.expires_at >= toleranceIso);
+      if (!matched) {
+        return reply.code(400).send({ error: 'E-posta doğrulama kodu geçersiz veya 15 dakikalık süresi dolmuş.' });
       }
-      db.prepare('UPDATE otp_verifications SET verified = 1 WHERE id = ?').run(otp.id);
+      db.prepare('UPDATE otp_verifications SET verified = 1 WHERE id = ?').run(matched.id);
       emailVerified = 1;
     }
 
@@ -230,14 +301,14 @@ async function authRoutes(fastify) {
     );
 
     const user = db
-      .prepare('SELECT id, username, display_name, role, dorm_name, theme_mode FROM users WHERE id = ?')
+      .prepare('SELECT id, username, display_name, role, dorm_name, avatar_url, theme_mode FROM users WHERE id = ?')
       .get(userId);
     const tokens = issueSessionTokens(db, user, deviceId, deviceName);
 
     return reply.code(201).send({ user, ...tokens });
   });
 
-  // 4. Giriş (Şifre veya PanelTagram tarafından üretilen tek kullanımlık geçici giriş kodu)
+  // 4. Giriş
   fastify.post('/api/v1/auth/login', async (request, reply) => {
     const { identifier, password, tempCode, deviceId, deviceName } = request.body || {};
     if (!identifier || (!password && !tempCode)) {
@@ -295,6 +366,7 @@ async function authRoutes(fastify) {
         role: user.role,
         dorm_name: user.dorm_name,
         bio: user.bio,
+        avatar_url: user.avatar_url,
         theme_mode: user.theme_mode,
       },
       ...tokens,
@@ -308,16 +380,61 @@ async function authRoutes(fastify) {
     return reply.send({ ok: true });
   });
 
-  // 6. Kendi Profil & Ayarlar (Ayarlar Sayfası)
+  // 6. Kendi Profil & Ayarlar
   fastify.get('/api/v1/users/me', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const u = db
-      .prepare('SELECT id, username, display_name, email, phone_e164, role, dorm_name, bio, avatar_url, theme_mode, notif_prefs_json, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, username, display_name, email, phone_e164, role, dorm_name, bio, avatar_url, theme_mode, notif_prefs_json, warning_count, restricted_until, created_at FROM users WHERE id = ?')
       .get(request.user.id);
     return reply.send({
       ...u,
       notif_prefs: JSON.parse(u.notif_prefs_json || '{}'),
     });
+  });
+
+  // P1.3: Profil Fotoğrafı Yükleme (400x400 agresif sıkıştırma + eski avatar otomatik silinir)
+  fastify.post('/api/v1/users/me/avatar', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    if (!request.isMultipart()) {
+      return reply.code(400).send({ error: 'Profil fotoğrafı için görsel yüklemelisiniz.' });
+    }
+    let buf = null;
+    for await (const part of request.parts()) {
+      if (part.type === 'file' && !buf) {
+        buf = await part.toBuffer();
+      }
+    }
+    if (!buf) return reply.code(400).send({ error: 'Fotoğraf dosyası bulunamadı.' });
+
+    const current = db.prepare('SELECT avatar_path FROM users WHERE id = ?').get(request.user.id);
+    let saved;
+    try {
+      saved = await processAndSaveAvatar({ buffer: buf, db });
+    } catch (err) {
+      return reply.code(err.statusCode || 400).send({ error: err.message });
+    }
+
+    const now = nowIso();
+    db.prepare('UPDATE users SET avatar_url = ?, avatar_path = ?, updated_at = ? WHERE id = ?')
+      .run(saved.url, saved.filePath, now, request.user.id);
+
+    // Eski avatar dosyasını diskten sil (eski telefon depolaması korunur)
+    if (current && current.avatar_path && current.avatar_path !== saved.filePath) {
+      safeUnlink(current.avatar_path);
+    }
+
+    emitToAll({ type: 'PROFILE_UPDATED', userId: request.user.id, avatarUrl: saved.url });
+    return reply.send({ ok: true, avatarUrl: saved.url, sizeBytes: saved.sizeBytes });
+  });
+
+  fastify.delete('/api/v1/users/me/avatar', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const current = db.prepare('SELECT avatar_path FROM users WHERE id = ?').get(request.user.id);
+    if (current && current.avatar_path) safeUnlink(current.avatar_path);
+    db.prepare('UPDATE users SET avatar_url = NULL, avatar_path = NULL, updated_at = ? WHERE id = ?')
+      .run(nowIso(), request.user.id);
+    emitToAll({ type: 'PROFILE_UPDATED', userId: request.user.id, avatarUrl: null });
+    return reply.send({ ok: true });
   });
 
   fastify.patch('/api/v1/users/me/settings', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -343,7 +460,19 @@ async function authRoutes(fastify) {
       db.prepare('UPDATE users SET theme_mode = ?, updated_at = ? WHERE id = ?').run(themeMode, now, request.user.id);
     }
     if (notifPrefs && typeof notifPrefs === 'object') {
-      db.prepare('UPDATE users SET notif_prefs_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(notifPrefs), now, request.user.id);
+      const curRow = db.prepare('SELECT notif_prefs_json FROM users WHERE id = ?').get(request.user.id);
+      const merged = {
+        likes: true,
+        comments: true,
+        gel: true,
+        listings: true,
+        dm: true,
+        menu: true,
+        announcements: true,
+        ...(curRow ? JSON.parse(curRow.notif_prefs_json || '{}') : {}),
+        ...notifPrefs,
+      };
+      db.prepare('UPDATE users SET notif_prefs_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(merged), now, request.user.id);
     }
     if (fcmToken !== undefined) {
       db.prepare('UPDATE users SET fcm_token = ?, updated_at = ? WHERE id = ?').run(String(fcmToken), now, request.user.id);

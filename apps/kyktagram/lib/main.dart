@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
@@ -8,9 +9,12 @@ import 'screens/gel_screen.dart';
 import 'screens/menu_screen.dart';
 import 'screens/studio_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/local_notif_service.dart';
+import 'services/update_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SalyaLocalNotifService.init();
   final api = SalyaApiClient();
   await api.init();
   final themeStr = await api.loadThemeMode();
@@ -50,7 +54,12 @@ class _KyktagramAppState extends State<KyktagramApp> {
       darkTheme: SalyaTheme.dark(),
       themeMode: _themeMode,
       home: widget.api.accessToken != null
-          ? MainShell(api: widget.api, themeMode: _themeMode, onThemeChanged: _setThemeMode, onLoggedOut: () => setState(() {}))
+          ? MainShell(
+              api: widget.api,
+              themeMode: _themeMode,
+              onThemeChanged: _setThemeMode,
+              onLoggedOut: () => setState(() {}),
+            )
           : AuthScreen(api: widget.api, onAuthenticated: () => setState(() {})),
     );
   }
@@ -76,21 +85,68 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
+  late SalyaRealtimeClient _realtime;
+  StreamSubscription? _wsSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _realtime = SalyaRealtimeClient(widget.api)..connect();
+    _wsSub = _realtime.events.listen(_onRealtimeEvent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      showSalyaUpdateDialog(
+        context,
+        api: widget.api,
+        currentVersion: '2.0.0',
+        appKeyword: 'kyktagram',
+        silentIfUpToDate: true,
+      );
+    });
+  }
+
+  void _onRealtimeEvent(Map<String, dynamic> ev) {
+    final type = ev['type'];
+    if (type == 'NOTIFICATION_NEW') {
+      final n = ev['notification'] as Map<String, dynamic>?;
+      if (n != null) {
+        SalyaLocalNotifService.show(
+          title: (n['title'] as String?) ?? 'KYKTagram',
+          body: (n['body'] as String?) ?? '',
+        );
+      }
+    } else if (type == 'USER_BANNED') {
+      widget.api.clearSession().then((_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Hesabınız yasaklandı: ${ev['reason'] ?? ''}')),
+          );
+          widget.onLoggedOut();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    _realtime.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      FeedScreen(api: widget.api),
-      MenuScreen(api: widget.api),
-      ListingsScreen(api: widget.api),
-      GelScreen(api: widget.api),
+      FeedScreen(api: widget.api, realtime: _realtime),
+      MenuScreen(api: widget.api, realtime: _realtime),
+      ListingsScreen(api: widget.api, realtime: _realtime),
+      GelScreen(api: widget.api, realtime: _realtime),
       StudioScreen(
         api: widget.api,
         themeMode: widget.themeMode,
         onThemeChanged: widget.onThemeChanged,
         onLoggedOut: widget.onLoggedOut,
       ),
-      ProfileScreen(api: widget.api),
+      ProfileScreen(api: widget.api, realtime: _realtime),
     ];
 
     return Scaffold(

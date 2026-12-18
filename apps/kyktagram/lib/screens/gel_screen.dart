@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
-import 'extras_screens.dart';
+import 'profile_screen.dart';
 
 class GelScreen extends StatefulWidget {
   final SalyaApiClient api;
-  const GelScreen({super.key, required this.api});
+  final SalyaRealtimeClient? realtime;
+
+  const GelScreen({super.key, required this.api, this.realtime});
 
   @override
   State<GelScreen> createState() => _GelScreenState();
@@ -14,62 +17,107 @@ class GelScreen extends StatefulWidget {
 class _GelScreenState extends State<GelScreen> {
   List<dynamic> _events = [];
   bool _loading = true;
+  StreamSubscription? _wsSub;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _wsSub = widget.realtime?.events.listen((ev) {
+      if (ev['type'] == 'GEL_UPDATED') _load(silent: true);
+    });
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) setState(() => _loading = true);
     try {
       final res = await widget.api.get('/api/v1/gel');
-      setState(() => _events = (res['items'] as List?) ?? []);
-    } catch (_) {
+      if (mounted) setState(() => _events = (res['items'] as List?) ?? []);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _join(String id) async {
-    try {
-      await widget.api.post('/api/v1/gel/$id/join');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Katılım isteğin kurucuya gönderildi!')));
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
+  Future<void> _createEventSheet() async {
+    String cat = 'Halı Saha';
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final locCtrl = TextEditingController(text: 'Ahmet Bican KYK Bahçe');
+    final countCtrl = TextEditingController(text: '4');
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Yeni Gel Etkinliği', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: cat,
+                items: const ['Halı Saha', 'Okey / Masa Oyunu', 'Ders Çalışma', 'Koşu / Spor', 'Kahve / Sohbet', 'Diğer']
+                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                    .toList(),
+                onChanged: (v) => setSt(() => cat = v ?? cat),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Etkinlik Başlığı')),
+              const SizedBox(height: 8),
+              TextField(controller: locCtrl, decoration: const InputDecoration(labelText: 'Konum')),
+              const SizedBox(height: 8),
+              TextField(controller: countCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aranan Kişi Sayısı')),
+              const SizedBox(height: 8),
+              TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Açıklama')),
+              const SizedBox(height: 12),
+              SalyaButton(
+                label: 'Etkinliği Aç',
+                onPressed: () async {
+                  try {
+                    await widget.api.post('/api/v1/gel', {
+                      'category': cat,
+                      'title': titleCtrl.text.trim(),
+                      'description': descCtrl.text.trim(),
+                      'locationText': locCtrl.text.trim(),
+                      'neededCount': int.tryParse(countCtrl.text.trim()) ?? 4,
+                      'eventTime': DateTime.now().add(const Duration(hours: 3)).toIso8601String(),
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    _load();
+                  } catch (e) {
+                    if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Gel • Ekip Bul'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: () async {
-              final ok = await Navigator.push(context, MaterialPageRoute(builder: (_) => CreateGelScreen(api: widget.api)));
-              if (ok == true) _load();
-            },
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Gel (Etkinlik & Ekip)')),
+      floatingActionButton: FloatingActionButton(onPressed: _createEventSheet, child: const Icon(Icons.add)),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () => _load(),
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _events.isEmpty
-                ? const SalyaEmptyState(
-                    icon: Icons.groups_outlined,
-                    title: 'Aktif etkinlik yok',
-                    subtitle: 'Halı saha, okey, kahve veya ders çalışmak için ilk ilanı aç!',
-                  )
+                ? const SalyaEmptyState(icon: Icons.groups_outlined, title: 'Aktif etkinlik yok', subtitle: 'Halı saha, okey veya ders ekibi kurmak için + butonuna bas.')
                 : ListView.separated(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
                     itemCount: _events.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
@@ -79,28 +127,61 @@ class _GelScreenState extends State<GelScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                SalyaBadge(ev['category'] as String),
-                                Text('${ev['approved_count'] ?? 0} / ${ev['needed_count']} kişi',
-                                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                                SalyaBadge((ev['category'] as String?) ?? 'Etkinlik'),
+                                const Spacer(),
+                                Text('${ev['approved_count'] ?? 0} / ${ev['needed_count'] ?? 0} kişi', style: const TextStyle(fontWeight: FontWeight.w800)),
                               ],
                             ),
                             const SizedBox(height: 8),
-                            Text(ev['title'] as String, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                            Text((ev['title'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                            if ((ev['description'] as String?)?.isNotEmpty == true) Text(ev['description'] as String),
                             const SizedBox(height: 4),
-                            Text((ev['description'] as String?) ?? '', style: const TextStyle(fontSize: 13)),
-                            const SizedBox(height: 8),
-                            Text('Konum: ${ev['location_text']}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                            Text('Kurucu: @${ev['creator_username']}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                            Text('Konum: ${ev['location_text'] ?? ''}', style: const TextStyle(fontSize: 12)),
                             const SizedBox(height: 10),
-                            SizedBox(
-                              width: double.infinity,
-                              child: SalyaButton(
-                                label: ev['status'] == 'FULL' ? 'Kontenjan Dolu' : 'Katılım İsteği Gönder',
-                                outlined: ev['status'] == 'FULL',
-                                onPressed: ev['status'] == 'FULL' ? null : () => _join(ev['id'] as String),
-                              ),
+                            Row(
+                              children: [
+                                GestureDetector(
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ProfileScreen(
+                                        api: widget.api,
+                                        realtime: widget.realtime,
+                                        userIdOrUsername: (ev['creator_id'] as String?) ?? (ev['creator_username'] as String),
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      SalyaAvatar(
+                                        imageUrl: widget.api.resolveMediaUrl(ev['creator_avatar_url'] as String?),
+                                        fallbackText: (ev['creator_username'] as String?) ?? '?',
+                                        radius: 14,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text('@${ev['creator_username']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                    ],
+                                  ),
+                                ),
+                                const Spacer(),
+                                SalyaButton(
+                                  label: ev['status'] == 'FULL' ? 'Dolu' : 'Katıl',
+                                  outlined: true,
+                                  onPressed: ev['status'] == 'FULL'
+                                      ? null
+                                      : () async {
+                                          try {
+                                            await widget.api.post('/api/v1/gel/${ev['id']}/join');
+                                            if (mounted) {
+                                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Katılım isteğin kurucuya iletildi!')));
+                                            }
+                                          } catch (e) {
+                                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                          }
+                                        },
+                                ),
+                              ],
                             ),
                           ],
                         ),

@@ -2,23 +2,11 @@ const { getDb } = require('../db/database');
 const { generateId } = require('../utils/crypto');
 const { nowIso, getTurkeyDateKey, addHoursIso } = require('../utils/time');
 const { moderateText } = require('../moderation/engine');
+const { checkAntiSpam } = require('../moderation/antiSpam');
 const { processAndSaveImage, safeUnlink } = require('../media/processor');
 const { notifyUser, notifyAdmins } = require('../services/fcm');
+const { emitToUser, emitToAdmins, emitToAll } = require('../services/realtime');
 const { verifyRequestUser } = require('./authPlugin');
-
-// Aktif DM WebSocket bağlantıları: userId -> Set<socket>
-const dmSockets = new Map();
-
-function pushDmRealtime(userId, payload) {
-  const set = dmSockets.get(userId);
-  if (!set) return;
-  const msg = JSON.stringify(payload);
-  for (const sock of set) {
-    try {
-      if (sock.readyState === 1) sock.send(msg);
-    } catch {}
-  }
-}
 
 function enqueueModeration(db, { entityType, entityId, authorId, reasons, riskScore, snapshot }) {
   const qId = generateId('mod');
@@ -26,6 +14,7 @@ function enqueueModeration(db, { entityType, entityId, authorId, reasons, riskSc
     INSERT INTO moderation_queue (id, entity_type, entity_id, author_id, reason, risk_score, snapshot_json, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
   `).run(qId, entityType, entityId, authorId, reasons.join(', ') || 'RISK_THRESHOLD', riskScore, JSON.stringify(snapshot), nowIso());
+  emitToAdmins({ type: 'ADMIN_QUEUE_UPDATED', entityType, entityId });
   return qId;
 }
 
@@ -70,13 +59,12 @@ async function socialRoutes(fastify) {
     return reply.send({ items });
   });
 
-  // === POST OLUŞTURMA (GÜNLÜK 1 POST SINIRI + MAX 3 FOTO CAROUSEL + MODERASYON) ===
+  // === POST OLUŞTURMA (GÜNLÜK 1 POST SINIRI + MAX 3 FOTO + ANTI-SPAM + MODERASYON) ===
   fastify.post('/api/v1/posts', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
     const todayTr = getTurkeyDateKey();
 
-    // Günlük 1 post kontrolü (UTC+3)
     const already = db.prepare(`
       SELECT id FROM posts
       WHERE user_id = ? AND post_date_tr = ?
@@ -101,8 +89,7 @@ async function socialRoutes(fastify) {
           if (imageBuffers.length >= 3) {
             return reply.code(400).send({ error: 'Bir postta en fazla 3 fotoğraf paylaşabilirsiniz.' });
           }
-          const buf = await part.toBuffer();
-          imageBuffers.push(buf);
+          imageBuffers.push(await part.toBuffer());
         } else if (part.fieldname === 'caption') {
           caption = String(part.value || '');
         }
@@ -113,6 +100,11 @@ async function socialRoutes(fastify) {
 
     if (!caption.trim() && imageBuffers.length === 0) {
       return reply.code(400).send({ error: 'Post için en az bir metin veya fotoğraf gereklidir.' });
+    }
+
+    const spam = await checkAntiSpam(db, { userId: uid, ip: request.ip, actionType: 'POST', contentText: caption });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
     }
 
     const textMod = moderateText({ text: caption, userId: uid, allowHashtags: true });
@@ -169,6 +161,8 @@ async function socialRoutes(fastify) {
         entityType: 'POST',
         entityId: postId,
       });
+    } else {
+      emitToAll({ type: 'FEED_UPDATED', postId, action: 'CREATED' });
     }
 
     return reply.code(201).send({
@@ -180,7 +174,25 @@ async function socialRoutes(fastify) {
     });
   });
 
-  // === BEĞENİ (ÇİFT DOKUNUŞ) & BİLDİRİM GRUPLAMA ===
+  // === KENDİ POSTUNU SİL ===
+  fastify.delete('/api/v1/posts/:postId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const post = db.prepare('SELECT id, user_id FROM posts WHERE id = ?').get(request.params.postId);
+    if (!post) return reply.code(404).send({ error: 'Post bulunamadı.' });
+    if (post.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Bu gönderiyi silme yetkiniz yok.' });
+    }
+    const medias = db.prepare('SELECT file_path, thumb_path FROM post_media WHERE post_id = ?').all(post.id);
+    for (const m of medias) {
+      safeUnlink(m.file_path);
+      safeUnlink(m.thumb_path);
+    }
+    db.prepare("UPDATE posts SET moderation_status = 'DELETED_BY_USER', updated_at = ? WHERE id = ?").run(nowIso(), post.id);
+    emitToAll({ type: 'FEED_UPDATED', postId: post.id, action: 'DELETED' });
+    return reply.send({ ok: true });
+  });
+
+  // === BEĞENİ ===
   fastify.post('/api/v1/posts/:postId/like', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const { postId } = request.params;
@@ -229,7 +241,7 @@ async function socialRoutes(fastify) {
     return reply.send({ saved: true });
   });
 
-  // === YORUMLAR (FİLTRELİ) ===
+  // === YORUMLAR ===
   fastify.get('/api/v1/posts/:postId/comments', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
@@ -252,6 +264,11 @@ async function socialRoutes(fastify) {
     const body = String((request.body && request.body.body) || '').trim();
     if (!body) return reply.code(400).send({ error: 'Yorum boş olamaz.' });
 
+    const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'COMMENT', contentText: body });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+
     const post = db.prepare('SELECT id, user_id FROM posts WHERE id = ?').get(postId);
     if (!post) return reply.code(404).send({ error: 'Post bulunamadı.' });
     if (isBlockedBetween(db, request.user.id, post.user_id)) {
@@ -270,6 +287,7 @@ async function socialRoutes(fastify) {
 
     if (status === 'PUBLISHED') {
       db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(postId);
+      emitToAll({ type: 'FEED_UPDATED', postId, action: 'COMMENTED' });
       if (post.user_id !== request.user.id) {
         await notifyUser(db, {
           userId: post.user_id,
@@ -307,7 +325,7 @@ async function socialRoutes(fastify) {
     });
   });
 
-  // === 24 SAATLİK HİKAYELER (STORY — SADECE FOTOĞRAF, TTL 24 SAAT) ===
+  // === 24 SAATLİK HİKAYELER (STORY) ===
   fastify.get('/api/v1/stories', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
@@ -332,6 +350,11 @@ async function socialRoutes(fastify) {
     if (!request.isMultipart()) {
       return reply.code(400).send({ error: 'Hikaye için fotoğraf yüklemelisiniz.' });
     }
+    const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'STORY' });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+
     let caption = '';
     let buf = null;
     for await (const part of request.parts()) {
@@ -341,7 +364,12 @@ async function socialRoutes(fastify) {
     if (!buf) return reply.code(400).send({ error: 'Fotoğraf eksik.' });
 
     const textMod = moderateText({ text: caption, userId: request.user.id });
-    const img = await processAndSaveImage({ buffer: buf, category: 'stories', db });
+    let img;
+    try {
+      img = await processAndSaveImage({ buffer: buf, category: 'stories', db });
+    } catch (err) {
+      return reply.code(err.statusCode || 400).send({ error: err.message });
+    }
     const risk = Math.max(textMod.riskScore, img.nsfwResult.riskScore);
     const reasons = [...textMod.reasons, ...img.nsfwResult.reasons];
     const status = risk >= 0.6 ? 'PENDING_MODERATION' : 'PUBLISHED';
@@ -363,6 +391,8 @@ async function socialRoutes(fastify) {
         riskScore: risk,
         snapshot: { caption, url: img.url },
       });
+    } else {
+      emitToAll({ type: 'STORY_UPDATED', storyId: sId });
     }
     return reply.code(201).send({ id: sId, url: img.url, expiresAt, moderationStatus: status });
   });
@@ -386,7 +416,7 @@ async function socialRoutes(fastify) {
     `).all(like, like, uid, uid);
 
     const posts = db.prepare(`
-      SELECT p.id, p.caption, p.hashtags, p.likes_count, p.created_at, u.username, u.display_name
+      SELECT p.id, p.user_id, p.caption, p.hashtags, p.likes_count, p.created_at, u.username, u.display_name, u.avatar_url
       FROM posts p
       JOIN users u ON u.id = p.user_id
       WHERE p.moderation_status IN ('PUBLISHED', 'APPROVED')
@@ -399,19 +429,26 @@ async function socialRoutes(fastify) {
     return reply.send({ users, posts });
   });
 
-  // === ŞİKAYET ET (PANELTAGRAM'A DÜŞER) ===
+  // === ŞİKAYET ET (PANELTAGRAM'A ANLIK DÜŞER) ===
   fastify.post('/api/v1/reports', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const { entityType, entityId, reason } = request.body || {};
-    if (!['POST', 'COMMENT', 'LISTING', 'GEL', 'USER'].includes(entityType) || !entityId || !reason) {
+    const allowedTypes = ['POST', 'COMMENT', 'LISTING', 'GEL', 'USER', 'MENU_COMMENT', 'LOST_FOUND'];
+    if (!allowedTypes.includes(entityType) || !entityId || !reason) {
       return reply.code(400).send({ error: 'Şikayet türü, hedef kimlik ve neden zorunludur.' });
     }
     const db = getDb();
+    const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'REPORT' });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+
     const rId = generateId('rep');
     db.prepare(`
       INSERT INTO reports (id, reporter_id, entity_type, entity_id, reason, status, created_at)
       VALUES (?, ?, ?, ?, ?, 'OPEN', ?)
     `).run(rId, request.user.id, entityType, entityId, String(reason).slice(0, 300), nowIso());
 
+    emitToAdmins({ type: 'ADMIN_REPORT_NEW', reportId: rId, entityType, entityId });
     await notifyAdmins(db, {
       title: 'Yeni Kullanıcı Şikayeti',
       body: `@${request.user.username} bir ${entityType} içeriğini şikayet etti: ${String(reason).slice(0, 60)}`,
@@ -421,7 +458,7 @@ async function socialRoutes(fastify) {
     return reply.code(201).send({ id: rId, ok: true });
   });
 
-  // === ENGELLEME VE SUSTURMA (MUTE) ===
+  // === ENGELLEME VE SUSTURMA ===
   fastify.post('/api/v1/users/:targetId/block', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const { targetId } = request.params;
@@ -451,7 +488,7 @@ async function socialRoutes(fastify) {
   fastify.get('/api/v1/users/me/blocked', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const items = db.prepare(`
-      SELECT u.id, u.username, u.display_name, ub.created_at AS blocked_at
+      SELECT u.id, u.username, u.display_name, u.avatar_url, ub.created_at AS blocked_at
       FROM user_blocks ub JOIN users u ON u.id = ub.blocked_id
       WHERE ub.blocker_id = ?
       ORDER BY ub.created_at DESC
@@ -471,7 +508,6 @@ async function socialRoutes(fastify) {
       LIMIT 80
     `).all(request.user.id);
 
-    // Aynı group_key altındaki bildirimleri grupla ("@ali ve 3 kişi gönderini beğendi")
     const grouped = new Map();
     for (const r of rows) {
       if (!grouped.has(r.group_key)) {
@@ -506,7 +542,7 @@ async function socialRoutes(fastify) {
     return reply.send({ ok: true });
   });
 
-  // === DM (UYGULAMA İÇİ METİN MESAJLAŞMA — FİLTRELİ) ===
+  // === DM (ANLIK WEBSOCKET + ANTI-SPAM + SOHBET BAŞLATMA + KAÇIRILAN MESAJ SENKRONU) ===
   fastify.get('/api/v1/dm/threads', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
@@ -515,23 +551,54 @@ async function socialRoutes(fastify) {
         CASE WHEN t.user_a_id = ? THEN u2.id ELSE u1.id END AS peer_id,
         CASE WHEN t.user_a_id = ? THEN u2.username ELSE u1.username END AS peer_username,
         CASE WHEN t.user_a_id = ? THEN u2.display_name ELSE u1.display_name END AS peer_display_name,
-        (SELECT body FROM dm_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
+        CASE WHEN t.user_a_id = ? THEN u2.avatar_url ELSE u1.avatar_url END AS peer_avatar_url,
+        (SELECT body FROM dm_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+        (SELECT COUNT(*) FROM dm_messages m WHERE m.thread_id = t.id AND m.sender_id != ? AND m.is_read = 0) AS unread_count
       FROM dm_threads t
       JOIN users u1 ON u1.id = t.user_a_id
       JOIN users u2 ON u2.id = t.user_b_id
       WHERE t.user_a_id = ? OR t.user_b_id = ?
       ORDER BY t.last_message_at DESC
-    `).all(uid, uid, uid, uid, uid);
+    `).all(uid, uid, uid, uid, uid, uid, uid);
     return reply.send({ items: rows });
   });
 
+  // Profilden "Mesaj Gönder" butonu için sohbeti başlat veya mevcut olanı döndür
+  fastify.post('/api/v1/dm/start', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const { recipientId } = request.body || {};
+    if (!recipientId) return reply.code(400).send({ error: 'Alıcı kimliği gerekli.' });
+    if (recipientId === request.user.id) return reply.code(400).send({ error: 'Kendinizle sohbet başlatamazsınız.' });
+    const db = getDb();
+    if (isBlockedBetween(db, request.user.id, recipientId)) {
+      return reply.code(403).send({ error: 'Engelleme nedeniyle bu kullanıcıyla sohbet başlatılamaz.' });
+    }
+    const peer = db.prepare("SELECT id, username, display_name, avatar_url FROM users WHERE id = ? AND status = 'ACTIVE'").get(recipientId);
+    if (!peer) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+
+    const [a, b] = [request.user.id, recipientId].sort();
+    const now = nowIso();
+    let thread = db.prepare('SELECT id FROM dm_threads WHERE user_a_id = ? AND user_b_id = ?').get(a, b);
+    if (!thread) {
+      const tId = generateId('dmt');
+      db.prepare('INSERT INTO dm_threads (id, user_a_id, user_b_id, last_message_at, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(tId, a, b, now, now);
+      thread = { id: tId };
+    }
+    return reply.send({ threadId: thread.id, peer });
+  });
+
   fastify.post('/api/v1/dm/send', { preHandler: [verifyRequestUser] }, async (request, reply) => {
-    const { recipientId, body } = request.body || {};
+    const { recipientId, body, clientMessageId = null } = request.body || {};
     const text = String(body || '').trim();
     if (!recipientId || !text) return reply.code(400).send({ error: 'Alıcı ve mesaj metni gereklidir.' });
     if (recipientId === request.user.id) return reply.code(400).send({ error: 'Kendinize mesaj atamazsınız.' });
 
     const db = getDb();
+    const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'DM', contentText: text });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+
     if (isBlockedBetween(db, request.user.id, recipientId)) {
       return reply.code(403).send({ error: 'Engelleme nedeniyle bu kullanıcıya mesaj gönderilemez.' });
     }
@@ -560,8 +627,22 @@ async function socialRoutes(fastify) {
     db.prepare('INSERT INTO dm_messages (id, thread_id, sender_id, body, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)')
       .run(msgId, thread.id, request.user.id, text.slice(0, 600), now);
 
-    const payload = { id: msgId, threadId: thread.id, senderId: request.user.id, senderUsername: request.user.username, body: text, createdAt: now };
-    pushDmRealtime(recipientId, { type: 'DM_NEW', message: payload });
+    const payload = {
+      id: msgId,
+      clientMessageId,
+      threadId: thread.id,
+      thread_id: thread.id,
+      sender_id: request.user.id,
+      senderId: request.user.id,
+      sender_username: request.user.username,
+      senderUsername: request.user.username,
+      body: text.slice(0, 600),
+      created_at: now,
+      createdAt: now,
+    };
+
+    emitToUser(recipientId, { type: 'DM_NEW', message: payload });
+    emitToUser(request.user.id, { type: 'DM_NEW', message: payload });
 
     await notifyUser(db, {
       userId: recipientId,
@@ -583,16 +664,26 @@ async function socialRoutes(fastify) {
     if (!thread || (thread.user_a_id !== request.user.id && thread.user_b_id !== request.user.id)) {
       return reply.code(404).send({ error: 'Sohbet bulunamadı.' });
     }
-    const items = db.prepare(`
-      SELECT m.*, u.username AS sender_username
-      FROM dm_messages m JOIN users u ON u.id = m.sender_id
-      WHERE m.thread_id = ?
-      ORDER BY m.created_at ASC
-      LIMIT 100
-    `).all(thread.id);
+    const since = request.query.since ? String(request.query.since) : null;
+    const items = since
+      ? db.prepare(`
+          SELECT m.*, u.username AS sender_username
+          FROM dm_messages m JOIN users u ON u.id = m.sender_id
+          WHERE m.thread_id = ? AND m.created_at > ?
+          ORDER BY m.created_at ASC
+          LIMIT 150
+        `).all(thread.id, since)
+      : db.prepare(`
+          SELECT m.*, u.username AS sender_username
+          FROM dm_messages m JOIN users u ON u.id = m.sender_id
+          WHERE m.thread_id = ?
+          ORDER BY m.created_at ASC
+          LIMIT 150
+        `).all(thread.id);
+
     db.prepare('UPDATE dm_messages SET is_read = 1 WHERE thread_id = ? AND sender_id != ?').run(thread.id, request.user.id);
     return reply.send({ items });
   });
 }
 
-module.exports = { socialRoutes, dmSockets, enqueueModeration };
+module.exports = { socialRoutes, enqueueModeration };

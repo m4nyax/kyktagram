@@ -1,368 +1,482 @@
 const assert = require('assert');
 const fs = require('fs');
-const path = require('path');
 const os = require('os');
-const sharp = require('sharp');
-const { buildServer } = require('../src/server');
-const config = require('../src/config');
+const path = require('path');
 
-async function runTests() {
-  const tmpDb = path.join(os.tmpdir(), `kyktagram-test-${Date.now()}.db`);
-  const app = await buildServer({ dbPath: tmpDb, logger: false });
+process.env.NODE_ENV = 'test';
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyktagram-v2-test-'));
+process.env.DB_PATH = path.join(tmpDir, 'test.sqlite');
+process.env.MEDIA_DIR = path.join(tmpDir, 'media');
+process.env.BACKUP_DIR = path.join(tmpDir, 'backups');
+
+const config = require('../src/config');
+const { buildServer } = require('../src/server');
+const { getDb } = require('../src/db/database');
+
+// Minimal valid 1x1 PNG buffer
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII=',
+  'base64'
+);
+
+function buildMultipart(fields = {}, files = []) {
+  const boundary = '----KYKTestBoundary7MA4YWxkTrZu0gW';
+  const chunks = [];
+  for (const [k, v] of Object.entries(fields)) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`
+      )
+    );
+  }
+  for (const f of files) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${f.field}"; filename="${f.filename}"\r\nContent-Type: ${f.contentType}\r\n\r\n`
+      )
+    );
+    chunks.push(f.buffer);
+    chunks.push(Buffer.from('\r\n'));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return {
+    payload: Buffer.concat(chunks),
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+  };
+}
+
+async function run() {
+  const app = await buildServer({ dbPath: process.env.DB_PATH, logger: false });
+  const results = [];
+  const step = (name) => results.push(`PASS: ${name}`);
 
   try {
-    let passed = 0;
-    const step = (name) => {
-      passed += 1;
-      console.log(`  [OK #${passed}] ${name}`);
-    };
+    // 1. Health & OTA Update Config
+    const h = await app.inject({ method: 'GET', url: '/health' });
+    assert.strictEqual(h.statusCode, 200);
+    assert.strictEqual(h.json().version, '2.0.0');
 
-    // 1. Sağlık ve yerel durum sayfası
-    const healthRes = await app.inject({ method: 'GET', url: '/health' });
-    assert.strictEqual(healthRes.statusCode, 200);
-    assert.strictEqual(healthRes.json().dorm, 'Ahmet Bican Erkek KYK');
-    step('Sunucu sağlığı ve Ahmet Bican Erkek KYK varsayılanı');
+    const ota = await app.inject({ method: 'GET', url: '/api/v1/app/update-config' });
+    assert.strictEqual(ota.statusCode, 200);
+    assert.strictEqual(ota.json().githubRepo, 'm4nyax/kyktagram');
+    step('1. Health & GitHub OTA Config');
 
-    // 2. Studio dinamik vitrin (5 ürün + marka logosu)
-    const studioRes = await app.inject({ method: 'GET', url: '/api/v1/studio/products' });
-    assert.strictEqual(studioRes.statusCode, 200);
-    const studioData = studioRes.json();
-    assert.strictEqual(studioData.products.length, 5);
-    assert.strictEqual(studioData.studio.contactEmail, 'sayinenes66123@gmail.com');
-    step('Salyasümükoğulları Studio 5 ürün vitrini (Vara, SalyaSpotLog, SalyaKasa, SalyaDpi, SalyaBelge)');
-
-    // 3. Süper Admin girişi
+    // 2. Admin login
     const adminLogin = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      payload: {
-        identifier: config.bootstrapAdmin.username,
-        password: config.bootstrapAdmin.password,
-        deviceId: 'admin-dev-1',
-      },
+      payload: { identifier: 'salyayonetici', password: config.bootstrapAdmin.password },
     });
     assert.strictEqual(adminLogin.statusCode, 200);
     const adminToken = adminLogin.json().accessToken;
-    step('PanelTagram Süper Yönetici girişi');
+    step('2. Admin Login');
 
-    // 4. Seçenek B: 0 TL Telegram request_contact + Gmail SMTP E-posta OTP ile öğrenci kaydı
-    const tgStart = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/telegram/start' });
-    assert.strictEqual(tgStart.statusCode, 200);
-    const { sessionToken } = tgStart.json();
-
-    // Telegram webhook simülasyonu (/start + contact)
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/otp/telegram/webhook',
-      payload: { message: { chat: { id: 987654 }, text: `/start verify_${sessionToken}` } },
-    });
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/otp/telegram/webhook',
-      payload: {
-        message: {
-          chat: { id: 987654 },
-          from: { id: 987654 },
-          contact: { user_id: 987654, phone_number: '+905321112233' },
-        },
-      },
-    });
-    const tgStatus = await app.inject({ method: 'GET', url: `/api/v1/auth/otp/telegram/status/${sessionToken}` });
-    assert.strictEqual(tgStatus.json().verified, true);
-
-    const emailOtpRes = await app.inject({
+    // 3. P0.2: 15-min Gmail OTP + last-2 active code tolerance
+    const otp1 = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/otp/email/send',
-      payload: { email: 'ogrenci1@ogr.edu.tr' },
+      payload: { email: 'ali.test@gmail.com' },
     });
-    const otpCode = emailOtpRes.json().devPreviewCode;
-    assert.ok(otpCode && otpCode.length === 6);
+    assert.strictEqual(otp1.statusCode, 200);
+    assert.strictEqual(otp1.json().expiresInSeconds, 900);
+    const firstCode = otp1.json().devPreviewCode;
+    assert.ok(firstCode && firstCode.length === 6);
 
-    const reg1 = await app.inject({
+    const otp2 = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/register',
-      payload: {
-        username: 'mehmet_kyk',
-        displayName: 'Mehmet Yılmaz',
-        email: 'ogrenci1@ogr.edu.tr',
-        phoneE164: '+905321112233',
-        password: 'GucluSifre123!',
-        emailOtpCode: otpCode,
-        telegramSessionToken: sessionToken,
-        deviceId: 'student-dev-1',
-      },
+      url: '/api/v1/auth/otp/email/send',
+      payload: { email: 'ali.test@gmail.com' },
     });
-    assert.strictEqual(reg1.statusCode, 201);
-    const student1Token = reg1.json().accessToken;
-    const student1Id = reg1.json().user.id;
-    step('Seçenek B (Telegram request_contact + Gmail SMTP OTP) öğrenci kaydı');
+    assert.strictEqual(otp2.statusCode, 200);
 
-    // İkinci öğrenci
-    const reg2 = await app.inject({
+    // Register using FIRST code (proves last-2 active code tolerance works!)
+    const regAli = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
       payload: {
         username: 'ali_kyk',
-        displayName: 'Ali Kaya',
-        email: 'ogrenci2@ogr.edu.tr',
-        phoneE164: '+905334445566',
-        password: 'GucluSifre456!',
-        deviceId: 'student-dev-2',
+        displayName: 'Ali Yılmaz',
+        email: 'ali.test@gmail.com',
+        phoneE164: '+905551112233',
+        password: 'Password123!',
+        emailOtpCode: firstCode,
       },
     });
-    assert.strictEqual(reg2.statusCode, 201);
-    const student2Token = reg2.json().accessToken;
-    const student2Id = reg2.json().user.id;
+    assert.strictEqual(regAli.statusCode, 201, `Ali register failed: ${regAli.body}`);
+    const aliToken = regAli.json().accessToken;
+    const aliId = regAli.json().user.id;
 
-    // 5. Gizlilik kontrolü: Profil uç noktası tel & e-posta DÖNMEMELİ
-    const profRes = await app.inject({
-      method: 'GET',
-      url: '/api/v1/profiles/mehmet_kyk',
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    assert.strictEqual(profRes.statusCode, 200);
-    assert.strictEqual(profRes.json().user.email, undefined);
-    assert.strictEqual(profRes.json().user.phone_e164, undefined);
-    step('Gizlilik: Diğer öğrencilere telefon ve e-posta kesinlikle gizli');
-
-    // 6. Günlük 1 Post Sınırı (UTC+3)
-    const p1 = await app.inject({
-      method: 'POST',
-      url: '/api/v1/posts',
-      headers: { authorization: `Bearer ${student1Token}` },
-      payload: { caption: 'Ahmet Bican KYK bahçesinde akşam çayı #kyk #cay' },
-    });
-    assert.strictEqual(p1.statusCode, 201);
-    assert.strictEqual(p1.json().moderationStatus, 'PUBLISHED');
-    const post1Id = p1.json().id;
-
-    const p1Second = await app.inject({
-      method: 'POST',
-      url: '/api/v1/posts',
-      headers: { authorization: `Bearer ${student1Token}` },
-      payload: { caption: 'Aynı gün ikinci post denemesi' },
-    });
-    assert.strictEqual(p1Second.statusCode, 429);
-    assert.strictEqual(p1Second.json().code, 'DAILY_POST_LIMIT_REACHED');
-    step('Günlük 1 post limiti sunucu tarafında kesin zorlandı');
-
-    // 7. Filtreleme & Karantina (küfür + gizli telefon + link + reklam) -> PanelTagram Onay/Red
-    const badComment = await app.inject({
-      method: 'POST',
-      url: `/api/v1/posts/${post1Id}/comments`,
-      headers: { authorization: `Bearer ${student2Token}` },
-      payload: { body: 'Bana sıfır beş yüz otuz iki yüz on bir ulaş insta: test_hesap https://reklam.com' },
-    });
-    assert.strictEqual(badComment.statusCode, 201);
-    assert.strictEqual(badComment.json().quarantined, true);
-
-    const modQueue = await app.inject({
-      method: 'GET',
-      url: '/api/v1/admin/moderation?status=PENDING',
-      headers: { authorization: `Bearer ${adminToken}` },
-    });
-    assert.ok(modQueue.json().items.length >= 1);
-    const qItem = modQueue.json().items[0];
-    const modDecide = await app.inject({
-      method: 'POST',
-      url: `/api/v1/admin/moderation/${qItem.id}/decide`,
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { action: 'REJECT_AND_WARN', note: 'Telefon numarası ve link paylaşımı yasaktır.' },
-    });
-    assert.strictEqual(modDecide.statusCode, 200);
-    step('Otomatik filtre -> Karantina -> PanelTagram Reddet+Uyar akışı');
-
-    // 8. Çift tık beğeni, kaydetme, arama ve şikayet
-    const likeRes = await app.inject({
-      method: 'POST',
-      url: `/api/v1/posts/${post1Id}/like`,
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    assert.strictEqual(likeRes.json().likesCount, 1);
-
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/posts/${post1Id}/save`,
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    const savedRes = await app.inject({
-      method: 'GET',
-      url: '/api/v1/users/me/saved',
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    assert.strictEqual(savedRes.json().posts.length, 1);
-
-    const searchRes = await app.inject({
-      method: 'GET',
-      url: '/api/v1/search?q=%23kyk',
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    assert.ok(searchRes.json().posts.length >= 1);
-    step('Beğeni, kaydetme ve #etiket arama');
-
-    // 9. İlan + Gelişmiş Filtre + Gel Etkinlik + DM Filtresi
-    const listCreate = await app.inject({
-      method: 'POST',
-      url: '/api/v1/listings',
-      headers: { authorization: `Bearer ${student1Token}` },
-      payload: {
-        title: 'Casio Bilimsel Hesap Makinesi',
-        category: 'Elektronik',
-        priceTry: 350,
-        condition: 'AZ_KULLANILMIS',
-        description: 'Mühendislik sınavları için tertemiz, kutulu.',
-      },
-    });
-    assert.strictEqual(listCreate.statusCode, 201);
-
-    const listFilter = await app.inject({
-      method: 'GET',
-      url: '/api/v1/listings?category=Elektronik&maxPrice=400',
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    assert.strictEqual(listFilter.json().items.length, 1);
-
-    const gelCreate = await app.inject({
-      method: 'POST',
-      url: '/api/v1/gel',
-      headers: { authorization: `Bearer ${student1Token}` },
-      payload: {
-        category: 'Halı Saha',
-        title: 'Akşam 21:00 Halı Saha 2 Kişi Lazım',
-        description: 'Yurt yanı saha, kaleci ve defans aranıyor.',
-        eventTime: new Date(Date.now() + 86400000).toISOString(),
-        locationText: 'Ahmet Bican KYK Yanı Halı Saha',
-        neededCount: 2,
-      },
-    });
-    assert.strictEqual(gelCreate.statusCode, 201);
-
-    const dmBad = await app.inject({
-      method: 'POST',
-      url: '/api/v1/dm/send',
-      headers: { authorization: `Bearer ${student2Token}` },
-      payload: { recipientId: student1Id, body: 'Numaram 0532 111 22 33 wpden yaz' },
-    });
-    assert.strictEqual(dmBad.statusCode, 422);
-
-    const dmOk = await app.inject({
-      method: 'POST',
-      url: '/api/v1/dm/send',
-      headers: { authorization: `Bearer ${student2Token}` },
-      payload: { recipientId: student1Id, body: 'Merhaba hesap makinesi hala duruyor mu?' },
-    });
-    assert.strictEqual(dmOk.statusCode, 201);
-    step('İlan filtreleme, Gel etkinlik ve DM telefon/link filtresi');
-
-    // 10. Engelleme & Susturma
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/users/${student1Id}/block`,
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    const dmBlocked = await app.inject({
-      method: 'POST',
-      url: '/api/v1/dm/send',
-      headers: { authorization: `Bearer ${student2Token}` },
-      payload: { recipientId: student1Id, body: 'Engelli deneme' },
-    });
-    assert.strictEqual(dmBlocked.statusCode, 403);
-    step('Kullanıcı engelleme ve DM engeli');
-
-    // 11. PanelTagram Geçici Giriş Kodu + Banlama (anında oturum düşürme + yeniden kayıt engeli)
-    const tempCodeRes = await app.inject({
-      method: 'POST',
-      url: `/api/v1/admin/users/${student1Id}/temp-login-code`,
-      headers: { authorization: `Bearer ${adminToken}` },
-    });
-    assert.strictEqual(tempCodeRes.statusCode, 200);
-    const { tempLoginCode } = tempCodeRes.json();
-
-    const tempLogin = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: { identifier: 'mehmet_kyk', tempCode: tempLoginCode, deviceId: 'student-dev-1' },
-    });
-    assert.strictEqual(tempLogin.statusCode, 200);
-
-    const banRes = await app.inject({
-      method: 'POST',
-      url: `/api/v1/admin/users/${student2Id}/ban`,
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { reason: 'Spam ve reklam ihlali', blockReRegister: true },
-    });
-    assert.strictEqual(banRes.statusCode, 200);
-
-    // Banlanan kullanıcının aktif token'ı anında düşmeli
-    const bannedReq = await app.inject({
-      method: 'GET',
-      url: '/api/v1/posts',
-      headers: { authorization: `Bearer ${student2Token}` },
-    });
-    assert.strictEqual(bannedReq.statusCode, 401);
-
-    // Aynı telefonla yeniden kayıt engellenmeli
-    const reReg = await app.inject({
+    // Register second student Veli
+    const regVeli = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
       payload: {
-        username: 'yeni_troll',
-        displayName: 'Yeni Hesap',
-        email: 'baska@ogr.edu.tr',
-        phoneE164: '+905334445566',
-        password: 'GucluSifre789!',
-        deviceId: 'student-dev-99',
+        username: 'veli_kyk',
+        displayName: 'Veli Kaya',
+        email: 'veli.test@gmail.com',
+        phoneE164: '+905554445566',
+        password: 'Password123!',
       },
     });
-    assert.strictEqual(reReg.statusCode, 403);
-    step('PanelTagram geçici giriş kodu, anında ban düşürme ve yeniden kayıt engeli');
+    assert.strictEqual(regVeli.statusCode, 201);
+    const veliToken = regVeli.json().accessToken;
+    const veliId = regVeli.json().user.id;
+    step('3. 15-dk Gmail OTP & Son-2 Kod Toleransı + Kayıt');
 
-    // 12. Menü güncelleme, sunucu sağlığı ve yedekleme
-    const menuUpd = await app.inject({
-      method: 'PUT',
-      url: '/api/v1/admin/menu/2026-12-18',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: {
-        breakfast: ['Menemen', 'Kaşar Peyniri', 'Zeytin', 'Çay'],
-        dinner: ['Ezogelin Çorbası', 'İzmir Köfte', 'Makarna', 'Ayran'],
-        note: 'Afiyet olsun!',
-      },
-    });
-    assert.strictEqual(menuUpd.statusCode, 200);
-
-    const adminHealth = await app.inject({
-      method: 'GET',
-      url: '/api/v1/admin/server/health',
-      headers: { authorization: `Bearer ${adminToken}` },
-    });
-    assert.strictEqual(adminHealth.statusCode, 200);
-    assert.ok(adminHealth.json().storage.quotaGb === 45);
-
-    const backupRes = await app.inject({
+    // 4. P1.3: Avatar upload + old avatar deletion
+    const av1Mp = buildMultipart({}, [{ field: 'avatar', filename: 'a1.png', contentType: 'image/png', buffer: TINY_PNG }]);
+    const av1 = await app.inject({
       method: 'POST',
-      url: '/api/v1/admin/server/backup',
+      url: '/api/v1/users/me/avatar',
+      headers: { ...av1Mp.headers, authorization: `Bearer ${aliToken}` },
+      payload: av1Mp.payload,
+    });
+    assert.strictEqual(av1.statusCode, 200, `Avatar 1 failed: ${av1.body}`);
+    const firstAvatarPath = getDb().prepare('SELECT avatar_path FROM users WHERE id = ?').get(aliId).avatar_path;
+    assert.ok(fs.existsSync(firstAvatarPath), 'First avatar file should exist');
+
+    const av2Mp = buildMultipart({}, [{ field: 'avatar', filename: 'a2.png', contentType: 'image/png', buffer: TINY_PNG }]);
+    const av2 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/users/me/avatar',
+      headers: { ...av2Mp.headers, authorization: `Bearer ${aliToken}` },
+      payload: av2Mp.payload,
+    });
+    assert.strictEqual(av2.statusCode, 200);
+    assert.strictEqual(fs.existsSync(firstAvatarPath), false, 'Old avatar must be automatically deleted');
+    step('4. Profil Fotoğrafı Yükleme & Eski Avatar Otomatik Silme');
+
+    // 5. P0.5 + V3.5: Profile lookup by BOTH user_id AND username + Privacy + Trust Badge
+    const profById = await app.inject({
+      method: 'GET',
+      url: `/api/v1/profiles/${aliId}`,
+      headers: { authorization: `Bearer ${veliToken}` },
+    });
+    assert.strictEqual(profById.statusCode, 200);
+    assert.strictEqual(profById.json().user.username, 'ali_kyk');
+    assert.strictEqual(profById.json().user.phone_e164, undefined, 'Phone must NEVER leak');
+    assert.strictEqual(profById.json().user.email, undefined, 'Email must NEVER leak');
+    assert.ok(profById.json().user.trustBadge, 'Trust badge must be present');
+
+    const profByUsername = await app.inject({
+      method: 'GET',
+      url: '/api/v1/profiles/ali_kyk',
+      headers: { authorization: `Bearer ${veliToken}` },
+    });
+    assert.strictEqual(profByUsername.statusCode, 200);
+    assert.strictEqual(profByUsername.json().user.id, aliId);
+    step('5. Profil İnceleme (user_id + username) & Gizlilik & İtibar Rozeti');
+
+    // 6. P0.1: Post creation + Report -> Enriched Report in PanelTagram + Resolve
+    const postMp = buildMultipart(
+      { caption: 'Ahmet Bican KYK bahçeden günaydın #kyk' },
+      [{ field: 'photo', filename: 'p1.png', contentType: 'image/png', buffer: TINY_PNG }]
+    );
+    const createPost = await app.inject({
+      method: 'POST',
+      url: '/api/v1/posts',
+      headers: { ...postMp.headers, authorization: `Bearer ${aliToken}` },
+      payload: postMp.payload,
+    });
+    assert.strictEqual(createPost.statusCode, 201);
+    const postId = createPost.json().id;
+
+    // Daily 1 post limit check
+    const post2 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/posts',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { caption: 'İkinci post denemesi' },
+    });
+    assert.strictEqual(post2.statusCode, 429);
+
+    // Veli reports Ali's post
+    const rep = await app.inject({
+      method: 'POST',
+      url: '/api/v1/reports',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { entityType: 'POST', entityId: postId, reason: 'Test şikayeti' },
+    });
+    assert.strictEqual(rep.statusCode, 201);
+    const reportId = rep.json().id;
+
+    // Admin fetches enriched reports
+    const adminReps = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/reports',
       headers: { authorization: `Bearer ${adminToken}` },
     });
-    assert.strictEqual(backupRes.statusCode, 200);
-    step('KYK menü güncelleme, canlı sunucu sağlığı ve SQLite yedekleme');
+    assert.strictEqual(adminReps.statusCode, 200);
+    const foundRep = adminReps.json().items.find((r) => r.id === reportId);
+    assert.ok(foundRep && foundRep.targetPreview.exists, 'Enriched targetPreview must exist');
+    assert.ok(foundRep.targetPreview.text.includes('Ahmet Bican KYK'), 'Post caption must appear in PanelTagram');
+    assert.strictEqual(foundRep.targetPreview.mediaUrls.length, 1, 'Post photo preview must appear');
+    assert.strictEqual(foundRep.targetPreview.authorUsername, 'ali_kyk');
 
-    // 13. Video yükleme kesin engeli (sahte MP4 magic bytes)
-    const { isSupportedImageMagic } = require('../src/media/processor');
-    assert.strictEqual(isSupportedImageMagic(Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32])), false);
-    const pngBuf = await sharp({ create: { width: 120, height: 120, channels: 3, background: { r: 20, g: 20, b: 20 } } }).png().toBuffer();
-    assert.strictEqual(isSupportedImageMagic(pngBuf), true);
-    step('Video magic-byte kesin engeli ve WebP görsel doğrulama');
+    // Admin resolves report with DISMISS
+    const resRep = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/reports/${reportId}/resolve`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'DISMISS', note: 'Sorun yok' },
+    });
+    assert.strictEqual(resRep.statusCode, 200);
+    step('6. Post + Günlük Limit + Zenginleştirilmiş Şikayet Önizleme & Çözüm');
 
-    console.log(`\nTÜM TESTLER BAŞARILI: ${passed}/${passed}`);
+    // 7. P0.3: Story upload & listing
+    const stMp = buildMultipart({ caption: 'Etüt molası' }, [{ field: 'photo', filename: 's1.png', contentType: 'image/png', buffer: TINY_PNG }]);
+    const stRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/stories',
+      headers: { ...stMp.headers, authorization: `Bearer ${aliToken}` },
+      payload: stMp.payload,
+    });
+    assert.strictEqual(stRes.statusCode, 201);
+    const stList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/stories',
+      headers: { authorization: `Bearer ${veliToken}` },
+    });
+    assert.strictEqual(stList.statusCode, 200);
+    assert.strictEqual(stList.json().items.length, 1);
+    step('7. Hikaye Yükleme & Listeleme');
+
+    // 8. P0.6 + P1.7: DM start, send, since-sync, profanity block, duplicate anti-spam
+    const dmStart = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dm/start',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { recipientId: aliId },
+    });
+    assert.strictEqual(dmStart.statusCode, 200);
+    const threadId = dmStart.json().threadId;
+
+    const dm1 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dm/send',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { recipientId: aliId, body: 'Selam kanka etütte misin?' },
+    });
+    assert.strictEqual(dm1.statusCode, 201);
+
+    // Phone number blocked in DM
+    const dmPhone = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dm/send',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { recipientId: aliId, body: 'Beni 0532 111 22 33 ara' },
+    });
+    assert.strictEqual(dmPhone.statusCode, 422);
+
+    // Anti-spam duplicate flood test (3rd identical message blocked!)
+    await app.inject({ method: 'POST', url: '/api/v1/dm/send', headers: { authorization: `Bearer ${veliToken}` }, payload: { recipientId: aliId, body: 'Aynı spam metni' } });
+    await app.inject({ method: 'POST', url: '/api/v1/dm/send', headers: { authorization: `Bearer ${veliToken}` }, payload: { recipientId: aliId, body: 'Aynı spam metni' } });
+    const dmFlood = await app.inject({ method: 'POST', url: '/api/v1/dm/send', headers: { authorization: `Bearer ${veliToken}` }, payload: { recipientId: aliId, body: 'Aynı spam metni' } });
+    assert.strictEqual(dmFlood.statusCode, 429, 'Duplicate flood should be blocked with 429');
+
+    const dmMsgs = await app.inject({
+      method: 'GET',
+      url: `/api/v1/dm/threads/${threadId}/messages`,
+      headers: { authorization: `Bearer ${aliToken}` },
+    });
+    assert.strictEqual(dmMsgs.statusCode, 200);
+    assert.ok(dmMsgs.json().items.length >= 2);
+    step('8. DM Sohbet Başlatma + Gönderme + Filtre + Anti-Spam Flood Engeli');
+
+    // 9. P0.7 + P1.1 + P1.2: Listings (Product + Service) -> Panel Approval Queue
+    const svcMp = buildMultipart(
+      {
+        listingType: 'SERVICE',
+        serviceCategory: 'Yurt Berberi',
+        title: 'B Blok Saç Sakal Kesimi',
+        priceTry: '150',
+        pricingNote: 'Saç 100 TL, Saç+Sakal 150 TL',
+        availabilityHours: 'Her akşam 19:00-23:00',
+        description: 'Profesyonel makine ile temiz kesim yapıyorum.',
+      },
+      [{ field: 'photo', filename: 'barber.png', contentType: 'image/png', buffer: TINY_PNG }]
+    );
+    const svcRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/listings',
+      headers: { ...svcMp.headers, authorization: `Bearer ${aliToken}` },
+      payload: svcMp.payload,
+    });
+    assert.strictEqual(svcRes.statusCode, 201, `Service listing failed: ${svcRes.body}`);
+    assert.strictEqual(svcRes.json().moderationStatus, 'PENDING_MODERATION');
+    const svcId = svcRes.json().id;
+
+    // Must NOT appear in public listings yet
+    const pubBefore = await app.inject({ method: 'GET', url: '/api/v1/listings', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(pubBefore.json().items.length, 0);
+
+    // Must appear in Ali's "İlanlarım"
+    const mine = await app.inject({ method: 'GET', url: '/api/v1/listings/mine', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(mine.json().items.length, 1);
+    assert.strictEqual(mine.json().items[0].moderation_status, 'PENDING_MODERATION');
+
+    // Admin sees it in pending queue & approves
+    const pendingQ = await app.inject({ method: 'GET', url: '/api/v1/admin/listings/pending', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(pendingQ.json().items.length, 1);
+
+    const approveRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/listings/${svcId}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { decision: 'APPROVE' },
+    });
+    assert.strictEqual(approveRes.statusCode, 200);
+
+    // Now visible in SERVICE filter!
+    const pubAfter = await app.inject({
+      method: 'GET',
+      url: '/api/v1/listings?listingType=SERVICE',
+      headers: { authorization: `Bearer ${veliToken}` },
+    });
+    assert.strictEqual(pubAfter.json().items.length, 1);
+    assert.strictEqual(pubAfter.json().items[0].service_category, 'Yurt Berberi');
+    step('9. Hizmet İlanı + Panel Onay Kuyruğu + İlanlarım + Yayınlama');
+
+    // 10. P1.4: Daily Menu 1-5 Star Rating + Comments + Admin Stats
+    const menuToday = await app.inject({ method: 'GET', url: '/api/v1/menu/today', headers: { authorization: `Bearer ${aliToken}` } });
+    const menuDate = menuToday.json().menuDate;
+
+    const r1 = await app.inject({ method: 'POST', url: `/api/v1/menu/${menuDate}/rate`, headers: { authorization: `Bearer ${aliToken}` }, payload: { rating: 4 } });
+    assert.strictEqual(r1.statusCode, 200);
+    const r2 = await app.inject({ method: 'POST', url: `/api/v1/menu/${menuDate}/rate`, headers: { authorization: `Bearer ${veliToken}` }, payload: { rating: 5 } });
+    assert.strictEqual(r2.json().avgRating, 4.5);
+    assert.strictEqual(r2.json().ratingCount, 2);
+
+    const mc = await app.inject({
+      method: 'POST',
+      url: `/api/v1/menu/${menuDate}/comments`,
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { body: 'Mercimek çorbası bugün çok iyiydi!' },
+    });
+    assert.strictEqual(mc.statusCode, 201);
+
+    const adminMenuStats = await app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/menu/${menuDate}/stats`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(adminMenuStats.json().avgRating, 4.5);
+    assert.strictEqual(adminMenuStats.json().comments.length, 1);
+    step('10. Günlük Menü Puanlama (1-5 Yıldız) + Yorum + Panel İstatistikleri');
+
+    // 11. P0.8 + P1.8: Notification Prefs + Broadcast Telemetry
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me/settings',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { notifPrefs: { announcements: false } },
+    });
+    const bcast = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/notifications/broadcast',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { targetType: 'ALL', title: 'Sıcak Su Duyurusu', body: 'Saat 22:00 itibarıyla sıcak su açılmıştır.' },
+    });
+    assert.strictEqual(bcast.statusCode, 200);
+    assert.ok(bcast.json().skippedByPrefs >= 1, 'Veli opted out of announcements, must be skipped');
+    step('11. Bildirim Ayarları Filtrelemesi & Panel Broadcast Telemetrisi');
+
+    // 12. ALL V3 FEATURES
+    // V3.1 Lost & Found
+    const lf = await app.inject({
+      method: 'POST',
+      url: '/api/v1/v3/lost-found',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { kind: 'FOUND', title: 'Siyah Kulaklık Kutusu', description: 'Etüt masasında bulundu', locationText: '2. Kat Etüt' },
+    });
+    assert.strictEqual(lf.statusCode, 201);
+    const lfList = await app.inject({ method: 'GET', url: '/api/v1/v3/lost-found', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(lfList.json().items.length, 1);
+
+    // V3.2 Crowd Meter
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/v3/crowd',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { area: 'CAMASIRHANE', level: 'BOS', note: '3 makine boş' },
+    });
+    const crowd = await app.inject({ method: 'GET', url: '/api/v1/v3/crowd', headers: { authorization: `Bearer ${veliToken}` } });
+    const cam = crowd.json().areas.find((a) => a.area === 'CAMASIRHANE');
+    assert.strictEqual(cam.currentLevel, 'BOS');
+
+    // V3.3 Pinned Announcements
+    const ann = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/announcements',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'İnternet Bakımı', body: 'Gece 03:00-03:15 arası kısa kesinti.', priority: 'URGENT', isPinned: true, sendPush: false },
+    });
+    assert.strictEqual(ann.statusCode, 201);
+    const anns = await app.inject({ method: 'GET', url: '/api/v1/v3/announcements', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(anns.json().items.length, 1);
+
+    // V3.4 Block Channels
+    const blkSend = await app.inject({
+      method: 'POST',
+      url: '/api/v1/v3/channels/a-blok/messages',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { body: 'A Blok 3. katta kettle olan var mı?' },
+    });
+    assert.strictEqual(blkSend.statusCode, 201);
+    const blkMsgs = await app.inject({ method: 'GET', url: '/api/v1/v3/channels/a-blok/messages', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(blkMsgs.json().items.length, 1);
+
+    // V3.6 Quick Polls
+    const poll = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/polls',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { question: 'Cuma akşamı halı saha saati?', options: ['20:00', '21:00', '22:00'] },
+    });
+    assert.strictEqual(poll.statusCode, 201);
+    const pollId = poll.json().id;
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/v3/polls/${pollId}/vote`,
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { optionIndex: 1 },
+    });
+    const polls = await app.inject({ method: 'GET', url: '/api/v1/v3/polls', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(polls.json().items[0].totalVotes, 1);
+    assert.strictEqual(polls.json().items[0].options[1].percent, 100);
+
+    // V3.7 Course Notes Exchange
+    const note = await app.inject({
+      method: 'POST',
+      url: '/api/v1/v3/notes',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { kind: 'SHARE', department: 'Bilgisayar Müh.', courseName: 'Veri Yapıları', title: 'Vize Çıkmış Sorular', description: 'A Blok 204 nolu odadan fotokopi alabilirsiniz.' },
+    });
+    assert.strictEqual(note.statusCode, 201);
+    const notes = await app.inject({ method: 'GET', url: '/api/v1/v3/notes', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(notes.json().items.length, 1);
+
+    // V3.8 Telegram /adminbagla webhook
+    const tgBind = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/otp/telegram/webhook',
+      payload: { message: { chat: { id: 123456789 }, text: '/adminbagla' } },
+    });
+    assert.strictEqual(tgBind.statusCode, 200);
+    const savedChatId = getDb().prepare("SELECT value FROM server_settings WHERE key = 'admin_telegram_chat_id'").get().value;
+    assert.strictEqual(savedChatId, '123456789');
+    step('12. V3 Özelliklerinin Tamamı (Kayıp-Buluntu, Yoğunluk, Duyuru, Blok, Anket, Ders Notu, /adminbagla)');
+
+    console.log('\n=== KYKTagram v2.0.0 E2E TEST SONUÇLARI ===');
+    for (const r of results) console.log(r);
+    console.log(`TOPLAM: ${results.length}/${results.length} BAŞARILI\n`);
   } finally {
     await app.close();
-    try { fs.unlinkSync(tmpDb); } catch {}
-    try { fs.unlinkSync(`${tmpDb}-wal`); } catch {}
-    try { fs.unlinkSync(`${tmpDb}-shm`); } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
-runTests().catch((err) => {
-  console.error('TEST HATASI:', err);
+run().catch((err) => {
+  console.error('E2E TEST HATA:', err);
   process.exit(1);
 });

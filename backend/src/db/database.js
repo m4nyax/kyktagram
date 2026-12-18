@@ -1,9 +1,15 @@
 const fs = require('fs');
 const path = require('path');
-const Database = require('better-sqlite3');
 const config = require('../config');
 const { hashPassword, generateId } = require('../utils/crypto');
 const { nowIso, getTurkeyDateKey } = require('../utils/time');
+
+let Database = null;
+try {
+  Database = require('better-sqlite3');
+} catch {
+  Database = require('node:sqlite').DatabaseSync;
+}
 
 let dbInstance = null;
 
@@ -26,14 +32,16 @@ CREATE TABLE IF NOT EXISTS users (
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'BANNED')),
   ban_reason TEXT,
   ban_until TEXT,
+  restricted_until TEXT,
   dorm_name TEXT NOT NULL DEFAULT 'Ahmet Bican Erkek KYK',
   bio TEXT DEFAULT '',
   avatar_url TEXT,
+  avatar_path TEXT,
   email_verified INTEGER NOT NULL DEFAULT 0,
   phone_verified INTEGER NOT NULL DEFAULT 0,
   telegram_chat_id TEXT,
   fcm_token TEXT,
-  notif_prefs_json TEXT NOT NULL DEFAULT '{"likes":true,"comments":true,"gel":true,"listings":true,"dm":true,"announcements":true}',
+  notif_prefs_json TEXT NOT NULL DEFAULT '{"likes":true,"comments":true,"gel":true,"listings":true,"dm":true,"menu":true,"announcements":true}',
   theme_mode TEXT NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('light', 'dark')),
   temp_login_code_hash TEXT,
   temp_login_code_expires TEXT,
@@ -76,6 +84,17 @@ CREATE TABLE IF NOT EXISTS device_bans (
   created_at TEXT NOT NULL,
   UNIQUE(ban_type, identifier_hash)
 );
+
+CREATE TABLE IF NOT EXISTS spam_strikes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  ip TEXT NOT NULL DEFAULT 'unknown',
+  action_type TEXT NOT NULL,
+  content_hash TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_spam_user_action ON spam_strikes(user_id, action_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_spam_ip_action ON spam_strikes(ip, action_type, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS posts (
   id TEXT PRIMARY KEY,
@@ -152,15 +171,22 @@ CREATE INDEX IF NOT EXISTS idx_stories_active ON stories(moderation_status, expi
 CREATE TABLE IF NOT EXISTS listings (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  listing_type TEXT NOT NULL DEFAULT 'PRODUCT' CHECK (listing_type IN ('PRODUCT', 'SERVICE')),
+  service_category TEXT DEFAULT '',
+  pricing_note TEXT DEFAULT '',
+  availability_hours TEXT DEFAULT '',
   title TEXT NOT NULL,
   category TEXT NOT NULL,
   price_try INTEGER NOT NULL,
-  condition TEXT NOT NULL CHECK (condition IN ('SIFIR', 'AZ_KULLANILMIS', 'IYI', 'ORTA')),
+  condition TEXT NOT NULL CHECK (condition IN ('SIFIR', 'AZ_KULLANILMIS', 'IYI', 'ORTA', 'HIZMET')),
   description TEXT NOT NULL,
   dorm_location TEXT NOT NULL DEFAULT 'Ahmet Bican Erkek KYK',
   delivery_note TEXT DEFAULT 'Yurt içi elden teslim',
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SOLD', 'CLOSED')),
-  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED', 'DELETED_BY_USER', 'REMOVED_BY_ADMIN')),
+  moderation_status TEXT NOT NULL DEFAULT 'PENDING_MODERATION' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED', 'DELETED_BY_USER', 'REMOVED_BY_ADMIN')),
+  rejection_reason TEXT DEFAULT '',
+  reviewed_by TEXT,
+  reviewed_at TEXT,
   risk_score REAL NOT NULL DEFAULT 0,
   risk_reasons_json TEXT DEFAULT '[]',
   created_at TEXT NOT NULL,
@@ -238,7 +264,7 @@ CREATE TABLE IF NOT EXISTS dm_messages (
   is_read INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_dm_thread_msgs ON dm_messages(thread_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_dm_thread_msgs ON dm_messages(thread_id, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS daily_menus (
   id TEXT PRIMARY KEY,
@@ -249,6 +275,28 @@ CREATE TABLE IF NOT EXISTS daily_menus (
   updated_by TEXT REFERENCES users(id),
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS menu_ratings (
+  id TEXT PRIMARY KEY,
+  menu_date TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(menu_date, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_menu_ratings_date ON menu_ratings(menu_date);
+
+CREATE TABLE IF NOT EXISTS menu_comments (
+  id TEXT PRIMARY KEY,
+  menu_date TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED', 'REMOVED_BY_ADMIN')),
+  risk_score REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_menu_comments_date ON menu_comments(menu_date, moderation_status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS studio_products (
   id TEXT PRIMARY KEY,
@@ -266,7 +314,7 @@ CREATE TABLE IF NOT EXISTS studio_products (
 
 CREATE TABLE IF NOT EXISTS moderation_queue (
   id TEXT PRIMARY KEY,
-  entity_type TEXT NOT NULL CHECK (entity_type IN ('POST', 'COMMENT', 'LISTING', 'GEL', 'STORY', 'PROFILE_BIO', 'REPORT')),
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('POST', 'COMMENT', 'LISTING', 'GEL', 'STORY', 'MENU_COMMENT', 'LOST_FOUND', 'NOTE_EXCHANGE')),
   entity_id TEXT NOT NULL,
   author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   reason TEXT NOT NULL,
@@ -283,10 +331,14 @@ CREATE INDEX IF NOT EXISTS idx_mod_queue_status ON moderation_queue(status, crea
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY,
   reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  entity_type TEXT NOT NULL CHECK (entity_type IN ('POST', 'COMMENT', 'LISTING', 'GEL', 'USER')),
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('POST', 'COMMENT', 'LISTING', 'GEL', 'USER', 'MENU_COMMENT', 'LOST_FOUND')),
   entity_id TEXT NOT NULL,
   reason TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'RESOLVED', 'DISMISSED')),
+  resolved_by TEXT REFERENCES users(id),
+  resolution_action TEXT,
+  resolution_note TEXT,
+  resolved_at TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -317,55 +369,147 @@ CREATE TABLE IF NOT EXISTS notifications (
   is_read INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_notifs_user ON notifications(user_id, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS admin_audit_logs (
-  id TEXT PRIMARY KEY,
-  admin_id TEXT NOT NULL REFERENCES users(id),
-  action TEXT NOT NULL,
-  target_type TEXT,
-  target_id TEXT,
-  details_json TEXT DEFAULT '{}',
-  created_at TEXT NOT NULL
-);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS server_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id TEXT PRIMARY KEY,
+  admin_id TEXT NOT NULL REFERENCES users(id),
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  details_json TEXT DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+-- === V3 TABLOLARI ===
+
+CREATE TABLE IF NOT EXISTS lost_found (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('LOST', 'FOUND')),
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  location_text TEXT NOT NULL,
+  photo_url TEXT,
+  photo_path TEXT,
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'RESOLVED', 'ARCHIVED')),
+  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED')),
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lf_open ON lost_found(status, moderation_status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS crowd_reports (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  area TEXT NOT NULL CHECK (area IN ('CAMASIRHANE', 'ETUT', 'YEMEKHANE', 'SPOR')),
+  level TEXT NOT NULL CHECK (level IN ('BOS', 'ORTA', 'DOLU')),
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_crowd_area_time ON crowd_reports(area, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS dorm_announcements (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'NORMAL' CHECK (priority IN ('NORMAL', 'URGENT')),
+  is_pinned INTEGER NOT NULL DEFAULT 1,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS block_channels (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS block_messages (
+  id TEXT PRIMARY KEY,
+  channel_slug TEXT NOT NULL REFERENCES block_channels(slug) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_block_msgs ON block_messages(channel_slug, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS dorm_polls (
+  id TEXT PRIMARY KEY,
+  question TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  expires_at TEXT,
+  created_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dorm_poll_votes (
+  poll_id TEXT NOT NULL REFERENCES dorm_polls(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option_index INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (poll_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS note_exchanges (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('SHARE', 'REQUEST')),
+  department TEXT NOT NULL,
+  course_name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED')),
+  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_open ON note_exchanges(status, moderation_status, created_at DESC);
 `;
 
 const INITIAL_STUDIO_PRODUCTS = [
   {
     slug: 'vara',
     name: 'Vara',
-    tagline: 'Kişisel Kütüphane, Okuma & Vara AI',
-    description: 'Kitap, manga ve çizgi roman kütüphanesi; barkod/ISBN ve OCR alıntı tarama, 12 stüdyo ortam sesi, PDF okuyucu, aralıklı tekrar kartları ve çevrimdışı Vara AI asistanı.',
+    tagline: 'Çevrimdışı Kitap, Manga & Çizgi Roman Kütüphanesi',
+    description:
+      'Barkod/ISBN tarama, OCR alıntı okuma, 12 stüdyo ortam sesi, PDF okuyucu, aralıklı tekrar ve çevrimdışı Vara AI asistanı ile kişisel okuma evreni.',
     icon_url: '/static/studio/vara.jpg',
     sort_order: 1,
   },
   {
     slug: 'salyaspotlog',
     name: 'SalyaSpotLog',
-    tagline: 'Müzik & Dinleme Günlüğü',
-    description: 'Dinleme geçmişinizi ve müzik alışkanlıklarınızı takip edin; favori parçalarınızı ve dinleme istatistiklerinizi sade siyah-beyaz arayüzde görüntüleyin.',
+    tagline: 'Müzik Dinleme Geçmişi & Alışkanlık Günlüğü',
+    description:
+      'Spotify dinleme alışkanlıklarını, en çok çalınan sanatçıları ve saatlik müzik istatistiklerini sade monokrom arayüzde takip eden kişisel müzik günlüğü.',
     icon_url: '/static/studio/salyaspotlog.jpg',
     sort_order: 2,
   },
   {
     slug: 'salyakasa',
     name: 'SalyaKasa',
-    tagline: 'Gelir, Gider & Bütçe Takibi',
-    description: 'Çoklu hesap yönetimi, kategori harcama limitleri, tekrarlayan faturalar, hedef takibi ve canlı grafiklerle cihaz içi gizli finans yöneticisi.',
+    tagline: 'Kişisel Gelir, Gider, Bütçe & Hedef Takibi',
+    description:
+      'Öğrenci bütçesi, çoklu hesap, kategori limitleri, fatura hatırlatıcıları ve canlı harcama grafikleriyle tamamen cihaz içi finans yönetimi.',
     icon_url: '/static/studio/salyakasa.jpg',
     sort_order: 3,
   },
   {
     slug: 'salyadpi',
     name: 'SalyaDpi',
-    tagline: 'Yerel VPN, DoH & Reklam Engelleyici',
-    description: 'Yerel VPN tüneli, şifreli DNS (DoH), DPI yönetimi ve kategorili reklam/izleyici engelleyici ile hızlı ve kesintisiz internet erişimi.',
+    tagline: 'Yerel VPN Tüneli, Şifreli DNS (DoH) & Reklam Engelleyici',
+    description:
+      'Cihaz içi yerel VPN mimarisi, şifreli DNS (DoH), operatöre uyumlu bağlantı profilleri ve kategorili reklam/izleyici engelleme motoru.',
     icon_url: '/static/studio/salyadpi.jpg',
     sort_order: 4,
   },
@@ -373,11 +517,34 @@ const INITIAL_STUDIO_PRODUCTS = [
     slug: 'salyabelge',
     name: 'SalyaBelge',
     tagline: 'Kişisel Belge Kasası & Dosya Yöneticisi',
-    description: 'Önemli kimlik, yurt, okul ve kişisel belgelerinizi kategorize ederek tamamen cihazınızda düzenli ve güvende tutan belge kasası.',
+    description:
+      'Önemli kimlik, yurt, okul ve kişisel belgelerinizi kategorize ederek tamamen cihazınızda düzenli ve güvende tutan belge kasası.',
     icon_url: '/static/studio/salyabelge.jpg',
     sort_order: 5,
   },
 ];
+
+function safeAlter(db, sql) {
+  try {
+    db.exec(sql);
+  } catch {}
+}
+
+function runMigrations(db) {
+  safeAlter(db, 'ALTER TABLE users ADD COLUMN restricted_until TEXT');
+  safeAlter(db, 'ALTER TABLE users ADD COLUMN avatar_path TEXT');
+  safeAlter(db, "ALTER TABLE listings ADD COLUMN listing_type TEXT NOT NULL DEFAULT 'PRODUCT'");
+  safeAlter(db, "ALTER TABLE listings ADD COLUMN service_category TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE listings ADD COLUMN pricing_note TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE listings ADD COLUMN availability_hours TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE listings ADD COLUMN rejection_reason TEXT DEFAULT ''");
+  safeAlter(db, 'ALTER TABLE listings ADD COLUMN reviewed_by TEXT');
+  safeAlter(db, 'ALTER TABLE listings ADD COLUMN reviewed_at TEXT');
+  safeAlter(db, 'ALTER TABLE reports ADD COLUMN resolved_by TEXT');
+  safeAlter(db, 'ALTER TABLE reports ADD COLUMN resolution_action TEXT');
+  safeAlter(db, 'ALTER TABLE reports ADD COLUMN resolution_note TEXT');
+  safeAlter(db, 'ALTER TABLE reports ADD COLUMN resolved_at TEXT');
+}
 
 function initDatabase(customDbPath = null) {
   const dbPath = customDbPath || config.paths.dbPath;
@@ -387,6 +554,7 @@ function initDatabase(customDbPath = null) {
 
   const db = new Database(dbPath);
   db.exec(SCHEMA_SQL);
+  runMigrations(db);
   seedInitialData(db);
   dbInstance = db;
   return db;
@@ -395,7 +563,6 @@ function initDatabase(customDbPath = null) {
 function seedInitialData(db) {
   const now = nowIso();
 
-  // 1. Varsayılan sunucu ayarları
   const insertSetting = db.prepare(
     'INSERT OR IGNORE INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)'
   );
@@ -407,12 +574,15 @@ function seedInitialData(db) {
     ['default_dorm', config.defaultDorm],
     ['last_backup_at', ''],
     ['last_cleanup_at', ''],
+    ['github_repo', 'm4nyax/kyktagram'],
+    ['min_required_version_kyktagram', '1.0.0'],
+    ['min_required_version_paneltagram', '1.0.0'],
+    ['admin_telegram_chat_id', ''],
   ];
   for (const [k, v] of defaultSettings) {
     insertSetting.run(k, v, now);
   }
 
-  // 2. İlk Süper Admin
   const existingAdmin = db
     .prepare("SELECT id FROM users WHERE role = 'SUPER_ADMIN' LIMIT 1")
     .get();
@@ -437,7 +607,6 @@ function seedInitialData(db) {
     );
   }
 
-  // 3. Salyasümükoğulları Studio 5 Ürün Vitrini
   const insertProduct = db.prepare(`
     INSERT OR IGNORE INTO studio_products
       (id, slug, name, tagline, description, icon_url, sort_order, is_active, updated_at)
@@ -456,7 +625,16 @@ function seedInitialData(db) {
     );
   }
 
-  // 4. Bugünün örnek KYK Menüsü (PanelTagram'dan anında değiştirilebilir)
+  const insertChannel = db.prepare(
+    'INSERT OR IGNORE INTO block_channels (id, slug, name, description, sort_order) VALUES (?, ?, ?, ?, ?)'
+  );
+  const defaultChannels = [
+    ['chn_a', 'a-blok', 'A Blok', 'A Blok öğrenci sohbeti ve hızlı yardımlaşma', 1],
+    ['chn_b', 'b-blok', 'B Blok', 'B Blok öğrenci sohbeti ve hızlı yardımlaşma', 2],
+    ['chn_ortak', 'ortak-alan', 'Ortak Alan & Bahçe', 'Tüm yurt genel duyuru, soru ve sohbet kanalı', 3],
+  ];
+  for (const c of defaultChannels) insertChannel.run(...c);
+
   const today = getTurkeyDateKey();
   db.prepare(`
     INSERT OR IGNORE INTO daily_menus (id, menu_date, breakfast_json, dinner_json, note, updated_at)
