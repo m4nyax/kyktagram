@@ -21,6 +21,7 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
   bool _loading = true;
   Map<String, dynamic> _config = {};
   Map<String, dynamic>? _onDutyStaff;
+  Map<String, dynamic>? _weeklyQuota;
   List<dynamic> _slots = [];
   List<dynamic> _myBookings = [];
   List<dynamic> _lostItems = [];
@@ -52,6 +53,7 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
         setState(() {
           _config = (res['config'] as Map<String, dynamic>?) ?? {};
           _onDutyStaff = res['onDutyStaff'] as Map<String, dynamic>?;
+          _weeklyQuota = res['weeklyQuotaStatus'] as Map<String, dynamic>?;
           _slots = (res['slots'] as List?) ?? [];
           _myBookings = (res['myBookings'] as List?) ?? [];
           _lostItems = (res['lostItems'] as List?) ?? [];
@@ -295,9 +297,9 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                 if (_myBookings.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   
-              if (_data?['weeklyQuotaStatus'] is Map) ...[
+              if (_weeklyQuota != null) ...[
                 Builder(builder: (context) {
-                  final qs = Map<String, dynamic>.from(_data!['weeklyQuotaStatus'] as Map);
+                  final qs = _weeklyQuota!;
                   final canBook = qs['canBook'] != false;
                   final msg = (qs['message'] ?? '').toString();
                   return Container(
@@ -428,7 +430,7 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                           if (hasMine)
                             const SalyaBadge('Senin Sıran', inverted: true)
                           else if (freeW > 0 || freeD > 0)
-                            SalyaButton(label: (_data?['weeklyQuotaStatus']?['canBook'] == false) ? 'Haftalık Hak Doldu' : 'Randevu Al', onPressed: (isClosed || _data?['weeklyQuotaStatus']?['canBook'] == false) ? null : () => _openBookSheet(sl))
+                            SalyaButton(label: (_weeklyQuota?['canBook'] == false) ? 'Haftalık Hak Doldu' : 'Randevu Al', onPressed: (isClosed || _weeklyQuota?['canBook'] == false) ? null : () => _openBookSheet(sl))
                           else
                             SalyaButton(label: 'Yedek Sıra', outlined: true, onPressed: () => _joinWaitlist(sl['startTime'] as String)),
                         ],

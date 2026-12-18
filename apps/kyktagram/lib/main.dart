@@ -120,7 +120,7 @@ class _MainShellState extends State<MainShell> {
       showSalyaUpdateDialog(
         context,
         api: widget.api,
-        currentVersion: '2.8.0',
+        currentVersion: '2.9.0',
         appKeyword: 'kyktagram',
         silentIfUpToDate: true,
       );
@@ -135,6 +135,7 @@ class _MainShellState extends State<MainShell> {
         SalyaLocalNotifService.show(
           title: (n['title'] as String?) ?? 'KYKTagram',
           body: (n['body'] as String?) ?? '',
+          notificationId: (n['notification_id'] ?? n['id'])?.toString(),
         );
       }
     } else if (type == 'USER_BANNED') {

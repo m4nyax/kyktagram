@@ -223,6 +223,7 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
   bool _loading = true;
   Map<String, dynamic> _data = {};
   List<dynamic> _items = [];
+  SalyaRealtimeClient? _realtime;
 
   @override
   void initState() {
@@ -232,6 +233,12 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
     _realtime!.events.listen((ev) {
       if (ev['type'] == 'V3_UPDATED' && mounted) _load();
     });
+  }
+
+  @override
+  void dispose() {
+    _realtime?.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {

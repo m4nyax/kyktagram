@@ -145,6 +145,7 @@ class StaffHomeScreen extends StatefulWidget {
 
 class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProviderStateMixin {
   late TabController _tab;
+  SalyaRealtimeClient? _realtime;
   bool _loading = true;
   bool _onDuty = false;
   int _selectedDay = -1;
@@ -169,10 +170,16 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     super.initState();
     _tab = TabController(length: 3, vsync: this);
     _load();
+    _realtime = SalyaRealtimeClient(widget.api)..connect();
+    _realtime!.events.listen((ev) {
+      if (ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY' && mounted) _load();
+    });
+    SalyaPushService.syncToken(api: widget.api, appName: 'camasirhane');
   }
 
   @override
   void dispose() {
+    _realtime?.dispose();
     _tab.dispose();
     super.dispose();
   }
