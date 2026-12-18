@@ -170,27 +170,15 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
                             // Fotoğraf Galerisi (Büyütülebilir Lightbox)
                             if (urls.isNotEmpty) ...[
-                              SizedBox(
+                              SalyaPhotoCarousel(
+                                imageUrls: urls,
                                 height: 300,
-                                child: PageView.builder(
-                                  itemCount: urls.length,
-                                  itemBuilder: (_, idx) => GestureDetector(
-                                    onTap: () => SalyaPhotoLightbox.open(
-                                      context,
-                                      imageUrls: urls,
-                                      initialIndex: idx,
-                                      caption: p['caption'] as String?,
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: Image.network(
-                                        urls[idx],
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, size: 42)),
-                                      ),
-                                    ),
-                                  ),
+                                borderRadius: 12,
+                                onTapImage: (idx) => SalyaPhotoLightbox.open(
+                                  context,
+                                  imageUrls: urls,
+                                  initialIndex: idx,
+                                  caption: p['caption'] as String?,
                                 ),
                               ),
                               if (urls.length > 1)

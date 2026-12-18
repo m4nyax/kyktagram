@@ -128,21 +128,7 @@ class _SalyaPhotoLightboxState extends State<SalyaPhotoLightbox> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    if (widget.imageUrls.length > 1)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black87,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                        child: Text(
-                          '${_currentIndex + 1} / ${widget.imageUrls.length}',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                        ),
-                      )
-                    else
-                      const SizedBox.shrink(),
+                    const SizedBox.shrink(),
                     IconButton(
                       style: IconButton.styleFrom(backgroundColor: Colors.black87),
                       icon: const Icon(Icons.close, color: Colors.white),
@@ -152,6 +138,25 @@ class _SalyaPhotoLightboxState extends State<SalyaPhotoLightbox> {
                 ),
               ),
             ),
+            if (widget.imageUrls.length > 1)
+              Positioned(
+                right: 16,
+                bottom: 24,
+                child: SafeArea(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.black87,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: Text(
+                      '${_currentIndex + 1}/${widget.imageUrls.length}',
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
             if (widget.caption != null && widget.caption!.trim().isNotEmpty)
               Positioned(
                 left: 16,

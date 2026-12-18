@@ -159,64 +159,30 @@ class _ListingsScreenState extends State<ListingsScreen> {
               children: [
                 const Text('Yeni İlan Oluştur (Panel Onaylı)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'PRODUCT', label: Text('Ürün Satışı')),
-                    ButtonSegment(value: 'SERVICE', label: Text('Hizmet / İş İlanı')),
-                  ],
-                  selected: {listingType},
-                  onSelectionChanged: (s) => setSt(() => listingType = s.first),
+                DropdownButtonFormField<String>(
+                  value: category,
+                  decoration: const InputDecoration(labelText: 'Ürün Kategorisi'),
+                  items: _productCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                  onChanged: (v) => setSt(() => category = v ?? category),
                 ),
-                const SizedBox(height: 10),
-                if (listingType == 'PRODUCT') ...[
-                  DropdownButtonFormField<String>(
-                    value: category,
-                    decoration: const InputDecoration(labelText: 'Ürün Kategorisi'),
-                    items: _productCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                    onChanged: (v) => setSt(() => category = v ?? category),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    value: condition,
-                    decoration: const InputDecoration(labelText: 'Durum'),
-                    items: const [
-                      DropdownMenuItem(value: 'SIFIR', child: Text('Sıfır')),
-                      DropdownMenuItem(value: 'AZ_KULLANILMIS', child: Text('Az Kullanılmış')),
-                      DropdownMenuItem(value: 'IYI', child: Text('İyi')),
-                      DropdownMenuItem(value: 'ORTA', child: Text('Orta')),
-                    ],
-                    onChanged: (v) => setSt(() => condition = v ?? condition),
-                  ),
-                ] else ...[
-                  DropdownButtonFormField<String>(
-                    value: serviceCategory,
-                    decoration: const InputDecoration(labelText: 'Hizmet Türü'),
-                    items: _serviceCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                    onChanged: (v) => setSt(() => serviceCategory = v ?? serviceCategory),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(controller: pricingNoteCtrl, decoration: const InputDecoration(labelText: 'Tarife Notu (örn: Saç 100 TL, Sakal 50 TL)')),
-                  const SizedBox(height: 8),
-                  TextField(controller: hoursCtrl, decoration: const InputDecoration(labelText: 'Müsait Saatler (örn: Akşam 19:00-23:00)')),
-                ],
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: condition,
+                  decoration: const InputDecoration(labelText: 'Durum'),
+                  items: const [
+                    DropdownMenuItem(value: 'SIFIR', child: Text('Sıfır')),
+                    DropdownMenuItem(value: 'AZ_KULLANILMIS', child: Text('Az Kullanılmış')),
+                    DropdownMenuItem(value: 'IYI', child: Text('İyi')),
+                    DropdownMenuItem(value: 'ORTA', child: Text('Orta')),
+                  ],
+                  onChanged: (v) => setSt(() => condition = v ?? condition),
+                ),
                 const SizedBox(height: 8),
                 TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Başlık')),
                 const SizedBox(height: 8),
-                TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Fiyat / Başlangıç Ücreti (TL)')),
+                TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Fiyat (TL)')),
                 const SizedBox(height: 8),
-                if (listingType == 'PRODUCT') ...[
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Takas / Değiş-Tokuş Açık', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                    value: isSwap,
-                    onChanged: (v) => setSt(() => isSwap = v),
-                  ),
-                  if (isSwap)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: TextField(controller: swapWantedCtrl, decoration: const InputDecoration(labelText: 'Ne ile takas edersin? (örn: Masa lambası, kitap)')),
-                    ),
-                ],
+
                 TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Açıklama (Telefon numarası veya link yasaktır)')),
                 const SizedBox(height: 10),
                 Row(
@@ -249,17 +215,13 @@ class _ListingsScreenState extends State<ListingsScreen> {
                           await widget.api.postMultipart(
                             '/api/v1/listings',
                             fields: {
-                              'listingType': listingType,
-                              'category': listingType == 'SERVICE' ? 'Hizmet / İş' : category,
-                              'serviceCategory': listingType == 'SERVICE' ? serviceCategory : '',
-                              'pricingNote': pricingNoteCtrl.text.trim(),
-                              'availabilityHours': hoursCtrl.text.trim(),
-                              'condition': listingType == 'SERVICE' ? 'HIZMET' : condition,
+                              'listingType': 'PRODUCT',
+                              'category': category,
+                              'condition': condition,
                               'title': titleCtrl.text.trim(),
                               'priceTry': priceCtrl.text.trim().isEmpty ? '0' : priceCtrl.text.trim(),
                               'description': descCtrl.text.trim(),
-                              'isSwap': isSwap ? 'true' : 'false',
-                              'swapWanted': isSwap ? swapWantedCtrl.text.trim() : '',
+                              'isSwap': 'false',
                             },
                             imageFiles: photos,
                             fileField: 'photos',
@@ -297,7 +259,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('İlanlar & Hizmetler'),
+        title: const Text('İlanlar'),
         actions: [
           TextButton.icon(
             onPressed: _showMyListings,
@@ -341,31 +303,11 @@ class _ListingsScreenState extends State<ListingsScreen> {
                     _load();
                   },
                 ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Hizmet / İş İlanları'),
-                  selected: _typeFilter == 'SERVICE',
-                  onSelected: (_) {
-                    setState(() => _typeFilter = 'SERVICE');
-                    _load();
-                  },
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Takas'),
-                  selected: _typeFilter == 'SWAP',
-                  onSelected: (_) {
-                    setState(() {
-                      _typeFilter = 'SWAP';
-                      _serviceCatFilter = '';
-                    });
-                    _load();
-                  },
-                ),
+
               ],
             ),
           ),
-          if (_typeFilter == 'SERVICE')
+          if (false)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
@@ -424,9 +366,9 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                   Row(
                                     children: [
                                       SalyaBadge(isService ? (l['service_category'] as String? ?? 'Hizmet') : (l['category'] as String? ?? 'Ürün')),
-                                      if (l['is_swap'] == 1 || l['is_swap'] == true) ...[const SizedBox(width: 6), const SalyaBadge('TAKAS')],
+                                      
                                       const Spacer(),
-                                      Text((l['is_swap'] == 1 && (l['price_try'] ?? 0) == 0) ? 'TAKASLIK' : '${l['price_try'] ?? 0} TL', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                                      Text('${l['price_try'] ?? 0} TL', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                                     ],
                                   ),
                                   const SizedBox(height: 8),
@@ -447,18 +389,11 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                   ],
                                   if (urls.isNotEmpty) ...[
                                     const SizedBox(height: 10),
-                                    SizedBox(
+                                    SalyaPhotoCarousel(
+                                      imageUrls: urls,
                                       height: 180,
-                                      child: PageView.builder(
-                                        itemCount: urls.length,
-                                        itemBuilder: (_, idx) => GestureDetector(
-                                          onTap: () => SalyaPhotoLightbox.open(context, imageUrls: urls, initialIndex: idx, caption: l['title'] as String?),
-                                          child: ClipRRect(
-                                            borderRadius: BorderRadius.circular(10),
-                                            child: Image.network(urls[idx], width: double.infinity, fit: BoxFit.cover),
-                                          ),
-                                        ),
-                                      ),
+                                      borderRadius: 10,
+                                      onTapImage: (idx) => SalyaPhotoLightbox.open(context, imageUrls: urls, initialIndex: idx, caption: l['title'] as String?),
                                     ),
                                   ],
                                   const SizedBox(height: 10),

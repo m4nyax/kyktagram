@@ -562,27 +562,15 @@ class _FeedScreenState extends State<FeedScreen> {
                               ),
                               if (fullUrls.isNotEmpty) ...[
                                 const SizedBox(height: 10),
-                                SizedBox(
+                                SalyaPhotoCarousel(
+                                  imageUrls: fullUrls,
                                   height: 250,
-                                  child: PageView.builder(
-                                    itemCount: fullUrls.length,
-                                    itemBuilder: (_, idx) => GestureDetector(
-                                      onTap: () => SalyaPhotoLightbox.open(
-                                        context,
-                                        imageUrls: fullUrls,
-                                        initialIndex: idx,
-                                        caption: p['caption'] as String?,
-                                      ),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: Image.network(
-                                          fullUrls[idx],
-                                          width: double.infinity,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
-                                        ),
-                                      ),
-                                    ),
+                                  borderRadius: 12,
+                                  onTapImage: (idx) => SalyaPhotoLightbox.open(
+                                    context,
+                                    imageUrls: fullUrls,
+                                    initialIndex: idx,
+                                    caption: p['caption'] as String?,
                                   ),
                                 ),
                                 if (fullUrls.length > 1)

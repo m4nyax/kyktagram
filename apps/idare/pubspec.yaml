@@ -1,0 +1,27 @@
+name: idare
+description: KYK Yurt İdaresi Yönetim Uygulaması — Salyasümükoğulları Studio (v2.7.0)
+version: 2.7.0+1
+publish_to: none
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+  flutter: '>=3.16.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  salya_ui_kit:
+    path: ../../packages/salya_ui_kit
+  salya_core:
+    path: ../../packages/salya_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logos/
+    - assets/sounds/

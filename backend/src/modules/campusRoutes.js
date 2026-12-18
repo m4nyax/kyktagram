@@ -59,17 +59,9 @@ async function campusRoutes(fastify) {
     ];
     const params = [uid, uid];
 
-    if (swapOnly === 'true' || swapOnly === '1') {
-      where.push('l.is_swap = 1');
-    }
-    if (listingType && ['PRODUCT', 'SERVICE'].includes(String(listingType).toUpperCase())) {
-      where.push('l.listing_type = ?');
-      params.push(String(listingType).toUpperCase());
-    }
-    if (serviceCategory) {
-      where.push('l.service_category = ?');
-      params.push(serviceCategory);
-    }
+    // v2.7.0 Yasal Temizlik: Yalnızca ürün ilanları listelenir (Hizmet/İş ve Takas kapalı)
+    where.push("l.listing_type = 'PRODUCT'");
+    where.push('l.is_swap = 0');
     if (category) {
       where.push('l.category = ?');
       params.push(category);
@@ -108,7 +100,7 @@ async function campusRoutes(fastify) {
 
     const mediaStmt = db.prepare('SELECT id, url, thumb_url, sort_order FROM listing_media WHERE listing_id = ? ORDER BY sort_order ASC');
     return reply.send({
-      serviceCategories: SERVICE_CATEGORIES,
+      serviceCategories: [],
       items: rows.map((r) => ({ ...r, saved_by_me: Boolean(r.saved_by_me), media: mediaStmt.all(r.id) })),
     });
   });
@@ -149,19 +141,29 @@ async function campusRoutes(fastify) {
       fields = request.body || {};
     }
 
-    const listingType = String(fields.listingType || 'PRODUCT').toUpperCase() === 'SERVICE' ? 'SERVICE' : 'PRODUCT';
-    const serviceCategory = listingType === 'SERVICE' ? String(fields.serviceCategory || 'Diğer Hizmet').trim() : '';
+    // v2.7.0 Yasal Temizlik: Hizmet / İş ve Takas ilanları reddedilir
+    const rawType = String(fields.listingType || 'PRODUCT').toUpperCase();
+    const rawCond = String(fields.condition || 'IYI').toUpperCase();
+    const rawSwap = fields.isSwap === true || fields.isSwap === 'true' || fields.isSwap === '1' || fields.isSwap === 1;
+    if (rawType === 'SERVICE' || rawCond === 'HIZMET') {
+      return reply.code(400).send({ error: 'Hizmet / İş ilanları yasal uyumluluk nedeniyle kaldırılmıştır.' });
+    }
+    if (rawSwap) {
+      return reply.code(400).send({ error: 'Takas ilanları yasal uyumluluk nedeniyle kaldırılmıştır.' });
+    }
+    const listingType = 'PRODUCT';
+    const serviceCategory = '';
     const pricingNote = String(fields.pricingNote || '').trim().slice(0, 120);
     const availabilityHours = String(fields.availabilityHours || '').trim().slice(0, 120);
     const title = String(fields.title || '').trim();
-    const category = listingType === 'SERVICE' ? 'Hizmet / İş' : String(fields.category || '').trim();
+    const category = String(fields.category || '').trim();
     const priceTry = fields.priceTry !== undefined && fields.priceTry !== '' ? Math.max(0, Math.round(Number(fields.priceTry))) : 0;
-    const condition = listingType === 'SERVICE' ? 'HIZMET' : String(fields.condition || 'IYI').toUpperCase();
+    const condition = ['SIFIR', 'AZ_KULLANILMIS', 'IYI', 'ORTA'].includes(rawCond) ? rawCond : 'IYI';
     const description = String(fields.description || '').trim();
     const dormLocation = String(fields.dormLocation || config.defaultDorm).trim();
-    const deliveryNote = String(fields.deliveryNote || (listingType === 'SERVICE' ? 'Yurt içi randevu' : 'Yurt içi elden teslim')).trim();
-    const isSwap = (fields.isSwap === true || fields.isSwap === 'true' || fields.isSwap === '1' || fields.isSwap === 1) ? 1 : 0;
-    const swapWanted = isSwap ? String(fields.swapWanted || '').trim().slice(0, 120) : '';
+    const deliveryNote = String(fields.deliveryNote || 'Yurt içi elden teslim').trim();
+    const isSwap = 0;
+    const swapWanted = '';
 
     if (!title || !category || !description) {
       return reply.code(400).send({ error: 'Başlık, kategori ve açıklama zorunludur.' });

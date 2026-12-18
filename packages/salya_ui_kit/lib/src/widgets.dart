@@ -303,3 +303,80 @@ class SalyaMiniBarChart extends StatelessWidget {
     );
   }
 }
+
+/// Çoklu fotoğraflarda sağ alt köşede anlık güncellenen monokrom sayaç rozeti (ör. 1/3)
+class SalyaPhotoCarousel extends StatefulWidget {
+  final List<String> imageUrls;
+  final double height;
+  final double borderRadius;
+  final void Function(int index)? onTapImage;
+
+  const SalyaPhotoCarousel({
+    super.key,
+    required this.imageUrls,
+    this.height = 250,
+    this.borderRadius = 12,
+    this.onTapImage,
+  });
+
+  @override
+  State<SalyaPhotoCarousel> createState() => _SalyaPhotoCarouselState();
+}
+
+class _SalyaPhotoCarouselState extends State<SalyaPhotoCarousel> {
+  int _current = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.imageUrls.length;
+    if (total == 0) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: widget.height,
+      child: Stack(
+        children: [
+          PageView.builder(
+            itemCount: total,
+            onPageChanged: (i) => setState(() => _current = i),
+            itemBuilder: (_, idx) => GestureDetector(
+              onTap: widget.onTapImage != null ? () => widget.onTapImage!(idx) : null,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(widget.borderRadius),
+                child: Image.network(
+                  widget.imageUrls[idx],
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, size: 36)),
+                ),
+              ),
+            ),
+          ),
+          if (total > 1)
+            Positioned(
+              right: 10,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: cs.onSurface.withOpacity(0.86),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: cs.surface.withOpacity(0.35)),
+                  ),
+                  child: Text(
+                    '${_current + 1}/$total',
+                    style: TextStyle(
+                      color: cs.surface,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
