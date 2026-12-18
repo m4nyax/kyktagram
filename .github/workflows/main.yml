@@ -60,7 +60,6 @@ jobs:
           ks_pass = os.environ.get('SALYA_KEYSTORE_PASS', '')
           res_dir = os.path.join(app_dir, 'android/app/src/main/res')
 
-          # 1. AndroidManifest.xml izinleri + varsayılan FCM kanalı
           manifest = os.path.join(app_dir, 'android/app/src/main/AndroidManifest.xml')
           if os.path.exists(manifest):
               m = open(manifest, 'r', encoding='utf-8').read()
@@ -77,7 +76,6 @@ jobs:
                   m = m.replace('</application>', meta, 1)
               open(manifest, 'w', encoding='utf-8').write(m)
 
-          # 2. Özel Bildirim Sesi (res/raw/kyktagram_notify.wav)
           sound_src = os.path.join(app_dir, 'assets/sounds/kyktagram_notify.wav')
           if os.path.exists(sound_src):
               raw_dir = os.path.join(res_dir, 'raw')
@@ -85,7 +83,6 @@ jobs:
               shutil.copy(sound_src, os.path.join(raw_dir, 'kyktagram_notify.wav'))
               print(f"[OK] Özel bildirim sesi eklendi: {raw_dir}/kyktagram_notify.wav")
 
-          # 3. Resmi Siyah-Beyaz Bina+K Launcher İkonları (mdpi-xxxhdpi + Adaptive Icon)
           logo_candidates = [
               os.path.join(app_dir, 'assets/logos/kyktagram_logo.jpg'),
               os.path.join(app_dir, 'assets/logos/studio_logo.jpg'),
@@ -112,7 +109,6 @@ jobs:
                   resized = sq.resize((px, px), Image.Resampling.LANCZOS)
                   resized.save(os.path.join(out_dir, 'ic_launcher.png'), 'PNG')
 
-              # Adaptive Icon Foreground (432x432, güvenli %18 padding -> kesilme/taşma olmaz)
               fg_size = 432
               inner = int(fg_size * 0.64)
               fg_canvas = Image.new('RGBA', (fg_size, fg_size), (0, 0, 0, 0))
@@ -139,7 +135,6 @@ jobs:
               )
               print(f"[OK] Bina+K Adaptive Launcher ikonları üretildi: {logo_src}")
 
-          # 4. Android 12+ Beyaz Parlamasız Monokrom Native Splash (styles.xml + launch_background.xml)
           for sub in ['drawable', 'drawable-v21']:
               lb_path = os.path.join(res_dir, sub, 'launch_background.xml')
               if os.path.exists(lb_path):
@@ -163,7 +158,6 @@ jobs:
                       )
                   open(st_path, 'w', encoding='utf-8').write(st)
 
-          # 5. Kalıcı Release İmza (SALYA_KEYSTORE_BASE64)
           if has_ks and os.path.exists('/tmp/salya-release.jks'):
               shutil.copy('/tmp/salya-release.jks', os.path.join(app_dir, 'android/app/salya-release.jks'))
               kp = os.path.join(app_dir, 'android/key.properties')
@@ -171,7 +165,6 @@ jobs:
                   f"storePassword={ks_pass}\nkeyPassword={ks_pass}\nkeyAlias=salya_release\nstoreFile=salya-release.jks\n"
               )
 
-          # 6. Gradle minSdk 24 + coreLibraryDesugaring + release signing
           for gf in glob.glob(os.path.join(app_dir, 'android/app/build.gradle*')):
               g = open(gf, 'r', encoding='utf-8').read()
               is_kts = gf.endswith('.kts')
@@ -218,70 +211,4 @@ jobs:
                           'if (keystorePropertiesFile.exists()) { keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }\n\n'
                       )
                       g = prop_header + g
-                      signing_block = (
-                          'signingConfigs {\n'
-                          '        release {\n'
-                          '            keyAlias keystoreProperties["keyAlias"]\n'
-                          '            keyPassword keystoreProperties["keyPassword"]\n'
-                          '            storeFile file(keystoreProperties["storeFile"])\n'
-                          '            storePassword keystoreProperties["storePassword"]\n'
-                          '        }\n'
-                          '    }\n\n    '
-                      )
-                      g = re.sub(r'(buildTypes\s*\{)', signing_block + r'\1', g, count=1)
-                      g = g.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release')
-
-              open(gf, 'w', encoding='utf-8').write(g)
-          EOF
-
-      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v2.5.0)
-        env:
-          SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
-        run: |
-          cd apps/kyktagram
-          flutter create . --platforms=android --org com.salyasumukogullari --project-name kyktagram
-          python3 /tmp/patch_android.py .
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v2.5.0.apk
-
-      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v2.5.0)
-        env:
-          SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
-        run: |
-          cd apps/paneltagram
-          flutter create . --platforms=android --org com.salyasumukogullari --project-name paneltagram
-          python3 /tmp/patch_android.py .
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v2.5.0.apk
-
-      - name: KYKTagram APK Artifact Yükle
-        uses: actions/upload-artifact@v4
-        with:
-          name: KYKTagram-v2.5.0-APK
-          path: KYKTagram-v2.5.0.apk
-
-      - name: PanelTagram APK Artifact Yükle
-        uses: actions/upload-artifact@v4
-        with:
-          name: PanelTagram-v2.5.0-APK
-          path: PanelTagram-v2.5.0.apk
-
-      - name: GitHub Releases OTA Sürümü Yayınla (v2.5.0)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v2.5.0
-          name: KYKTagram & PanelTagram v2.5.0
-          body: |
-            ## KYKTagram Ekosistemi v2.5.0 (Salyasümükoğulları Studio)
-            - **Çamaşır Saatleri & Periyot Yönetimi**: Görevli panelinden periyot ekleme, düzenleme, aktif/pasif yapma, silme ve çakışma (`409`) kontrolü; KYKTagram takvimine anlık yansıma.
-            - **Çamaşırhanede Unutulan Eşya Bildirimi**: Makine seçimi (son kullanan öğrenci otomatik tespiti), eşya türü + açıklama + fotoğraf, özel veya genel FCM + uygulama içi bildirim ve "Teslim Edildi" ile disk temizliği.
-            - **"Profil Bulunamadı" Kökten Çözüm**: `@username`, büyük/küçük harf, `user_id` ve `me` desteği; ağ hatasında gerçek hata + Tekrar Dene butonu.
-            - **6 Tür Kullanıcı İçerik Silme Yetkisi**: Post, Post Yorumu, Hikaye, İlan, Gel Etkinliği ve Menü Yorumunda onaylı kalıcı silme, `403` sahiplik koruması ve otomatik disk medya temizliği.
-            - **Marka Kimliği**: Resmi Siyah-Beyaz Bina+K Adaptive Launcher ikonu, 60fps Bina+K birleşimli animasyonlu açılış ekranı (Android 12+ beyaz parlamasız) ve `kyktagram_default_sound_v2` versiyonlu özel bildirim sesi (`kyktagram_notify.wav`).
-          files: |
-            KYKTagram-v2.5.0.apk
-            PanelTagram-v2.5.0.apk
+                      signing_
