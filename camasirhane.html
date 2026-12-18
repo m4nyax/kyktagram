@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KYKTagram · Çamaşırhane Görevli Takvimi</title>
+<style>
+  body{margin:0;background:#0a0a0a;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box}
+  .box{max-width:420px;width:100%;border:1px solid #333;border-radius:14px;padding:26px;text-align:center;background:#121212}
+  h1{font-size:18px;letter-spacing:1px;margin:0 0 8px}
+  p{font-size:13px;color:#aaa;margin:0 0 16px}
+  a{display:inline-block;padding:10px 18px;border-radius:8px;background:#fff;color:#000;font-weight:800;text-decoration:none;font-size:13px}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>KYKTAGRAM // ÇAMAŞIRHANE</h1>
+  <p id="msg">Güncel sunucu adresi bulunuyor, takvim ekranına yönlendiriliyorsunuz...</p>
+  <div id="fallback"></div>
+</div>
+<script>
+fetch('./server.json?t=' + Date.now(), { cache: 'no-store' })
+  .then(r => r.json())
+  .then(cfg => {
+    const base = String(cfg.apiBaseUrl || cfg.url || '').replace(/\/+$/, '');
+    if (!base) throw new Error('Sunucu adresi bulunamadı.');
+    const target = base + '/camasirhane-ekrani';
+    document.getElementById('fallback').innerHTML = '<a href="' + target + '">Otomatik açılmazsa buraya dokun</a>';
+    window.location.replace(target);
+  })
+  .catch(() => {
+    document.getElementById('msg').textContent = 'Sunucu adresi şu an okunamadı. Lütfen birkaç saniye sonra sayfayı yenileyin.';
+  });
+</script>
+</body>
+</html>
