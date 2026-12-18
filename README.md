@@ -22,12 +22,12 @@ Büyük sunucu maliyetlerine veya karmaşık arayüzlere yaslanmak yerine; yüks
 
 | Ürün | Açıklama |
 | :--- | :--- |
-| **KYKTagram & PanelTagram** | GSB KYK öğrencileri için sosyal paylaşım, ilan, etkinlik (*Gel*), günlük menü ve çamaşırhane yönetim ekosistemi. |
-| **Vara** | Salyasümükoğulları Studio ekosisteminin özgün yazılım ürünü. |
-| **SalyaSpotLog** | Salyasümükoğulları Studio ekosisteminin özgün yazılım ürünü. |
-| **SalyaKasa** | Salyasümükoğulları Studio ekosisteminin özgün yazılım ürünü. |
-| **SalyaDpi** | Salyasümükoğulları Studio ekosisteminin özgün yazılım ürünü. |
-| **SalyaBelge** | Salyasümükoğulları Studio ekosisteminin özgün yazılım ürünü. |
+| **KYKTagram & PanelTagram** | GSB KYK öğrencileri için sosyal paylaşım, ikinci el/hizmet ilanları, etkinlik (*Gel*), günlük menü puanlama ve çamaşırhane yönetim ekosistemi. |
+| **Vara** | Günlük takip, kontrol ve pratik kullanım için geliştirilen sade, hızlı ve reklamsız yardımcı uygulama. |
+| **SalyaSpotLog** | Kullanım, dinleme ve aktivite geçmişini düzenli biçimde kayıt altına alıp incelemeye yarayan hafif log ve takip aracı. |
+| **SalyaKasa** | Kişisel bütçe, gelir-gider ve önemli kayıtları tek noktada düzenli ve güvenli biçimde yönetmek için tasarlanan dijital kasa uygulaması. |
+| **SalyaDpi** | Ağ ve DPI yapılandırmasını pratik şekilde yöneterek daha akıcı ve kesintisiz bağlantı deneyimi sunan ağ aracı. |
+| **SalyaBelge** | Belgeleri ve dokümanları hızlıca oluşturma, düzenleme ve tek yerden düzenli biçimde yönetme uygulaması. |
 
 ---
 
