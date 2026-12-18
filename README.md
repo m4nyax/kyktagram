@@ -4,9 +4,7 @@
 
 **Sade tasarım. Sıfır gereksiz yük. Gerçek sorunlara pratik çözümler.**
 
-[https://img.shields.io/badge/Tasar%C4%B1m-Siyah%20%26%20Beyaz-000000?style=flat-square]
-[https://img.shields.io/badge/Ekosistem-Mobil%20%26%20Web-111111?style=flat-square]
-[https://img.shields.io/badge/Geli%C5%9Ftirme-Aktif-222222?style=flat-square]
+`Tasarım: Siyah & Beyaz` &nbsp;•&nbsp; `Platform: Mobil & Web` &nbsp;•&nbsp; `Durum: Aktif Geliştirme`
 
 </div>
 
