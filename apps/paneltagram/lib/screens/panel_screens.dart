@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import '../services/update_dialog.dart';
+import 'panel_super_admin.dart';
+import 'panel_v23_screens.dart';
 
 class PanelLoginScreen extends StatefulWidget {
   final SalyaApiClient api;
@@ -71,9 +73,25 @@ class _PanelLoginScreenState extends State<PanelLoginScreen> {
             ),
             const SizedBox(height: 12),
             const Text('PanelTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v2.0', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v2.2', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
             const SizedBox(height: 24),
-            TextField(controller: _serverCtrl, decoration: const InputDecoration(labelText: 'Sunucu Adresi (Cloudflare Tunnel URL)')),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _serverCtrl, decoration: const InputDecoration(labelText: 'Sunucu Adresi (Otomatik Keşif)'))),
+                const SizedBox(width: 6),
+                IconButton.outlined(
+                  tooltip: 'Güncel adresi otomatik bul',
+                  icon: const Icon(Icons.sync),
+                  onPressed: () async {
+                    final found = await widget.api.discoverServerUrl(apply: true);
+                    if (mounted && found != null) {
+                      _serverCtrl.text = found;
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Canlı sunucu adresi otomatik güncellendi!')));
+                    }
+                  },
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'Yönetici Kullanıcı Adı')),
             const SizedBox(height: 12),
@@ -107,17 +125,18 @@ class _PanelModerationTabState extends State<PanelModerationTab> with SingleTick
   List<dynamic> _reports = [];
   List<dynamic> _pendingListings = [];
   List<dynamic> _modQueue = [];
+  List<dynamic> _pendingConfessions = [];
   bool _loading = true;
   StreamSubscription? _wsSub;
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
+    _tabCtrl = TabController(length: 4, vsync: this);
     _load();
     _wsSub = widget.realtime?.events.listen((ev) {
       final t = ev['type'];
-      if (t == 'ADMIN_QUEUE_UPDATED' || t == 'ADMIN_REPORT_NEW' || t == 'ADMIN_REPORT_UPDATED' || t == 'ADMIN_LISTING_PENDING') {
+      if (t == 'ADMIN_QUEUE_UPDATED' || t == 'ADMIN_REPORT_NEW' || t == 'ADMIN_REPORT_UPDATED' || t == 'ADMIN_LISTING_PENDING' || t == 'ADMIN_CONFESSION_PENDING') {
         _load(silent: true);
       }
     });
@@ -130,12 +149,14 @@ class _PanelModerationTabState extends State<PanelModerationTab> with SingleTick
         widget.api.get('/api/v1/admin/reports'),
         widget.api.get('/api/v1/admin/listings/pending'),
         widget.api.get('/api/v1/admin/moderation'),
+        widget.api.get('/api/v1/admin/confessions/pending'),
       ]);
       if (mounted) {
         setState(() {
           _reports = (res[0]['items'] as List?) ?? [];
           _pendingListings = (res[1]['items'] as List?) ?? [];
           _modQueue = (res[2]['items'] as List?) ?? [];
+          _pendingConfessions = (res[3]['items'] as List?) ?? [];
         });
       }
     } catch (e) {
@@ -210,10 +231,12 @@ class _PanelModerationTabState extends State<PanelModerationTab> with SingleTick
         actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: () => _load())],
         bottom: TabBar(
           controller: _tabCtrl,
+          isScrollable: true,
           tabs: [
             Tab(text: 'Şikayet (${_reports.length})'),
             Tab(text: 'İlanlar (${_pendingListings.length})'),
             Tab(text: 'Karantina (${_modQueue.length})'),
+            Tab(text: 'İtiraflar (${_pendingConfessions.length})'),
           ],
         ),
       ),
@@ -364,6 +387,61 @@ class _PanelModerationTabState extends State<PanelModerationTab> with SingleTick
                                       SalyaButton(label: 'Reddet', outlined: true, onPressed: () => _decideQueue(q['id'] as String, 'REJECT')),
                                       SalyaButton(label: 'Uyar', outlined: true, onPressed: () => _decideQueue(q['id'] as String, 'REJECT_AND_WARN')),
                                       SalyaButton(label: 'Banla', onPressed: () => _decideQueue(q['id'] as String, 'REJECT_AND_BAN')),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                // 4. V2.1 Panel Onaylı İtiraf / Öneri Kuyruğu (Gerçek yazar sadece admine görünür)
+                RefreshIndicator(
+                  onRefresh: () => _load(),
+                  child: _pendingConfessions.isEmpty
+                      ? const SalyaEmptyState(icon: Icons.masks_outlined, title: 'Bekleyen itiraf yok', subtitle: 'Onay bekleyen anonim paylaşım bulunmuyor.')
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: _pendingConfessions.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            final c = _pendingConfessions[i] as Map<String, dynamic>;
+                            return SalyaCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      SalyaBadge('Anonim #${c['anon_number']}', inverted: true),
+                                      const SizedBox(width: 6),
+                                      SalyaBadge((c['category'] as String?) ?? 'İtiraf'),
+                                      const Spacer(),
+                                      Text('Yazar: @${c['username']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text((c['body'] as String?) ?? '', style: const TextStyle(fontSize: 14)),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: SalyaButton(
+                                          label: 'Onayla (Anonim Yayınla)',
+                                          onPressed: () async {
+                                            await widget.api.post('/api/v1/admin/confessions/${c['id']}/review', {'decision': 'APPROVE'});
+                                            _load(silent: true);
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      SalyaButton(
+                                        label: 'Reddet',
+                                        outlined: true,
+                                        onPressed: () async {
+                                          await widget.api.post('/api/v1/admin/confessions/${c['id']}/review', {'decision': 'REJECT', 'reason': 'Kurallara uygun değil'});
+                                          _load(silent: true);
+                                        },
+                                      ),
                                     ],
                                   ),
                                 ],
@@ -654,8 +732,69 @@ class _PanelCampusTabState extends State<PanelCampusTab> {
                 const SizedBox(height: 8),
                 TextField(controller: _dinnerCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Akşam Yemeği (virgülle ayır)')),
                 const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SalyaButton(
+                        label: 'Çanakkale Menüsünü Çek',
+                        onPressed: () async {
+                          try {
+                            final res = await widget.api.post('/api/v1/admin/menu/sync', {'days': 2, 'force': true});
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('yurtmenu.net: ${res['statusText'] ?? 'Güncellendi'}')),
+                              );
+                            }
+                            _loadMenuStats();
+                          } catch (e) {
+                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SalyaButton(
+                      label: 'Toplu Yapıştır',
+                      outlined: true,
+                      onPressed: () async {
+                        final bulkCtrl = TextEditingController();
+                        await showDialog(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Toplu Aylık Menü'),
+                            content: TextField(
+                              controller: bulkCtrl,
+                              maxLines: 6,
+                              decoration: const InputDecoration(
+                                hintText: '2026-12-20 | Yumurta, Peynir | Mercimek, Tavuk Pilav',
+                              ),
+                            ),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+                              SalyaButton(
+                                label: 'Aktar',
+                                onPressed: () async {
+                                  try {
+                                    final r = await widget.api.post('/api/v1/admin/menu/bulk', {'text': bulkCtrl.text});
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${r['importedCount']} gün menüsü aktarıldı!')));
+                                    }
+                                  } catch (e) {
+                                    if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 SalyaButton(
-                  label: 'Menüyü Güncelle',
+                  label: 'Elle Güncelle (Kilitle)',
                   outlined: true,
                   onPressed: () async {
                     await widget.api.put('/api/v1/admin/menu/$_todayKey', {
@@ -747,6 +886,7 @@ class _PanelServerTabState extends State<PanelServerTab> {
     final stats = (_health?['stats'] as Map?) ?? {};
     final settings = (_health?['settings'] as Map?) ?? {};
     final maint = settings['maintenance_mode'] == 'true';
+    final reqApproval = settings['require_admin_approval_for_signup'] == 'true';
 
     return Scaffold(
       appBar: AppBar(
@@ -787,6 +927,16 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
+                        title: const Text('Yeni Üye Yönetici Onayı Zorunlu'),
+                        subtitle: const Text('Açıkken yeni kayıtlar PanelTagram onayına düşer'),
+                        value: reqApproval,
+                        onChanged: (v) async {
+                          await widget.api.patch('/api/v1/admin/server/settings', {'require_admin_approval_for_signup': v.toString()});
+                          _load();
+                        },
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
                         title: const Text('Koyu Monokrom Tema'),
                         value: widget.themeMode == ThemeMode.dark,
                         onChanged: (v) => widget.onThemeChanged(v ? ThemeMode.dark : ThemeMode.light),
@@ -819,7 +969,7 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       SalyaButton(
                         label: 'PanelTagram Güncellemesini Kontrol Et',
                         outlined: true,
-                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.0.0'),
+                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.3.0'),
                       ),
                     ],
                   ),
@@ -829,6 +979,75 @@ class _PanelServerTabState extends State<PanelServerTab> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    SalyaButton(
+                      label: 'İstatistik & Grafikler',
+                      icon: Icons.bar_chart,
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelAnalyticsScreen(api: widget.api))),
+                    ),
+                    SalyaButton(
+                      label: 'Üye Onay Kuyruğu',
+                      outlined: true,
+                      icon: Icons.how_to_reg_outlined,
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelPendingSignupsScreen(api: widget.api))),
+                    ),
+                    SalyaButton(
+                      label: 'Kelime Kara Listesi',
+                      outlined: true,
+                      icon: Icons.block_outlined,
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelBannedWordsScreen(api: widget.api))),
+                    ),
+                    SalyaButton(
+                      label: 'Yedeği Telegrama Gönder',
+                      outlined: true,
+                      icon: Icons.cloud_upload_outlined,
+                      onPressed: () async {
+                        final r = await widget.api.post('/api/v1/admin/server/backup-telegram');
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(r['sent'] == true ? 'SQLite yedek dosyası Telegrama gönderildi (${r['sizeKb']} KB)!' : 'Yedek alındı (${r['backupFile']}), Telegram: ${r['reason'] ?? 'gönderilemedi'}')),
+                          );
+                        }
+                      },
+                    ),
+                    SalyaButton(
+                      label: 'Canlı Loglar',
+                      outlined: true,
+                      onPressed: () async {
+                        try {
+                          final res = await widget.api.get('/api/v1/admin/server/logs');
+                          final logs = (res['items'] as List?) ?? [];
+                          if (!context.mounted) return;
+                          await showDialog(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: Text('Son İstek & Hata Logları (${logs.length})'),
+                              content: SizedBox(
+                                width: double.maxFinite,
+                                height: 320,
+                                child: logs.isEmpty
+                                    ? const Center(child: Text('Kayıtlı hata/admin isteği yok.'))
+                                    : ListView.builder(
+                                        itemCount: logs.length,
+                                        itemBuilder: (_, idx) {
+                                          final lg = logs[idx] as Map<String, dynamic>;
+                                          return Padding(
+                                            padding: const EdgeInsets.only(bottom: 6),
+                                            child: Text(
+                                              '[${lg['statusCode']}] ${lg['method']} ${lg['url']}${(lg['message'] as String?)?.isNotEmpty == true ? ' — ${lg['message']}' : ''}',
+                                              style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                              ),
+                              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat'))],
+                            ),
+                          );
+                        } catch (e) {
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                        }
+                      },
+                    ),
                     SalyaButton(
                       label: 'SQLite Yedek Al',
                       outlined: true,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'screens/panel_screens.dart';
+import 'screens/panel_super_admin.dart';
 import 'services/local_notif_service.dart';
 import 'services/update_dialog.dart';
 
@@ -96,6 +97,14 @@ class _PanelShellState extends State<PanelShell> {
             body: (n['body'] as String?) ?? '',
           );
         }
+      } else if (t == 'ADMIN_ALERT_NEW') {
+        final a = ev['alert'] as Map<String, dynamic>?;
+        if (a != null) {
+          PanelLocalNotifService.show(
+            title: (a['title'] as String?) ?? 'PanelTagram Uyarı',
+            body: (a['body'] as String?) ?? '',
+          );
+        }
       } else if (t == 'ADMIN_REPORT_NEW') {
         PanelLocalNotifService.show(title: 'Yeni Şikayet', body: 'KYKTagram üzerinden yeni bir şikayet düştü.');
       } else if (t == 'ADMIN_LISTING_PENDING') {
@@ -106,7 +115,7 @@ class _PanelShellState extends State<PanelShell> {
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.0.0', silentIfUpToDate: true);
+      showPanelUpdateDialog(context, api: widget.api, currentVersion: '2.3.0', silentIfUpToDate: true);
     });
   }
 
@@ -121,6 +130,7 @@ class _PanelShellState extends State<PanelShell> {
   Widget build(BuildContext context) {
     final pages = [
       PanelModerationTab(api: widget.api, realtime: _realtime),
+      PanelContentControlTab(api: widget.api, realtime: _realtime),
       PanelUsersTab(api: widget.api),
       PanelCampusTab(api: widget.api),
       PanelServerTab(
@@ -138,6 +148,7 @@ class _PanelShellState extends State<PanelShell> {
         onDestinationSelected: (i) => setState(() => _idx = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.shield_outlined), selectedIcon: Icon(Icons.shield), label: 'Moderasyon'),
+          NavigationDestination(icon: Icon(Icons.dashboard_customize_outlined), selectedIcon: Icon(Icons.dashboard_customize), label: 'İçerik & Gel'),
           NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Üyeler'),
           NavigationDestination(icon: Icon(Icons.campaign_outlined), selectedIcon: Icon(Icons.campaign), label: 'Yurt & Menü'),
           NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns), label: 'Sunucu'),

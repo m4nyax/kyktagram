@@ -13,7 +13,8 @@ const {
 const { moderateText } = require('../moderation/engine');
 const { checkAntiSpam } = require('../moderation/antiSpam');
 const { processAndSaveAvatar, safeUnlink } = require('../media/processor');
-const { emitToAll } = require('../services/realtime');
+const { emitToAll, emitToAdmins } = require('../services/realtime');
+const { notifyAdmins } = require('../services/fcm');
 const { verifyRequestUser } = require('./authPlugin');
 
 function issueSessionTokens(db, user, deviceId, deviceName = 'Android') {
@@ -65,7 +66,7 @@ async function authRoutes(fastify) {
       return r ? r.value : def;
     };
     return reply.send({
-      serverVersion: '2.0.0',
+      serverVersion: '2.3.0',
       githubRepo: getVal('github_repo', 'm4nyax/kyktagram'),
       minRequiredVersionKyktagram: getVal('min_required_version_kyktagram', '1.0.0'),
       minRequiredVersionPaneltagram: getVal('min_required_version_paneltagram', '1.0.0'),
@@ -215,6 +216,7 @@ async function authRoutes(fastify) {
       telegramSessionToken,
       deviceId,
       deviceName,
+      blockRoom = '',
     } = request.body || {};
 
     if (!username || !displayName || !email || !phoneE164 || !password) {
@@ -279,13 +281,18 @@ async function authRoutes(fastify) {
       return reply.code(409).send({ error: 'Bu kullanıcı adı, e-posta veya telefon numarası zaten kayıtlı.' });
     }
 
+    const reqApprovalRow = db.prepare("SELECT value FROM server_settings WHERE key = 'require_admin_approval_for_signup'").get();
+    const requireApproval = Boolean(reqApprovalRow && reqApprovalRow.value === 'true');
+    const approvalStatus = requireApproval ? 'PENDING' : 'APPROVED';
+    const cleanBlockRoom = String(blockRoom || '').trim().replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ\s\-\/]/g, '').slice(0, 24);
+
     const now = nowIso();
     const userId = generateId('usr');
     db.prepare(`
       INSERT INTO users (
         id, username, display_name, email, phone_e164, password_hash,
-        role, status, dorm_name, email_verified, phone_verified, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'STUDENT', 'ACTIVE', ?, ?, ?, ?, ?)
+        role, status, approval_status, dorm_name, block_room, email_verified, phone_verified, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'STUDENT', 'ACTIVE', ?, ?, ?, ?, ?, ?, ?)
     `).run(
       userId,
       username.trim(),
@@ -293,7 +300,9 @@ async function authRoutes(fastify) {
       normEmail,
       normPhone,
       hashPassword(password),
+      approvalStatus,
       config.defaultDorm,
+      cleanBlockRoom,
       emailVerified,
       phoneVerified,
       now,
@@ -301,10 +310,25 @@ async function authRoutes(fastify) {
     );
 
     const user = db
-      .prepare('SELECT id, username, display_name, role, dorm_name, avatar_url, theme_mode FROM users WHERE id = ?')
+      .prepare('SELECT id, username, display_name, role, dorm_name, block_room, approval_status, avatar_url, theme_mode FROM users WHERE id = ?')
       .get(userId);
-    const tokens = issueSessionTokens(db, user, deviceId, deviceName);
 
+    if (requireApproval) {
+      emitToAdmins({ type: 'ADMIN_QUEUE_UPDATED', entityType: 'USER_SIGNUP', entityId: userId });
+      await notifyAdmins(db, {
+        title: 'Yeni Üye Onay Bekliyor',
+        body: `@${user.username} (${user.display_name}) kayıt oldu. PanelTagram'dan onay bekliyor.`,
+        entityType: 'USER_SIGNUP',
+        entityId: userId,
+      }).catch(() => {});
+      return reply.code(201).send({
+        pendingApproval: true,
+        message: 'Kaydınız alındı. Yurt yöneticisi (PanelTagram) onayladıktan sonra giriş yapabilirsiniz.',
+        user,
+      });
+    }
+
+    const tokens = issueSessionTokens(db, user, deviceId, deviceName);
     return reply.code(201).send({ user, ...tokens });
   });
 
@@ -329,6 +353,19 @@ async function authRoutes(fastify) {
       return reply.code(403).send({
         error: 'Hesabınız yasaklandı.',
         banReason: user.ban_reason || 'Topluluk kuralları ihlali',
+      });
+    }
+
+    if (user.role === 'STUDENT' && user.approval_status === 'PENDING') {
+      return reply.code(403).send({
+        error: 'Hesabınız henüz yönetici (PanelTagram) tarafından onaylanmadı. Onaylandıktan sonra giriş yapabilirsiniz.',
+        code: 'PENDING_ADMIN_APPROVAL',
+      });
+    }
+    if (user.role === 'STUDENT' && user.approval_status === 'REJECTED') {
+      return reply.code(403).send({
+        error: 'Üyelik başvurunuz yönetici tarafından reddedildi.',
+        code: 'SIGNUP_REJECTED',
       });
     }
 
@@ -365,6 +402,7 @@ async function authRoutes(fastify) {
         display_name: user.display_name,
         role: user.role,
         dorm_name: user.dorm_name,
+        block_room: user.block_room || '',
         bio: user.bio,
         avatar_url: user.avatar_url,
         theme_mode: user.theme_mode,
@@ -384,7 +422,7 @@ async function authRoutes(fastify) {
   fastify.get('/api/v1/users/me', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const u = db
-      .prepare('SELECT id, username, display_name, email, phone_e164, role, dorm_name, bio, avatar_url, theme_mode, notif_prefs_json, warning_count, restricted_until, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, username, display_name, email, phone_e164, role, dorm_name, block_room, approval_status, bio, avatar_url, theme_mode, notif_prefs_json, warning_count, restricted_until, created_at FROM users WHERE id = ?')
       .get(request.user.id);
     return reply.send({
       ...u,
@@ -438,7 +476,7 @@ async function authRoutes(fastify) {
   });
 
   fastify.patch('/api/v1/users/me/settings', { preHandler: [verifyRequestUser] }, async (request, reply) => {
-    const { displayName, bio, themeMode, notifPrefs, fcmToken, newPassword, currentPassword } = request.body || {};
+    const { displayName, bio, blockRoom, themeMode, notifPrefs, fcmToken, newPassword, currentPassword } = request.body || {};
     const db = getDb();
     const now = nowIso();
 
@@ -453,6 +491,10 @@ async function authRoutes(fastify) {
       db.prepare('UPDATE users SET bio = ?, updated_at = ? WHERE id = ?').run(String(bio).slice(0, 180), now, request.user.id);
     }
 
+    if (blockRoom !== undefined) {
+      const cleanBr = String(blockRoom || '').trim().replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ\s\-\/]/g, '').slice(0, 24);
+      db.prepare('UPDATE users SET block_room = ?, updated_at = ? WHERE id = ?').run(cleanBr, now, request.user.id);
+    }
     if (displayName) {
       db.prepare('UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?').run(String(displayName).slice(0, 50), now, request.user.id);
     }

@@ -228,3 +228,72 @@ class SalyaEmptyState extends StatelessWidget {
     );
   }
 }
+
+
+class SalyaMiniBarChart extends StatelessWidget {
+  final String title;
+  final List<String> labels;
+  final List<int> values;
+
+  const SalyaMiniBarChart({
+    super.key,
+    required this.title,
+    required this.labels,
+    required this.values,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final maxVal = values.fold<int>(1, (a, b) => b > a ? b : a);
+    return SalyaCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 110,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: List.generate(values.length, (i) {
+                final v = values[i];
+                final frac = (v / maxVal).clamp(0.06, 1.0);
+                final lbl = i < labels.length ? labels[i] : '';
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text('$v', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cs.onSurface.withOpacity(0.75))),
+                        const SizedBox(height: 4),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: FractionallySizedBox(
+                              heightFactor: frac,
+                              child: Container(
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: cs.primary,
+                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(lbl, style: TextStyle(fontSize: 10, color: cs.onSurface.withOpacity(0.6)), overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

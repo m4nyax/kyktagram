@@ -1,10 +1,11 @@
 const { getDb } = require('../db/database');
 const { generateId } = require('../utils/crypto');
-const { nowIso, addDaysIso } = require('../utils/time');
+const { nowIso, addDaysIso, addMinutesIso } = require('../utils/time');
 const { moderateText } = require('../moderation/engine');
 const { checkAntiSpam } = require('../moderation/antiSpam');
 const { processAndSaveImage, safeUnlink } = require('../media/processor');
-const { emitToAll } = require('../services/realtime');
+const { emitToAll, emitToAdmins } = require('../services/realtime');
+const { notifyUser, notifyAdmins } = require('../services/fcm');
 const { verifyRequestUser } = require('./authPlugin');
 const { enqueueModeration } = require('./socialRoutes');
 
@@ -387,6 +388,311 @@ async function v3Routes(fastify) {
     }
     db.prepare("UPDATE note_exchanges SET status = 'CLOSED' WHERE id = ?").run(row.id);
     emitToAll({ type: 'V3_UPDATED', section: 'NOTES' });
+    return reply.send({ ok: true });
+  });
+
+  // === V2.1.1 ORTAK SİPARİŞ / SEPET BİRLEŞTİRME (15-60 DK TTL) ===
+  fastify.get('/api/v1/v3/group-orders', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const now = nowIso();
+    db.prepare("UPDATE group_orders SET status = 'EXPIRED' WHERE status = 'OPEN' AND expires_at < ?").run(now);
+    const rows = db.prepare(`
+      SELECT go.*, u.username, u.display_name, u.avatar_url,
+        (SELECT COUNT(*) FROM group_order_members m WHERE m.order_id = go.id) AS member_count,
+        EXISTS(SELECT 1 FROM group_order_members m WHERE m.order_id = go.id AND m.user_id = ?) AS joined_by_me
+      FROM group_orders go
+      JOIN users u ON u.id = go.user_id
+      WHERE go.status = 'OPEN' AND go.expires_at > ?
+      ORDER BY go.created_at DESC
+      LIMIT 40
+    `).all(request.user.id, now);
+    return reply.send({ items: rows.map((r) => ({ ...r, joined_by_me: Boolean(r.joined_by_me) })) });
+  });
+
+  fastify.post('/api/v1/v3/group-orders', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const { platform = 'Yemeksepeti', restaurant, blockName = 'A Blok', minNote = '', durationMin = 25 } = request.body || {};
+    if (!restaurant || !String(restaurant).trim()) {
+      return reply.code(400).send({ error: 'Restoran / market adı zorunludur.' });
+    }
+    const db = getDb();
+    const spam = await checkAntiSpam(db, {
+      userId: request.user.id,
+      ip: request.ip,
+      actionType: 'GROUP_ORDER',
+      contentText: `${platform} ${restaurant} ${minNote}`,
+    });
+    if (!spam.allowed) return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+
+    const mod = moderateText({ text: `${platform} ${restaurant} ${minNote}`, userId: request.user.id, allowHashtags: false });
+    if (mod.action === 'QUARANTINE') {
+      return reply.code(422).send({ error: 'Sipariş metninde telefon, link veya yasaklı içerik kullanılamaz.' });
+    }
+
+    const mins = Math.max(10, Math.min(90, Number(durationMin) || 25));
+    const id = generateId('ord');
+    const now = nowIso();
+    const expiresAt = addMinutesIso(mins);
+
+    db.prepare(`
+      INSERT INTO group_orders (id, user_id, platform, restaurant, block_name, min_note, status, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+    `).run(id, request.user.id, String(platform).slice(0, 40), String(restaurant).trim().slice(0, 100), String(blockName).slice(0, 40), String(minNote).trim().slice(0, 200), expiresAt, now);
+
+    emitToAll({ type: 'V3_UPDATED', section: 'GROUP_ORDERS' });
+    return reply.code(201).send({ id, expiresAt });
+  });
+
+  fastify.post('/api/v1/v3/group-orders/:id/join', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const ord = db.prepare("SELECT * FROM group_orders WHERE id = ? AND status = 'OPEN'").get(request.params.id);
+    if (!ord) return reply.code(404).send({ error: 'Aktif ortak sipariş bulunamadı.' });
+    const note = String((request.body && request.body.note) || '').trim().slice(0, 120);
+    const exists = db.prepare('SELECT 1 FROM group_order_members WHERE order_id = ? AND user_id = ?').get(ord.id, request.user.id);
+    if (exists) {
+      db.prepare('DELETE FROM group_order_members WHERE order_id = ? AND user_id = ?').run(ord.id, request.user.id);
+      emitToAll({ type: 'V3_UPDATED', section: 'GROUP_ORDERS' });
+      return reply.send({ ok: true, joined: false });
+    }
+    db.prepare('INSERT INTO group_order_members (order_id, user_id, note, created_at) VALUES (?, ?, ?, ?)').run(ord.id, request.user.id, note, nowIso());
+    if (ord.user_id !== request.user.id) {
+      await notifyUser(db, {
+        userId: ord.user_id,
+        actorId: request.user.id,
+        type: 'GROUP_ORDER_JOIN',
+        groupKey: `gord:${ord.id}`,
+        title: 'Ortak Siparişe Katılım',
+        body: `@${request.user.username} "${ord.restaurant}" sepetine katılmak istiyor.`,
+        entityType: 'GROUP_ORDER',
+        entityId: ord.id,
+      });
+    }
+    emitToAll({ type: 'V3_UPDATED', section: 'GROUP_ORDERS' });
+    return reply.send({ ok: true, joined: true });
+  });
+
+  fastify.post('/api/v1/v3/group-orders/:id/close', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const ord = db.prepare('SELECT id, user_id FROM group_orders WHERE id = ?').get(request.params.id);
+    if (!ord) return reply.code(404).send({ error: 'Sipariş bulunamadı.' });
+    if (ord.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Yetkiniz yok.' });
+    }
+    db.prepare("UPDATE group_orders SET status = 'CLOSED' WHERE id = ?").run(ord.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'GROUP_ORDERS' });
+    return reply.send({ ok: true });
+  });
+
+  // === V2.1.2 ÇAMAŞIRHANE SIRA & MAKİNE SAYACI ===
+  fastify.get('/api/v1/v3/laundry', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const now = nowIso();
+    // Süresi dolan çalışan makineleri DONE yap
+    db.prepare("UPDATE laundry_machines SET status = 'DONE', updated_at = ? WHERE status = 'RUNNING' AND ends_at <= ?").run(now, now);
+    // 20 dakikadan fazla DONE kalanları otomatik FREE yap
+    const releaseCutoff = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    db.prepare("UPDATE laundry_machines SET status = 'FREE', user_id = NULL, duration_min = 0, started_at = NULL, ends_at = NULL, notified_done = 0, updated_at = ? WHERE status = 'DONE' AND ends_at <= ?")
+      .run(now, releaseCutoff);
+
+    const rows = db.prepare(`
+      SELECT lm.*, u.username AS owner_username
+      FROM laundry_machines lm
+      LEFT JOIN users u ON u.id = lm.user_id
+      ORDER BY lm.kind DESC, lm.machine_no ASC
+    `).all();
+
+    const nowMs = Date.now();
+    return reply.send({
+      items: rows.map((r) => ({
+        ...r,
+        isMine: r.user_id === request.user.id,
+        remainingMin: r.status === 'RUNNING' && r.ends_at
+          ? Math.max(0, Math.ceil((new Date(r.ends_at).getTime() - nowMs) / 60000))
+          : 0,
+      })),
+    });
+  });
+
+  fastify.post('/api/v1/v3/laundry/:id/start', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const durationMin = Math.max(15, Math.min(180, Number((request.body && request.body.durationMin) || 45)));
+    const db = getDb();
+    const m = db.prepare('SELECT * FROM laundry_machines WHERE id = ?').get(request.params.id);
+    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
+    if (m.status === 'RUNNING' && m.user_id !== request.user.id) {
+      return reply.code(409).send({ error: 'Bu makine şu an başka bir öğrenci tarafından kullanılıyor.' });
+    }
+    const now = nowIso();
+    const endsAt = addMinutesIso(durationMin);
+    db.prepare(`
+      UPDATE laundry_machines
+      SET status = 'RUNNING', user_id = ?, duration_min = ?, started_at = ?, ends_at = ?, notified_done = 0, updated_at = ?
+      WHERE id = ?
+    `).run(request.user.id, durationMin, now, endsAt, now, m.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
+    return reply.send({ ok: true, id: m.id, endsAt, durationMin });
+  });
+
+  fastify.post('/api/v1/v3/laundry/:id/release', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const m = db.prepare('SELECT * FROM laundry_machines WHERE id = ?').get(request.params.id);
+    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
+    if (m.status === 'RUNNING' && m.user_id !== request.user.id && request.user.role === 'STUDENT') {
+      return reply.code(403).send({ error: 'Çalışan makineyi sadece başlatan kişi boşaltabilir.' });
+    }
+    db.prepare(`
+      UPDATE laundry_machines
+      SET status = 'FREE', user_id = NULL, duration_min = 0, started_at = NULL, ends_at = NULL, notified_done = 0, updated_at = ?
+      WHERE id = ?
+    `).run(nowIso(), m.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
+    return reply.send({ ok: true });
+  });
+
+  // === V2.1.3 PANEL ONAYLI ANONİM İTİRAF / ÖNERİ PANOSU ===
+  fastify.get('/api/v1/v3/confessions', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT c.id, c.anon_number, c.category, c.body, c.likes_count, c.created_at,
+        EXISTS(SELECT 1 FROM confession_likes cl WHERE cl.confession_id = c.id AND cl.user_id = ?) AS liked_by_me
+      FROM confessions c
+      WHERE c.moderation_status = 'APPROVED'
+      ORDER BY c.created_at DESC
+      LIMIT 60
+    `).all(request.user.id);
+    // Gizlilik: user_id ve username kesinlikle dönmez!
+    return reply.send({ items: rows.map((r) => ({ ...r, liked_by_me: Boolean(r.liked_by_me) })) });
+  });
+
+  fastify.post('/api/v1/v3/confessions', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const { category = 'İtiraf', body } = request.body || {};
+    const text = String(body || '').trim();
+    if (text.length < 6) return reply.code(400).send({ error: 'İtiraf/öneri en az 6 karakter olmalıdır.' });
+
+    const db = getDb();
+    const spam = await checkAntiSpam(db, {
+      userId: request.user.id,
+      ip: request.ip,
+      actionType: 'CONFESSION',
+      contentText: text,
+    });
+    if (!spam.allowed) return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+
+    const mod = moderateText({ text, userId: request.user.id, allowHashtags: false });
+    if (mod.action === 'QUARANTINE' && mod.reasons.some((r) => r.includes('PROFANITY') || r.includes('PHONE'))) {
+      return reply.code(422).send({ error: 'İtiraf/öneride küfür, telefon numarası veya link kullanılamaz.' });
+    }
+
+    const lastNum = db.prepare('SELECT COALESCE(MAX(anon_number), 100) AS m FROM confessions').get().m;
+    const anonNumber = Number(lastNum) + 1;
+    const id = generateId('cnf');
+    const now = nowIso();
+
+    db.prepare(`
+      INSERT INTO confessions (id, anon_number, user_id, category, body, likes_count, moderation_status, created_at)
+      VALUES (?, ?, ?, ?, ?, 0, 'PENDING_MODERATION', ?)
+    `).run(id, anonNumber, request.user.id, String(category).slice(0, 30), text.slice(0, 500), now);
+
+    emitToAdmins({ type: 'ADMIN_CONFESSION_PENDING', confessionId: id, anonNumber });
+    await notifyAdmins(db, {
+      title: `Onay Bekleyen İtiraf #${anonNumber}`,
+      body: `@${request.user.username}: "${text.slice(0, 60)}"`,
+      entityType: 'CONFESSION',
+      entityId: id,
+    });
+
+    return reply.code(201).send({ id, anonNumber, moderationStatus: 'PENDING_MODERATION' });
+  });
+
+  fastify.post('/api/v1/v3/confessions/:id/like', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const c = db.prepare("SELECT id FROM confessions WHERE id = ? AND moderation_status = 'APPROVED'").get(request.params.id);
+    if (!c) return reply.code(404).send({ error: 'İtiraf bulunamadı.' });
+    const ex = db.prepare('SELECT 1 FROM confession_likes WHERE confession_id = ? AND user_id = ?').get(c.id, request.user.id);
+    if (ex) {
+      db.prepare('DELETE FROM confession_likes WHERE confession_id = ? AND user_id = ?').run(c.id, request.user.id);
+      db.prepare('UPDATE confessions SET likes_count = MAX(0, likes_count - 1) WHERE id = ?').run(c.id);
+      return reply.send({ ok: true, liked: false });
+    }
+    db.prepare('INSERT INTO confession_likes (confession_id, user_id, created_at) VALUES (?, ?, ?)').run(c.id, request.user.id, nowIso());
+    db.prepare('UPDATE confessions SET likes_count = likes_count + 1 WHERE id = ?').run(c.id);
+    return reply.send({ ok: true, liked: true });
+  });
+
+  // === V2.1.4 AYNI BÖLÜM / DERS ÇALIŞMA EŞLEŞMESİ ===
+  fastify.get('/api/v1/v3/study-matches', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const q = String((request.query && request.query.q) || '').trim().toLowerCase();
+    const where = ["sm.status = 'OPEN'"];
+    const params = [request.user.id];
+    if (q) {
+      where.push('(LOWER(sm.department) LIKE ? OR LOWER(sm.course_name) LIKE ? OR LOWER(sm.note) LIKE ?)');
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    const rows = db.prepare(`
+      SELECT sm.*, u.username, u.display_name, u.avatar_url,
+        (SELECT COUNT(*) FROM study_match_members m WHERE m.match_id = sm.id) AS member_count,
+        EXISTS(SELECT 1 FROM study_match_members m WHERE m.match_id = sm.id AND m.user_id = ?) AS joined_by_me
+      FROM study_matches sm
+      JOIN users u ON u.id = sm.user_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY sm.created_at DESC
+      LIMIT 50
+    `).all(...params);
+    return reply.send({ items: rows.map((r) => ({ ...r, joined_by_me: Boolean(r.joined_by_me) })) });
+  });
+
+  fastify.post('/api/v1/v3/study-matches', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const { department, courseName, locationText = 'Etüt Salonu', timeWindow = 'Bu Akşam', note = '' } = request.body || {};
+    if (!department || !courseName) {
+      return reply.code(400).send({ error: 'Bölüm ve ders adı zorunludur.' });
+    }
+    const db = getDb();
+    const mod = moderateText({ text: `${department} ${courseName} ${locationText} ${note}`, userId: request.user.id, allowHashtags: false });
+    if (mod.action === 'QUARANTINE') {
+      return reply.code(422).send({ error: 'İlanda telefon numarası, link veya yasaklı içerik kullanılamaz.' });
+    }
+    const id = generateId('std');
+    db.prepare(`
+      INSERT INTO study_matches (id, user_id, department, course_name, location_text, time_window, note, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
+    `).run(id, request.user.id, String(department).trim().slice(0, 80), String(courseName).trim().slice(0, 80), String(locationText).trim().slice(0, 80), String(timeWindow).trim().slice(0, 60), String(note).trim().slice(0, 300), nowIso());
+    emitToAll({ type: 'V3_UPDATED', section: 'STUDY' });
+    return reply.code(201).send({ id });
+  });
+
+  fastify.post('/api/v1/v3/study-matches/:id/join', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const sm = db.prepare("SELECT * FROM study_matches WHERE id = ? AND status = 'OPEN'").get(request.params.id);
+    if (!sm) return reply.code(404).send({ error: 'Etüt eşleşmesi bulunamadı.' });
+    const ex = db.prepare('SELECT 1 FROM study_match_members WHERE match_id = ? AND user_id = ?').get(sm.id, request.user.id);
+    if (ex) {
+      db.prepare('DELETE FROM study_match_members WHERE match_id = ? AND user_id = ?').run(sm.id, request.user.id);
+      emitToAll({ type: 'V3_UPDATED', section: 'STUDY' });
+      return reply.send({ ok: true, joined: false });
+    }
+    db.prepare('INSERT INTO study_match_members (match_id, user_id, created_at) VALUES (?, ?, ?)').run(sm.id, request.user.id, nowIso());
+    if (sm.user_id !== request.user.id) {
+      await notifyUser(db, {
+        userId: sm.user_id,
+        actorId: request.user.id,
+        type: 'STUDY_JOIN',
+        groupKey: `std:${sm.id}`,
+        title: 'Etüt Arkadaşı Katıldı',
+        body: `@${request.user.username} "${sm.course_name}" çalışma eşleşmene katıldı.`,
+        entityType: 'STUDY',
+        entityId: sm.id,
+      });
+    }
+    emitToAll({ type: 'V3_UPDATED', section: 'STUDY' });
+    return reply.send({ ok: true, joined: true });
+  });
+
+  fastify.post('/api/v1/v3/study-matches/:id/close', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const sm = db.prepare('SELECT id, user_id FROM study_matches WHERE id = ?').get(request.params.id);
+    if (!sm) return reply.code(404).send({ error: 'Kayıt bulunamadı.' });
+    if (sm.user_id !== request.user.id && request.user.role === 'STUDENT') return reply.code(403).send({ error: 'Yetkiniz yok.' });
+    db.prepare("UPDATE study_matches SET status = 'CLOSED' WHERE id = ?").run(sm.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'STUDY' });
     return reply.send({ ok: true });
   });
 }

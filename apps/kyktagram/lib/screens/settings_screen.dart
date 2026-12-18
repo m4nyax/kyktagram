@@ -25,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _nameCtrl = TextEditingController();
   final _bioCtrl = TextEditingController();
+  final _blockRoomCtrl = TextEditingController();
   Map<String, bool> _notifPrefs = {
     'dm': true,
     'comments': true,
@@ -48,6 +49,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final me = await widget.api.get('/api/v1/users/me');
       _nameCtrl.text = (me['display_name'] as String?) ?? '';
       _bioCtrl.text = (me['bio'] as String?) ?? '';
+      _blockRoomCtrl.text = (me['block_room'] as String?) ?? '';
       final rawPrefs = me['notif_prefs'];
       if (rawPrefs is Map) {
         final next = Map<String, bool>.from(_notifPrefs);
@@ -66,11 +68,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await widget.api.patch('/api/v1/users/me/settings', {
         'displayName': _nameCtrl.text.trim(),
         'bio': _bioCtrl.text.trim(),
+        'blockRoom': _blockRoomCtrl.text.trim(),
         'notifPrefs': _notifPrefs,
       });
       await widget.api.updateCachedUser({
         'display_name': _nameCtrl.text.trim(),
         'bio': _bioCtrl.text.trim(),
+        'block_room': _blockRoomCtrl.text.trim(),
       });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ayarlar sunucuya kaydedildi.')));
     } catch (e) {
@@ -91,6 +95,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _nameCtrl.dispose();
     _bioCtrl.dispose();
+    _blockRoomCtrl.dispose();
     super.dispose();
   }
 
@@ -120,6 +125,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const Text('Profil Bilgileri', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 10),
                       TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Ad Soyad')),
+                      const SizedBox(height: 8),
+                      TextField(controller: _blockRoomCtrl, decoration: const InputDecoration(labelText: 'Oda / Blok Rozeti (örn: A-304)', hintText: 'İsteğe bağlı, profilde görünür')),
                       const SizedBox(height: 8),
                       TextField(controller: _bioCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Biyografi')),
                       const SizedBox(height: 10),
@@ -160,7 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       const Text('Uygulama Güncelleme (GitHub OTA)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
-                      const Text('Sürüm: v2.0.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
+                      const Text('Sürüm: v2.3.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
                       const SizedBox(height: 10),
                       SalyaButton(
                         label: 'Güncellemeleri Kontrol Et',
@@ -169,7 +176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onPressed: () => showSalyaUpdateDialog(
                           context,
                           api: widget.api,
-                          currentVersion: '2.0.0',
+                          currentVersion: '2.3.0',
                           appKeyword: 'kyktagram',
                         ),
                       ),

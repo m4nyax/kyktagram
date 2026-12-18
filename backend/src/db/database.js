@@ -474,7 +474,112 @@ CREATE TABLE IF NOT EXISTS note_exchanges (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notes_open ON note_exchanges(status, moderation_status, created_at DESC);
+
+-- === V2.1 TABLOLARI (GEL YEDEK SIRASI, ORTAK SİPARİŞ, ÇAMAŞIRHANE, İTİRAF, DERS EŞLEŞME) ===
+
+CREATE TABLE IF NOT EXISTS event_waitlist (
+  event_id TEXT NOT NULL REFERENCES events_gel(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (event_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS group_orders (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL,
+  restaurant TEXT NOT NULL,
+  block_name TEXT NOT NULL,
+  min_note TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED', 'EXPIRED')),
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_group_orders_open ON group_orders(status, expires_at DESC);
+
+CREATE TABLE IF NOT EXISTS group_order_members (
+  order_id TEXT NOT NULL REFERENCES group_orders(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (order_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS laundry_machines (
+  id TEXT PRIMARY KEY,
+  machine_no INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('WASHER', 'DRYER')),
+  label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'FREE' CHECK (status IN ('FREE', 'RUNNING', 'DONE')),
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  duration_min INTEGER DEFAULT 0,
+  started_at TEXT,
+  ends_at TEXT,
+  notified_done INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS confessions (
+  id TEXT PRIMARY KEY,
+  anon_number INTEGER NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'İtiraf',
+  body TEXT NOT NULL,
+  likes_count INTEGER NOT NULL DEFAULT 0,
+  moderation_status TEXT NOT NULL DEFAULT 'PENDING_MODERATION' CHECK (moderation_status IN ('PENDING_MODERATION', 'APPROVED', 'REJECTED', 'REMOVED_BY_ADMIN')),
+  rejection_reason TEXT DEFAULT '',
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_confessions_mod ON confessions(moderation_status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS confession_likes (
+  confession_id TEXT NOT NULL REFERENCES confessions(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (confession_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS study_matches (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  department TEXT NOT NULL,
+  course_name TEXT NOT NULL,
+  location_text TEXT NOT NULL,
+  time_window TEXT NOT NULL,
+  note TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_study_open ON study_matches(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS study_match_members (
+  match_id TEXT NOT NULL REFERENCES study_matches(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (match_id, user_id)
+);
+
+-- === V2.3 TABLOLARI (POST ANKETLERİ & CANLI KELİME KARA LİSTESİ) ===
+
+CREATE TABLE IF NOT EXISTS post_poll_votes (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option_index INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS custom_banned_words (
+  id TEXT PRIMARY KEY,
+  word TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  note TEXT DEFAULT '',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
 `;
+
 
 const INITIAL_STUDIO_PRODUCTS = [
   {
@@ -544,6 +649,15 @@ function runMigrations(db) {
   safeAlter(db, 'ALTER TABLE reports ADD COLUMN resolution_action TEXT');
   safeAlter(db, 'ALTER TABLE reports ADD COLUMN resolution_note TEXT');
   safeAlter(db, 'ALTER TABLE reports ADD COLUMN resolved_at TEXT');
+  safeAlter(db, "ALTER TABLE daily_menus ADD COLUMN breakfast_kcal TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE daily_menus ADD COLUMN dinner_kcal TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE daily_menus ADD COLUMN source TEXT DEFAULT 'MANUAL'");
+  safeAlter(db, 'ALTER TABLE daily_menus ADD COLUMN admin_locked INTEGER NOT NULL DEFAULT 0');
+  safeAlter(db, "ALTER TABLE users ADD COLUMN block_room TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE users ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'APPROVED'");
+  safeAlter(db, "ALTER TABLE posts ADD COLUMN poll_options_json TEXT DEFAULT ''");
+  safeAlter(db, 'ALTER TABLE listings ADD COLUMN is_swap INTEGER NOT NULL DEFAULT 0');
+  safeAlter(db, "ALTER TABLE listings ADD COLUMN swap_wanted TEXT DEFAULT ''");
 }
 
 function initDatabase(customDbPath = null) {
@@ -578,6 +692,11 @@ function seedInitialData(db) {
     ['min_required_version_kyktagram', '1.0.0'],
     ['min_required_version_paneltagram', '1.0.0'],
     ['admin_telegram_chat_id', ''],
+    ['menu_auto_sync_enabled', 'true'],
+    ['menu_source_city', 'canakkale'],
+    ['last_menu_sync_at', ''],
+    ['last_menu_sync_status', ''],
+    ['require_admin_approval_for_signup', 'false'],
   ];
   for (const [k, v] of defaultSettings) {
     insertSetting.run(k, v, now);
@@ -634,6 +753,18 @@ function seedInitialData(db) {
     ['chn_ortak', 'ortak-alan', 'Ortak Alan & Bahçe', 'Tüm yurt genel duyuru, soru ve sohbet kanalı', 3],
   ];
   for (const c of defaultChannels) insertChannel.run(...c);
+
+  const insertMachine = db.prepare(`
+    INSERT OR IGNORE INTO laundry_machines (id, machine_no, kind, label, status, updated_at)
+    VALUES (?, ?, ?, ?, 'FREE', ?)
+  `);
+  for (let i = 1; i <= 8; i++) {
+    insertMachine.run(`wsh_${i}`, i, 'WASHER', `Çamaşır #${i}`, now);
+  }
+  for (let i = 1; i <= 4; i++) {
+    insertMachine.run(`dry_${i}`, i, 'DRYER', `Kurutma #${i}`, now);
+  }
+
 
   const today = getTurkeyDateKey();
   db.prepare(`

@@ -4,6 +4,7 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
 
+/// Gel V2: Kontenjanlı Kadro Tamamlama + Otomatik Yedek Sırası (Waitlist) + Ayrılınca Otomatik Terfi
 class GelScreen extends StatefulWidget {
   final SalyaApiClient api;
   final SalyaRealtimeClient? realtime;
@@ -55,21 +56,21 @@ class _GelScreenState extends State<GelScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Yeni Gel Etkinliği', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const Text('Yeni Gel Etkinliği / Kadro Kur', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 value: cat,
-                items: const ['Halı Saha', 'Okey / Masa Oyunu', 'Ders Çalışma', 'Koşu / Spor', 'Kahve / Sohbet', 'Diğer']
+                items: const ['Halı Saha', 'Okey / Masa Oyunu', 'FIFA / Oyun Turnuvası', 'Masa Tenisi', 'Ders Çalışma', 'Koşu / Spor', 'Kahve / Sohbet', 'Diğer']
                     .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                     .toList(),
                 onChanged: (v) => setSt(() => cat = v ?? cat),
               ),
               const SizedBox(height: 8),
-              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Etkinlik Başlığı')),
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Etkinlik Başlığı (ör. 21:00 Halı Saha 1 Kişi Eksik)')),
               const SizedBox(height: 8),
               TextField(controller: locCtrl, decoration: const InputDecoration(labelText: 'Konum')),
               const SizedBox(height: 8),
-              TextField(controller: countCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aranan Kişi Sayısı')),
+              TextField(controller: countCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kontenjan (Aranan Kişi Sayısı)')),
               const SizedBox(height: 8),
               TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Açıklama')),
               const SizedBox(height: 12),
@@ -107,21 +108,27 @@ class _GelScreenState extends State<GelScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final myId = widget.api.currentUser?['id'];
     return Scaffold(
-      appBar: AppBar(title: const Text('Gel (Etkinlik & Ekip)')),
+      appBar: AppBar(title: const Text('Gel (Kadro & Etkinlik)')),
       floatingActionButton: FloatingActionButton(onPressed: _createEventSheet, child: const Icon(Icons.add)),
       body: RefreshIndicator(
         onRefresh: () => _load(),
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _events.isEmpty
-                ? const SalyaEmptyState(icon: Icons.groups_outlined, title: 'Aktif etkinlik yok', subtitle: 'Halı saha, okey veya ders ekibi kurmak için + butonuna bas.')
+                ? const SalyaEmptyState(icon: Icons.groups_outlined, title: 'Aktif etkinlik yok', subtitle: 'Halı saha, okey veya FIFA kadrosu kurmak için + butonuna bas.')
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
                     itemCount: _events.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
                       final ev = _events[i] as Map<String, dynamic>;
+                      final isCreator = ev['creator_id'] == myId;
+                      final myStatus = ev['my_status'] as String?;
+                      final isFull = ev['status'] == 'FULL';
+                      final waitlistCount = (ev['waitlist_count'] as num?)?.toInt() ?? 0;
+
                       return SalyaCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,8 +136,13 @@ class _GelScreenState extends State<GelScreen> {
                             Row(
                               children: [
                                 SalyaBadge((ev['category'] as String?) ?? 'Etkinlik'),
+                                const SizedBox(width: 6),
+                                if (isFull) const SalyaBadge('DOLU', inverted: true),
                                 const Spacer(),
-                                Text('${ev['approved_count'] ?? 0} / ${ev['needed_count'] ?? 0} kişi', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                Text(
+                                  '${ev['approved_count'] ?? 0} / ${ev['needed_count'] ?? 0} kişi${waitlistCount > 0 ? ' · Yedek: $waitlistCount' : ''}',
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 8),
@@ -165,22 +177,49 @@ class _GelScreenState extends State<GelScreen> {
                                   ),
                                 ),
                                 const Spacer(),
-                                SalyaButton(
-                                  label: ev['status'] == 'FULL' ? 'Dolu' : 'Katıl',
-                                  outlined: true,
-                                  onPressed: ev['status'] == 'FULL'
-                                      ? null
-                                      : () async {
-                                          try {
-                                            await widget.api.post('/api/v1/gel/${ev['id']}/join');
-                                            if (mounted) {
-                                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Katılım isteğin kurucuya iletildi!')));
-                                            }
-                                          } catch (e) {
-                                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-                                          }
-                                        },
-                                ),
+                                if (isCreator)
+                                  const SalyaBadge('Kurucu')
+                                else if (myStatus == 'APPROVED' || myStatus == 'WAITLIST')
+                                  SalyaButton(
+                                    label: myStatus == 'APPROVED' ? 'Kadrodasın (Ayrıl)' : 'Yedektesin (Çık)',
+                                    outlined: true,
+                                    onPressed: () async {
+                                      try {
+                                        await widget.api.post('/api/v1/gel/${ev['id']}/leave');
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Etkinlikten ayrıldın.')));
+                                        }
+                                        _load(silent: true);
+                                      } catch (e) {
+                                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                      }
+                                    },
+                                  )
+                                else
+                                  SalyaButton(
+                                    label: isFull ? 'Yedek Sırasına Gir' : 'Kadroya Katıl',
+                                    outlined: isFull,
+                                    onPressed: () async {
+                                      try {
+                                        final res = await widget.api.post('/api/v1/gel/${ev['id']}/join');
+                                        final st = res['status'];
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                st == 'WAITLIST'
+                                                    ? 'Kadro doluydu — Yedek sırasına (#${res['waitlistPosition'] ?? 1}) alındın!'
+                                                    : 'Kadroya katıldın!',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                        _load(silent: true);
+                                      } catch (e) {
+                                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                      }
+                                    },
+                                  ),
                               ],
                             ),
                           ],

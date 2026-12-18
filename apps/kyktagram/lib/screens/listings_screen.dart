@@ -19,7 +19,7 @@ class ListingsScreen extends StatefulWidget {
 class _ListingsScreenState extends State<ListingsScreen> {
   List<dynamic> _items = [];
   bool _loading = true;
-  String _typeFilter = 'ALL'; // ALL | PRODUCT | SERVICE
+  String _typeFilter = 'ALL'; // ALL | PRODUCT | SERVICE | SWAP
   String _serviceCatFilter = '';
   StreamSubscription? _wsSub;
 
@@ -54,7 +54,11 @@ class _ListingsScreenState extends State<ListingsScreen> {
     if (!silent) setState(() => _loading = true);
     try {
       final q = <String, String>{};
-      if (_typeFilter != 'ALL') q['listingType'] = _typeFilter;
+      if (_typeFilter == 'SWAP') {
+        q['swapOnly'] = 'true';
+      } else if (_typeFilter != 'ALL') {
+        q['listingType'] = _typeFilter;
+      }
       if (_typeFilter == 'SERVICE' && _serviceCatFilter.isNotEmpty) q['serviceCategory'] = _serviceCatFilter;
       final res = await widget.api.get('/api/v1/listings', q.isEmpty ? null : q);
       if (mounted) setState(() => _items = (res['items'] as List?) ?? []);
@@ -137,6 +141,8 @@ class _ListingsScreenState extends State<ListingsScreen> {
     final descCtrl = TextEditingController();
     final pricingNoteCtrl = TextEditingController();
     final hoursCtrl = TextEditingController();
+    bool isSwap = false;
+    final swapWantedCtrl = TextEditingController();
     final List<File> photos = [];
     bool sending = false;
 
@@ -198,6 +204,19 @@ class _ListingsScreenState extends State<ListingsScreen> {
                 const SizedBox(height: 8),
                 TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Fiyat / Başlangıç Ücreti (TL)')),
                 const SizedBox(height: 8),
+                if (listingType == 'PRODUCT') ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Takas / Değiş-Tokuş Açık', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    value: isSwap,
+                    onChanged: (v) => setSt(() => isSwap = v),
+                  ),
+                  if (isSwap)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TextField(controller: swapWantedCtrl, decoration: const InputDecoration(labelText: 'Ne ile takas edersin? (örn: Masa lambası, kitap)')),
+                    ),
+                ],
                 TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Açıklama (Telefon numarası veya link yasaktır)')),
                 const SizedBox(height: 10),
                 Row(
@@ -239,6 +258,8 @@ class _ListingsScreenState extends State<ListingsScreen> {
                               'title': titleCtrl.text.trim(),
                               'priceTry': priceCtrl.text.trim().isEmpty ? '0' : priceCtrl.text.trim(),
                               'description': descCtrl.text.trim(),
+                              'isSwap': isSwap ? 'true' : 'false',
+                              'swapWanted': isSwap ? swapWantedCtrl.text.trim() : '',
                             },
                             imageFiles: photos,
                             fileField: 'photos',
@@ -329,6 +350,18 @@ class _ListingsScreenState extends State<ListingsScreen> {
                     _load();
                   },
                 ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Takas'),
+                  selected: _typeFilter == 'SWAP',
+                  onSelected: (_) {
+                    setState(() {
+                      _typeFilter = 'SWAP';
+                      _serviceCatFilter = '';
+                    });
+                    _load();
+                  },
+                ),
               ],
             ),
           ),
@@ -391,14 +424,20 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                   Row(
                                     children: [
                                       SalyaBadge(isService ? (l['service_category'] as String? ?? 'Hizmet') : (l['category'] as String? ?? 'Ürün')),
+                                      if (l['is_swap'] == 1 || l['is_swap'] == true) ...[const SizedBox(width: 6), const SalyaBadge('TAKAS')],
                                       const Spacer(),
-                                      Text('${l['price_try'] ?? 0} TL', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                                      Text((l['is_swap'] == 1 && (l['price_try'] ?? 0) == 0) ? 'TAKASLIK' : '${l['price_try'] ?? 0} TL', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                                     ],
                                   ),
                                   const SizedBox(height: 8),
                                   Text((l['title'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                                   const SizedBox(height: 4),
                                   Text((l['description'] as String?) ?? '', style: const TextStyle(fontSize: 13)),
+                                  if ((l['swap_wanted'] as String?)?.isNotEmpty == true)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text('Takas beklentisi: ${l['swap_wanted']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                    ),
                                   if (isService && ((l['pricing_note'] as String?)?.isNotEmpty == true || (l['availability_hours'] as String?)?.isNotEmpty == true)) ...[
                                     const SizedBox(height: 6),
                                     Text(

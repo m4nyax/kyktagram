@@ -20,6 +20,9 @@ class SalyaApiClient {
   static const _kThemeModeKey = 'salya_theme_mode';
   static const _kUserJsonKey = 'salya_user_json';
 
+  /// 0 TL Sabit Sunucu Adresi Keşfi (GitHub raw server.json)
+  static const discoveryUrl = 'https://raw.githubusercontent.com/m4nyax/kyktagram/main/server.json';
+
   String baseUrl;
   String? accessToken;
   Map<String, dynamic>? currentUser;
@@ -34,6 +37,27 @@ class SalyaApiClient {
     if (rawUser != null) {
       currentUser = jsonDecode(rawUser) as Map<String, dynamic>;
     }
+    // Açılışta GitHub server.json üzerinden canlı tünel adresini sessizce güncelle
+    await discoverServerUrl(apply: true);
+  }
+
+  Future<String?> discoverServerUrl({bool apply = true}) async {
+    try {
+      final res = await http
+          .get(Uri.parse('$discoveryUrl?t=${DateTime.now().millisecondsSinceEpoch}'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final found = (data['api_base_url'] as String?)?.trim().replaceAll(RegExp(r'/$'), '');
+        if (found != null && (found.startsWith('https://') || found.startsWith('http://'))) {
+          if (apply) {
+            await setBaseUrl(found);
+          }
+          return found;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> setBaseUrl(String url) async {

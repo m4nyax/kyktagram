@@ -54,7 +54,7 @@ async function run() {
     // 1. Health & OTA Update Config
     const h = await app.inject({ method: 'GET', url: '/health' });
     assert.strictEqual(h.statusCode, 200);
-    assert.strictEqual(h.json().version, '2.0.0');
+    assert.strictEqual(h.json().version, '2.3.0');
 
     const ota = await app.inject({ method: 'GET', url: '/api/v1/app/update-config' });
     assert.strictEqual(ota.statusCode, 200);
@@ -97,7 +97,7 @@ async function run() {
         username: 'ali_kyk',
         displayName: 'Ali Yılmaz',
         email: 'ali.test@gmail.com',
-        phoneE164: '+905551112233',
+        phoneE164: '+905559998877',
         password: 'Password123!',
         emailOtpCode: firstCode,
       },
@@ -467,7 +467,371 @@ async function run() {
     assert.strictEqual(savedChatId, '123456789');
     step('12. V3 Özelliklerinin Tamamı (Kayıp-Buluntu, Yoğunluk, Duyuru, Blok, Anket, Ders Notu, /adminbagla)');
 
-    console.log('\n=== KYKTagram v2.0.0 E2E TEST SONUÇLARI ===');
+
+    // 13. V2.1: Otomatik Çanakkale KYK Menü Çekici + Bugün/Yarın + Admin Override Kilidi + Toplu Yapıştır
+    const syncRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/menu/sync',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { days: 2, force: true },
+    });
+    assert.strictEqual(syncRes.statusCode, 200);
+    assert.ok(syncRes.json().synced.length >= 1, 'Live yurtmenu.net sync should populate at least 1 day');
+
+    const tomorrowRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/menu/today?day=tomorrow',
+      headers: { authorization: `Bearer ${aliToken}` },
+    });
+    assert.strictEqual(tomorrowRes.statusCode, 200);
+    assert.ok(tomorrowRes.json().breakfast.length >= 3, 'Tomorrow breakfast should be populated');
+
+    // Admin manual override locks the date so next auto-sync does NOT overwrite it
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/admin/menu/${menuDate}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { breakfast: ['Özel Admin Menüsü'], dinner: ['İskender'], note: 'Admin kilitli' },
+    });
+    const syncAfterLock = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/menu/sync',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { days: 1, force: false },
+    });
+    assert.ok(syncAfterLock.json().skipped.some((x) => x.reason === 'ADMIN_LOCKED'));
+
+    const bulkRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/menu/bulk',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { text: '2026-12-25 | Menemen, Çay | Yayla Çorbası, Tavuk Pilav' },
+    });
+    assert.strictEqual(bulkRes.statusCode, 200);
+    assert.strictEqual(bulkRes.json().importedCount, 1);
+    step('13. V2.1 Otomatik Çanakkale Menü Çekici + Yarın Sekmesi + Admin Kilidi + Toplu Menü');
+
+    // 14. V2.1: Gel V2 Slotlu Etkinlik + Yedek Sırası + Ayrılınca Otomatik Terfi
+    const gelEv = await app.inject({
+      method: 'POST',
+      url: '/api/v1/gel',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: {
+        category: 'Halı Saha',
+        title: '21:00 Halı Saha 1 Kişi Eksik',
+        description: 'Kaleci veya defans',
+        locationText: 'Biga Halı Saha',
+        neededCount: 1,
+        eventTime: new Date(Date.now() + 7200 * 1000).toISOString(),
+      },
+    });
+    assert.strictEqual(gelEv.statusCode, 201);
+    const gelId = gelEv.json().id;
+
+    // Veli joins -> fills 1/1 -> FULL
+    const j1 = await app.inject({ method: 'POST', url: `/api/v1/gel/${gelId}/join`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(j1.json().status, 'APPROVED');
+
+    // Admin joins -> FULL -> goes to WAITLIST
+    const j2 = await app.inject({ method: 'POST', url: `/api/v1/gel/${gelId}/join`, headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(j2.json().status, 'WAITLIST');
+
+    // Veli leaves -> Admin is automatically promoted from WAITLIST to APPROVED!
+    const lv = await app.inject({ method: 'POST', url: `/api/v1/gel/${gelId}/leave`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(lv.statusCode, 200);
+    assert.ok(lv.json().promotedUserId, 'Waitlist user should be auto-promoted on leave');
+    step('14. V2.1 Gel Slotlu Kadro + Yedek Sırası + Otomatik Terfi');
+
+    // 15. V2.1: Ortak Sipariş + Çamaşırhane Sayacı + Panel Onaylı İtiraf + Ders Eşleşmesi
+    const goRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/v3/group-orders',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { platform: 'Yemeksepeti', restaurant: 'Biga Döner', blockName: 'A Blok', minNote: '150 TL eksiğim var', durationMin: 20 },
+    });
+    assert.strictEqual(goRes.statusCode, 201);
+    const goJoin = await app.inject({ method: 'POST', url: `/api/v1/v3/group-orders/${goRes.json().id}/join`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(goJoin.json().joined, true);
+
+    // Laundry machine timer
+    const lStart = await app.inject({ method: 'POST', url: '/api/v1/v3/laundry/wsh_1/start', headers: { authorization: `Bearer ${aliToken}` }, payload: { durationMin: 45 } });
+    assert.strictEqual(lStart.statusCode, 200);
+    const lList = await app.inject({ method: 'GET', url: '/api/v1/v3/laundry', headers: { authorization: `Bearer ${veliToken}` } });
+    const wsh1 = lList.json().items.find((x) => x.id === 'wsh_1');
+    assert.strictEqual(wsh1.status, 'RUNNING');
+    assert.ok(wsh1.remainingMin >= 44);
+    await app.inject({ method: 'POST', url: '/api/v1/v3/laundry/wsh_1/release', headers: { authorization: `Bearer ${aliToken}` } });
+
+    // Confession -> pending in admin with real author -> approved -> anonymous in student feed!
+    const cnfCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/v3/confessions',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { category: 'Yemekhane', body: 'Bugünkü baklava efsaneydi ustaların eline sağlık!' },
+    });
+    assert.strictEqual(cnfCreate.statusCode, 201);
+    const cnfId = cnfCreate.json().id;
+
+    const cnfAdmin = await app.inject({ method: 'GET', url: '/api/v1/admin/confessions/pending', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(cnfAdmin.json().items.length, 1);
+    assert.strictEqual(cnfAdmin.json().items[0].username, 'ali_kyk');
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/confessions/${cnfId}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { decision: 'APPROVE' },
+    });
+    const cnfPublic = await app.inject({ method: 'GET', url: '/api/v1/v3/confessions', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(cnfPublic.json().items.length, 1);
+    assert.strictEqual(cnfPublic.json().items[0].username, undefined, 'Public confession must NEVER expose author username');
+    assert.strictEqual(cnfPublic.json().items[0].user_id, undefined, 'Public confession must NEVER expose user_id');
+
+    // Study match
+    const stdCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/v3/study-matches',
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { department: 'Bilgisayar Müh.', courseName: 'Matematik 1', locationText: 'Etüt Salonu', timeWindow: '20:00-23:00', note: 'Vize çalışıyoruz' },
+    });
+    assert.strictEqual(stdCreate.statusCode, 201);
+    await app.inject({ method: 'POST', url: `/api/v1/v3/study-matches/${stdCreate.json().id}/join`, headers: { authorization: `Bearer ${veliToken}` } });
+    const stdList = await app.inject({ method: 'GET', url: '/api/v1/v3/study-matches', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(stdList.json().items.length, 1);
+    assert.strictEqual(stdList.json().items[0].joined_by_me, true);
+    step('15. V2.1 Ortak Sipariş + Çamaşırhane Sayacı + Panel Onaylı Anonim İtiraf + Ders Eşleşmesi');
+
+
+    // 16. V2.2: Post Detail + Case-insensitive /profiles/me + Strict Notification Isolation (No Reports in KYKTagram)
+    const pdRes = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}`, headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(pdRes.statusCode, 200);
+    assert.strictEqual(pdRes.json().post.id, postId);
+
+    const meProf = await app.inject({ method: 'GET', url: '/api/v1/profiles/me', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(meProf.statusCode, 200);
+    assert.strictEqual(meProf.json().user.username, 'ali_kyk');
+
+    const ciProf = await app.inject({ method: 'GET', url: '/api/v1/profiles/ALI_KYK', headers: { authorization: `Bearer ${veliToken}` } });
+    assert.strictEqual(ciProf.statusCode, 200);
+
+    // Verify NO report/admin alerts ever leak into KYKTagram GET /api/v1/notifications (even for admin account!)
+    const adminNotifs = await app.inject({ method: 'GET', url: '/api/v1/notifications', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(adminNotifs.statusCode, 200);
+    assert.ok(!adminNotifs.json().items.some((n) => n.type === 'ADMIN_ALERT' || n.entityType === 'REPORT'), 'Report notifications must NEVER appear in KYKTagram');
+    step('16. V2.2 Post Detay + /profiles/me + Şikayet Bildirimi İzolasyonu (Sadece PanelTagram)');
+
+    // 17. V2.2: PanelTagram Gel Etkinlikleri & Katılım İstekleri Yönetimi
+    const adminGel = await app.inject({ method: 'GET', url: '/api/v1/admin/gel', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(adminGel.statusCode, 200);
+    assert.ok(adminGel.json().items.length >= 1);
+    const adminGelItem = adminGel.json().items.find((x) => x.id === gelId);
+    assert.ok(adminGelItem && Array.isArray(adminGelItem.participants));
+
+    const gelAct = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/gel/${gelId}/participants/${veliId}/action`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'APPROVE' },
+    });
+    assert.strictEqual(gelAct.statusCode, 200);
+
+    const delGel = await app.inject({ method: 'DELETE', url: `/api/v1/admin/gel/${gelId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(delGel.statusCode, 200);
+    step('17. V2.2 PanelTagram Gel Etkinlikleri & Katılım İstekleri Müdahale ve Silme');
+
+    // 18. V2.2: PanelTagram Tam Yetkili Süper Yönetici (Kullanıcı 360°, PP/Biyo Sıfırlama, İçerik Silme, Canlı Log)
+    const u360 = await app.inject({ method: 'GET', url: `/api/v1/admin/users/${aliId}/full`, headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(u360.statusCode, 200);
+    assert.strictEqual(u360.json().user.username, 'ali_kyk');
+    assert.ok(Array.isArray(u360.json().posts) && Array.isArray(u360.json().listings));
+
+    assert.strictEqual((await app.inject({ method: 'DELETE', url: `/api/v1/admin/users/${aliId}/avatar`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+    assert.strictEqual((await app.inject({ method: 'DELETE', url: `/api/v1/admin/users/${aliId}/bio`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+    assert.strictEqual((await app.inject({ method: 'POST', url: `/api/v1/admin/users/${aliId}/warn`, headers: { authorization: `Bearer ${adminToken}` }, payload: { note: 'Test uyarı' } })).statusCode, 200);
+    assert.strictEqual((await app.inject({ method: 'POST', url: `/api/v1/admin/users/${aliId}/restrict`, headers: { authorization: `Bearer ${adminToken}` }, payload: { hours: 12 } })).statusCode, 200);
+
+    assert.strictEqual((await app.inject({ method: 'GET', url: '/api/v1/admin/content/posts', headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+    assert.strictEqual((await app.inject({ method: 'GET', url: '/api/v1/admin/content/comments', headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+    assert.strictEqual((await app.inject({ method: 'GET', url: '/api/v1/admin/content/stories', headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+    assert.strictEqual((await app.inject({ method: 'GET', url: '/api/v1/admin/content/listings', headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+
+    // Delete post & listing via super-admin with disk cleanup
+    assert.strictEqual((await app.inject({ method: 'DELETE', url: `/api/v1/admin/posts/${postId}`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+    assert.strictEqual((await app.inject({ method: 'DELETE', url: `/api/v1/admin/listings/${svcId}`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+
+    const logsRes = await app.inject({ method: 'GET', url: '/api/v1/admin/server/logs', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(logsRes.statusCode, 200);
+    assert.ok(Array.isArray(logsRes.json().items));
+    step('18. V2.2 PanelTagram 360° Kullanıcı Kontrolü + Disk Temizlikli İçerik Silme + Canlı Loglar');
+
+
+    // 19. V2.3: Oda/Blok Rozeti + Gönderi Anketi (Poll) + 7 Günlük Yemek Takvimi + Takas İlanı
+    const setBr = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me/settings',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { blockRoom: 'A-304' },
+    });
+    assert.strictEqual(setBr.statusCode, 200);
+    const veliProf = await app.inject({ method: 'GET', url: `/api/v1/profiles/${veliId}`, headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(veliProf.statusCode, 200);
+    assert.strictEqual(veliProf.json().user.block_room, 'A-304');
+
+    // Post Poll by Veli (Ali already posted today, Veli hasn't)
+    const pollPost = await app.inject({
+      method: 'POST',
+      url: '/api/v1/posts',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { caption: 'Bu akşam kütüphane mi halı saha mı?', pollOptions: ['Kütüphane', 'Halı Saha', 'Çay Ocağı'] },
+    });
+    assert.strictEqual(pollPost.statusCode, 201);
+    const pollPostId = pollPost.json().id;
+    const voteRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/posts/${pollPostId}/poll/vote`,
+      headers: { authorization: `Bearer ${aliToken}` },
+      payload: { optionIndex: 1 },
+    });
+    assert.strictEqual(voteRes.statusCode, 200);
+    assert.strictEqual(voteRes.json().poll.totalVotes, 1);
+    assert.strictEqual(voteRes.json().poll.myVote, 1);
+
+    // 7-day Menu Calendar
+    const weekMenu = await app.inject({ method: 'GET', url: '/api/v1/menu/week', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(weekMenu.statusCode, 200);
+    assert.strictEqual(weekMenu.json().days.length, 7);
+
+    // Takas (Swap) Listing
+    const swapLst = await app.inject({
+      method: 'POST',
+      url: '/api/v1/listings',
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: {
+        listingType: 'PRODUCT',
+        title: 'Casio Bilimsel Hesap Makinesi',
+        category: 'Elektronik',
+        priceTry: 0,
+        condition: 'IYI',
+        description: 'Sadece takaslık, sorunsuz çalışır.',
+        isSwap: true,
+        swapWanted: 'Masa lambası veya termo bardak',
+      },
+    });
+    assert.strictEqual(swapLst.statusCode, 201);
+    const swapId = swapLst.json().id;
+    // Approve swap listing via admin queue
+    const qRow = getDb().prepare("SELECT id FROM moderation_queue WHERE entity_id = ? AND status = 'PENDING'").get(swapId);
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/moderation/${qRow.id}/decide`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'APPROVE' },
+    });
+    const swapListRes = await app.inject({ method: 'GET', url: '/api/v1/listings?swapOnly=true', headers: { authorization: `Bearer ${aliToken}` } });
+    assert.strictEqual(swapListRes.statusCode, 200);
+    assert.ok(swapListRes.json().items.some((x) => x.id === swapId && x.is_swap === 1));
+    step('19. V2.3 Oda/Blok Rozeti + Gönderi Anketi + 7 Günlük Yemek Takvimi + Takas İlanı');
+
+    // 20. V2.3: Hikaye Yanıtı -> DM Akışı
+    const storyId = getDb().prepare("SELECT id FROM stories WHERE user_id = ? LIMIT 1").get(aliId)?.id
+      || (() => {
+        const sid = 'sty_test_v23';
+        getDb().prepare("INSERT INTO stories (id, user_id, caption, file_path, url, size_bytes, moderation_status, expires_at, created_at) VALUES (?, ?, 'Test hikaye', '/tmp/none', '/media/none.webp', 100, 'PUBLISHED', '2099-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')").run(sid, aliId);
+        return sid;
+      })();
+    const stReply = await app.inject({
+      method: 'POST',
+      url: `/api/v1/stories/${storyId}/reply`,
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { body: 'Çok iyi çıkmış abi!' },
+    });
+    assert.strictEqual(stReply.statusCode, 201);
+    assert.ok(stReply.json().threadId && stReply.json().messageId);
+    step('20. V2.3 Hikaye Yanıtı (Story Reply -> DM)');
+
+    // 21. V2.3: Canlı Kelime Kara Listesi + Yeni Üye Onay Modu
+    const addBw = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/moderation/banned-words',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { word: 'yasaktestkelime', note: 'Test kara liste' },
+    });
+    assert.strictEqual(addBw.statusCode, 201);
+    const bwId = addBw.json().id;
+    const bwList = await app.inject({ method: 'GET', url: '/api/v1/admin/moderation/banned-words', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.ok(bwList.json().items.some((w) => w.id === bwId));
+    // Comment containing custom banned word should be quarantined
+    const badCmt = await app.inject({
+      method: 'POST',
+      url: `/api/v1/posts/${pollPostId}/comments`,
+      headers: { authorization: `Bearer ${veliToken}` },
+      payload: { body: 'Bu yorumda yasaktestkelime geçiyor' },
+    });
+    assert.strictEqual(badCmt.statusCode, 201);
+    assert.strictEqual(badCmt.json().quarantined, true);
+    assert.strictEqual((await app.inject({ method: 'DELETE', url: `/api/v1/admin/moderation/banned-words/${bwId}`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
+
+    // Enable signup admin approval mode
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/admin/server/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { require_admin_approval_for_signup: 'true' },
+    });
+    const pendReg = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: {
+        username: 'onay_bekleyen',
+        displayName: 'Onay Bekleyen Öğrenci',
+        email: 'onay@biga.edu.tr',
+        phoneE164: '+905557776655',
+        password: 'Password123!',
+        blockRoom: 'B-102',
+      },
+    });
+    assert.strictEqual(pendReg.statusCode, 201);
+    assert.strictEqual(pendReg.json().pendingApproval, true);
+    const pendUid = pendReg.json().user.id;
+    // Login should be blocked until approved
+    const blockedLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { identifier: 'onay_bekleyen', password: 'Password123!' },
+    });
+    assert.strictEqual(blockedLogin.statusCode, 403);
+    // PanelTagram lists and approves user
+    const pendList = await app.inject({ method: 'GET', url: '/api/v1/admin/users/pending-approval', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.ok(pendList.json().items.some((u) => u.id === pendUid));
+    const approveSignupRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/users/${pendUid}/approve-signup`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { decision: 'APPROVE' },
+    });
+    assert.strictEqual(approveSignupRes.statusCode, 200);
+    // Now login succeeds!
+    const okLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { identifier: 'onay_bekleyen', password: 'Password123!' },
+    });
+    assert.strictEqual(okLogin.statusCode, 200);
+    assert.strictEqual(okLogin.json().user.block_room, 'B-102');
+    step('21. V2.3 Canlı Kelime Kara Listesi + Yeni Üye Yönetici Onayı Modu');
+
+    // 22. V2.3: PanelTagram İstatistik Grafikleri + Telegram SQLite Yedek Gönderimi
+    const analytics = await app.inject({ method: 'GET', url: '/api/v1/admin/analytics', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(analytics.statusCode, 200);
+    assert.strictEqual(analytics.json().days.length, 7);
+    assert.ok(analytics.json().totals.totalUsers >= 3);
+
+    const tgBackup = await app.inject({ method: 'POST', url: '/api/v1/admin/server/backup-telegram', headers: { authorization: `Bearer ${adminToken}` } });
+    assert.strictEqual(tgBackup.statusCode, 200);
+    assert.ok(tgBackup.json().backupFile.endsWith('.db'));
+    step('22. V2.3 PanelTagram 7 Günlük İstatistik Grafikleri + Telegram SQLite Yedek Gönderimi');
+
+    console.log('\n=== KYKTagram v2.3.0 E2E TEST SONUÇLARI ===');
     for (const r of results) console.log(r);
     console.log(`TOPLAM: ${results.length}/${results.length} BAŞARILI\n`);
   } finally {

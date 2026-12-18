@@ -4,7 +4,7 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
 
-/// P1.4: KYK Günün Menüsü + En Üstte Genel Ortalama Puan + 1-5 Yıldız Oylama + Yorum Sistemi
+/// P1.4 + V2.1: KYK Günün Menüsü + Bugün/Yarın Geçişi + Kalori + Otomatik Çanakkale KYK Kaynağı + 1-5 Yıldız + Yorumlar
 class MenuScreen extends StatefulWidget {
   final SalyaApiClient api;
   final SalyaRealtimeClient? realtime;
@@ -17,6 +17,8 @@ class MenuScreen extends StatefulWidget {
 
 class _MenuScreenState extends State<MenuScreen> {
   Map<String, dynamic>? _menu;
+  List<dynamic> _weekDays = [];
+  String _day = 'today'; // today | tomorrow | week
   bool _loading = true;
   final _commentCtrl = TextEditingController();
   bool _sendingComment = false;
@@ -34,8 +36,13 @@ class _MenuScreenState extends State<MenuScreen> {
   Future<void> _load({bool silent = false}) async {
     if (!silent) setState(() => _loading = true);
     try {
-      final res = await widget.api.get('/api/v1/menu/today');
-      if (mounted) setState(() => _menu = res);
+      if (_day == 'week') {
+        final res = await widget.api.get('/api/v1/menu/week');
+        if (mounted) setState(() => _weekDays = (res['days'] as List?) ?? []);
+      } else {
+        final res = await widget.api.get('/api/v1/menu/today', _day == 'tomorrow' ? {'day': 'tomorrow'} : null);
+        if (mounted) setState(() => _menu = res);
+      }
     } catch (e) {
       if (!silent && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
@@ -54,7 +61,7 @@ class _MenuScreenState extends State<MenuScreen> {
           _menu?['avgRating'] = res['avgRating'];
           _menu?['ratingCount'] = res['ratingCount'];
         });
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Günün menüsüne $stars yıldız verdin!')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Menüye $stars yıldız verdin!')));
       }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
@@ -98,6 +105,9 @@ class _MenuScreenState extends State<MenuScreen> {
     final breakfast = (_menu?['breakfast'] as List?) ?? [];
     final dinner = (_menu?['dinner'] as List?) ?? [];
     final comments = (_menu?['comments'] as List?) ?? [];
+    final bKcal = (_menu?['breakfastKcal'] as String?) ?? '';
+    final dKcal = (_menu?['dinnerKcal'] as String?) ?? '';
+    final source = (_menu?['source'] as String?) ?? '';
 
     return Scaffold(
       appBar: AppBar(title: const Text('KYK Günün Menüsü')),
@@ -108,6 +118,78 @@ class _MenuScreenState extends State<MenuScreen> {
             : ListView(
                 padding: const EdgeInsets.all(14),
                 children: [
+                  // Bugün / Yarın geçişi
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SalyaButton(
+                          label: 'Bugün',
+                          outlined: _day != 'today',
+                          onPressed: () {
+                            setState(() => _day = 'today');
+                            _load();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SalyaButton(
+                          label: 'Yarın',
+                          outlined: _day != 'tomorrow',
+                          onPressed: () {
+                            setState(() => _day = 'tomorrow');
+                            _load();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SalyaButton(
+                          label: '7 Gün',
+                          outlined: _day != 'week',
+                          onPressed: () {
+                            setState(() => _day = 'week');
+                            _load();
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  if (_day == 'week') ...[
+                    if (_weekDays.isEmpty)
+                      const SalyaEmptyState(icon: Icons.calendar_month_outlined, title: 'Haftalık menü yok', subtitle: 'Çanakkale KYK menüsü otomatik çekildiğinde burada 7 gün listelenir.')
+                    else
+                      ..._weekDays.map((raw) {
+                        final d = raw as Map<String, dynamic>;
+                        final bf = (d['breakfast'] as List?) ?? [];
+                        final dn = (d['dinner'] as List?) ?? [];
+                        final dAvg = (d['avgRating'] as num?)?.toDouble() ?? 0;
+                        final dVotes = (d['ratingCount'] as num?)?.toInt() ?? 0;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: SalyaCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text((d['menuDate'] as String?) ?? '', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                                    const Spacer(),
+                                    if (dVotes > 0) SalyaBadge('★ ${dAvg.toStringAsFixed(1)} ($dVotes)'),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text('Kahvaltı: ${bf.isEmpty ? 'Girilmedi' : bf.join(', ')}', style: const TextStyle(fontSize: 12)),
+                                const SizedBox(height: 4),
+                                Text('Akşam: ${dn.isEmpty ? 'Girilmedi' : dn.join(', ')}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                  ] else ...[
                   // EN ÜSTTE: Günün Genel Ortalama Puanı ve Oylama Kartı
                   SalyaCard(
                     child: Column(
@@ -115,12 +197,19 @@ class _MenuScreenState extends State<MenuScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text((_menu?['dormName'] as String?) ?? 'Ahmet Bican Erkek KYK', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                                Text('Tarih: ${_menu?['menuDate'] ?? ''}', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.6))),
-                              ],
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text((_menu?['dormName'] as String?) ?? 'Ahmet Bican Erkek KYK', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                                  Text('Tarih: ${_menu?['menuDate'] ?? ''}', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.6))),
+                                  if (source == 'AUTO_YURTMENU')
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 4),
+                                      child: SalyaBadge('Çanakkale KYK Otomatik'),
+                                    ),
+                                ],
+                              ),
                             ),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
@@ -143,7 +232,7 @@ class _MenuScreenState extends State<MenuScreen> {
                         ),
                         const Divider(height: 20),
                         Text(
-                          myRating > 0 ? 'Senin puanın: $myRating yıldız (dokunarak güncelleyebilirsin)' : 'Bugünün menüsünü puanla (1–5 yıldız):',
+                          myRating > 0 ? 'Senin puanın: $myRating yıldız (dokunarak güncelleyebilirsin)' : 'Menüyü puanla (1–5 yıldız):',
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 8),
@@ -156,7 +245,13 @@ class _MenuScreenState extends State<MenuScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('SABAH KAHVALTISI', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                        Row(
+                          children: [
+                            const Text('SABAH KAHVALTISI', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                            const Spacer(),
+                            if (bKcal.isNotEmpty) SalyaBadge(bKcal),
+                          ],
+                        ),
                         const SizedBox(height: 8),
                         if (breakfast.isEmpty)
                           const Text('Henüz girilmedi.')
@@ -173,7 +268,13 @@ class _MenuScreenState extends State<MenuScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('AKŞAM YEMEĞİ', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                        Row(
+                          children: [
+                            const Text('AKŞAM YEMEĞİ', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                            const Spacer(),
+                            if (dKcal.isNotEmpty) SalyaBadge(dKcal),
+                          ],
+                        ),
                         const SizedBox(height: 8),
                         if (dinner.isEmpty)
                           const Text('Henüz girilmedi.')
@@ -186,7 +287,7 @@ class _MenuScreenState extends State<MenuScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text('Günün Menüsü Yorumları', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  const Text('Menü Yorumları', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -244,6 +345,7 @@ class _MenuScreenState extends State<MenuScreen> {
                         ),
                       );
                     }),
+                  ],
                 ],
               ),
       ),

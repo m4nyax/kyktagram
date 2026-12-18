@@ -18,6 +18,32 @@ function enqueueModeration(db, { entityType, entityId, authorId, reasons, riskSc
   return qId;
 }
 
+
+function buildPostPoll(db, postRow, uid) {
+  if (!postRow || !postRow.poll_options_json) return null;
+  let opts = [];
+  try {
+    const parsed = JSON.parse(postRow.poll_options_json);
+    if (Array.isArray(parsed)) opts = parsed.map((x) => String(x || '').trim()).filter(Boolean);
+  } catch {
+    return null;
+  }
+  if (opts.length < 2) return null;
+  const votes = db.prepare('SELECT option_index, COUNT(*) AS c FROM post_poll_votes WHERE post_id = ? GROUP BY option_index').all(postRow.id);
+  const countMap = {};
+  let totalVotes = 0;
+  for (const v of votes) {
+    countMap[v.option_index] = Number(v.c);
+    totalVotes += Number(v.c);
+  }
+  const myRow = db.prepare('SELECT option_index FROM post_poll_votes WHERE post_id = ? AND user_id = ?').get(postRow.id, uid);
+  return {
+    options: opts.map((text, index) => ({ index, text, votes: countMap[index] || 0 })),
+    totalVotes,
+    myVote: myRow ? Number(myRow.option_index) : null,
+  };
+}
+
 function isBlockedBetween(db, userA, userB) {
   const row = db
     .prepare('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1')
@@ -34,7 +60,7 @@ async function socialRoutes(fastify) {
     const uid = request.user.id;
 
     const rows = db.prepare(`
-      SELECT p.*, u.username, u.display_name, u.avatar_url, u.dorm_name,
+      SELECT p.*, u.username, u.display_name, u.avatar_url, u.dorm_name, u.block_room,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
         EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me
       FROM posts p
@@ -54,6 +80,7 @@ async function socialRoutes(fastify) {
       liked_by_me: Boolean(r.liked_by_me),
       saved_by_me: Boolean(r.saved_by_me),
       media: mediaStmt.all(r.id),
+      poll: buildPostPoll(db, r, uid),
     }));
 
     return reply.send({ items });
@@ -80,6 +107,7 @@ async function socialRoutes(fastify) {
     }
 
     let caption = '';
+    let rawPollOptions = null;
     const imageBuffers = [];
 
     if (request.isMultipart()) {
@@ -92,11 +120,25 @@ async function socialRoutes(fastify) {
           imageBuffers.push(await part.toBuffer());
         } else if (part.fieldname === 'caption') {
           caption = String(part.value || '');
+        } else if (part.fieldname === 'pollOptions') {
+          rawPollOptions = part.value;
         }
       }
     } else {
       caption = String((request.body && request.body.caption) || '');
+      rawPollOptions = request.body && request.body.pollOptions;
     }
+
+    let pollOptions = [];
+    if (rawPollOptions) {
+      try {
+        const parsed = typeof rawPollOptions === 'string' ? JSON.parse(rawPollOptions) : rawPollOptions;
+        if (Array.isArray(parsed)) {
+          pollOptions = parsed.map((x) => String(x || '').trim().slice(0, 60)).filter(Boolean).slice(0, 4);
+        }
+      } catch {}
+    }
+    const pollOptionsJson = pollOptions.length >= 2 ? JSON.stringify(pollOptions) : '';
 
     if (!caption.trim() && imageBuffers.length === 0) {
       return reply.code(400).send({ error: 'Post için en az bir metin veya fotoğraf gereklidir.' });
@@ -107,7 +149,7 @@ async function socialRoutes(fastify) {
       return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
     }
 
-    const textMod = moderateText({ text: caption, userId: uid, allowHashtags: true });
+    const textMod = moderateText({ text: `${caption} ${pollOptions.join(' ')}`.trim(), userId: uid, allowHashtags: true });
     let combinedRisk = textMod.riskScore;
     const combinedReasons = [...textMod.reasons];
     const savedMedia = [];
@@ -134,9 +176,9 @@ async function socialRoutes(fastify) {
     const now = nowIso();
 
     db.prepare(`
-      INSERT INTO posts (id, user_id, caption, hashtags, post_date_tr, moderation_status, risk_score, risk_reasons_json, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(postId, uid, caption.trim(), textMod.hashtags.join(' '), todayTr, status, combinedRisk, JSON.stringify(combinedReasons), now, now);
+      INSERT INTO posts (id, user_id, caption, hashtags, post_date_tr, moderation_status, risk_score, risk_reasons_json, poll_options_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(postId, uid, caption.trim(), textMod.hashtags.join(' '), todayTr, status, combinedRisk, JSON.stringify(combinedReasons), pollOptionsJson, now, now);
 
     const insMedia = db.prepare(`
       INSERT INTO post_media (id, post_id, file_path, thumb_path, url, thumb_url, size_bytes, sort_order, created_at)
@@ -175,6 +217,42 @@ async function socialRoutes(fastify) {
   });
 
   // === KENDİ POSTUNU SİL ===
+  // P1.1: Tekil Post Detay Endpoint'i (Profildeki posta tıklayınca açılır)
+  fastify.get('/api/v1/posts/:postId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const uid = request.user.id;
+    const p = db.prepare(`
+      SELECT p.*, u.username, u.display_name, u.avatar_url, u.dorm_name, u.block_room,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
+        EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me
+      FROM posts p
+      JOIN users u ON u.id = p.user_id
+      WHERE p.id = ? AND (p.moderation_status IN ('PUBLISHED', 'APPROVED') OR p.user_id = ? OR ? != 'STUDENT')
+    `).get(uid, uid, request.params.postId, uid, request.user.role);
+    if (!p) return reply.code(404).send({ error: 'Gönderi bulunamadı.' });
+
+    const media = db.prepare('SELECT id, url, thumb_url, sort_order FROM post_media WHERE post_id = ? ORDER BY sort_order ASC').all(p.id);
+    const comments = db.prepare(`
+      SELECT c.*, u.username, u.display_name, u.avatar_url
+      FROM post_comments c
+      JOIN users u ON u.id = c.user_id
+      WHERE c.post_id = ? AND c.moderation_status IN ('PUBLISHED', 'APPROVED')
+      ORDER BY c.created_at ASC
+      LIMIT 100
+    `).all(p.id);
+
+    return reply.send({
+      post: {
+        ...p,
+        liked_by_me: Boolean(p.liked_by_me),
+        saved_by_me: Boolean(p.saved_by_me),
+        media,
+        poll: buildPostPoll(db, p, uid),
+      },
+      comments,
+    });
+  });
+
   fastify.delete('/api/v1/posts/:postId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const post = db.prepare('SELECT id, user_id FROM posts WHERE id = ?').get(request.params.postId);
@@ -190,6 +268,27 @@ async function socialRoutes(fastify) {
     db.prepare("UPDATE posts SET moderation_status = 'DELETED_BY_USER', updated_at = ? WHERE id = ?").run(nowIso(), post.id);
     emitToAll({ type: 'FEED_UPDATED', postId: post.id, action: 'DELETED' });
     return reply.send({ ok: true });
+  });
+
+
+  // V2.3: Post Anketine Oy Verme
+  fastify.post('/api/v1/posts/:postId/poll/vote', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const uid = request.user.id;
+    const post = db.prepare('SELECT id, poll_options_json FROM posts WHERE id = ?').get(request.params.postId);
+    if (!post || !post.poll_options_json) {
+      return reply.code(404).send({ error: 'Bu gönderide anket bulunmuyor.' });
+    }
+    let opts = [];
+    try { opts = JSON.parse(post.poll_options_json); } catch {}
+    const optionIndex = Number((request.body && request.body.optionIndex) ?? -1);
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= opts.length) {
+      return reply.code(400).send({ error: 'Geçersiz anket seçeneği.' });
+    }
+    db.prepare('INSERT OR REPLACE INTO post_poll_votes (post_id, user_id, option_index, created_at) VALUES (?, ?, ?, ?)')
+      .run(post.id, uid, optionIndex, nowIso());
+    emitToAll({ type: 'FEED_UPDATED', postId: post.id, action: 'POLL_VOTED' });
+    return reply.send({ ok: true, poll: buildPostPoll(db, post, uid) });
   });
 
   // === BEĞENİ ===
@@ -397,6 +496,77 @@ async function socialRoutes(fastify) {
     return reply.code(201).send({ id: sId, url: img.url, expiresAt, moderationStatus: status });
   });
 
+
+  // V2.3: Hikayeye Yanıt (DM olarak hikaye sahibine iletilir)
+  fastify.post('/api/v1/stories/:storyId/reply', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const uid = request.user.id;
+    const text = String((request.body && request.body.body) || '').trim();
+    if (!text) return reply.code(400).send({ error: 'Yanıt metni boş olamaz.' });
+
+    const story = db.prepare("SELECT * FROM stories WHERE id = ? AND moderation_status IN ('PUBLISHED','APPROVED') AND expires_at > ?")
+      .get(request.params.storyId, nowIso());
+    if (!story) return reply.code(404).send({ error: 'Hikaye bulunamadı veya süresi doldu.' });
+    if (story.user_id === uid) return reply.code(400).send({ error: 'Kendi hikayenize yanıt veremezsiniz.' });
+    if (isBlockedBetween(db, uid, story.user_id)) {
+      return reply.code(403).send({ error: 'Engelleme nedeniyle bu kullanıcıya yanıt gönderilemez.' });
+    }
+
+    const spam = await checkAntiSpam(db, { userId: uid, ip: request.ip, actionType: 'DM', contentText: text });
+    if (!spam.allowed) {
+      return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
+    }
+    const mod = moderateText({ text, userId: uid, allowHashtags: false });
+    if (mod.action === 'QUARANTINE') {
+      return reply.code(422).send({
+        error: 'Yanıtınız topluluk kurallarına aykırı içerik nedeniyle engellendi.',
+        reasons: mod.reasons,
+      });
+    }
+
+    const [a, b] = [uid, story.user_id].sort();
+    const now = nowIso();
+    let thread = db.prepare('SELECT id FROM dm_threads WHERE user_a_id = ? AND user_b_id = ?').get(a, b);
+    if (!thread) {
+      const tId = generateId('dmt');
+      db.prepare('INSERT INTO dm_threads (id, user_a_id, user_b_id, last_message_at, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(tId, a, b, now, now);
+      thread = { id: tId };
+    } else {
+      db.prepare('UPDATE dm_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+    }
+
+    const msgBody = `[Hikaye Yanıtı] ${text.slice(0, 500)}`;
+    const msgId = generateId('dmm');
+    db.prepare('INSERT INTO dm_messages (id, thread_id, sender_id, body, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)')
+      .run(msgId, thread.id, uid, msgBody, now);
+
+    emitToUser(story.user_id, {
+      type: 'DM_MESSAGE',
+      message: {
+        id: msgId,
+        threadId: thread.id,
+        thread_id: thread.id,
+        sender_id: uid,
+        senderId: uid,
+        sender_username: request.user.username,
+        body: msgBody,
+        created_at: now,
+      },
+    });
+    await notifyUser(db, {
+      userId: story.user_id,
+      actorId: uid,
+      type: 'DM',
+      groupKey: `dm:${thread.id}`,
+      title: `@${request.user.username} hikayene yanıt verdi`,
+      body: text.slice(0, 80),
+      entityType: 'DM',
+      entityId: thread.id,
+    });
+    return reply.code(201).send({ ok: true, threadId: thread.id, messageId: msgId });
+  });
+
   // === HIZLI ARAMA (KULLANICI ADI & #ETİKET) ===
   fastify.get('/api/v1/search', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
@@ -406,7 +576,7 @@ async function socialRoutes(fastify) {
     const uid = request.user.id;
 
     const users = db.prepare(`
-      SELECT id, username, display_name, dorm_name, bio, avatar_url
+      SELECT id, username, display_name, dorm_name, block_room, bio, avatar_url
       FROM users
       WHERE status = 'ACTIVE'
         AND (LOWER(username) LIKE ? OR LOWER(display_name) LIKE ?)
@@ -504,6 +674,8 @@ async function socialRoutes(fastify) {
       FROM notifications n
       LEFT JOIN users u ON u.id = n.actor_id
       WHERE n.user_id = ?
+        AND n.type NOT IN ('ADMIN_ALERT', 'REPORT', 'ADMIN_REPORT_NEW', 'ADMIN_MODERATION')
+        AND COALESCE(n.entity_type, '') NOT IN ('REPORT', 'MODERATION')
       ORDER BY n.created_at DESC
       LIMIT 80
     `).all(request.user.id);

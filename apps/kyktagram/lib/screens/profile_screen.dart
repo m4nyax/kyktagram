@@ -6,6 +6,7 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'dm_chat_screen.dart';
 import 'extras_screens.dart';
+import 'post_detail_screen.dart';
 
 /// P0.5 + P1.3 + V3.5: Kendi profilin (avatar yükleme + İlanlarım + Kaydedilenler) VEYA başkasının profili (Mesaj/Engelle/Sustur/Şikayet)
 class ProfileScreen extends StatefulWidget {
@@ -31,8 +32,12 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   StreamSubscription? _wsSub;
   late TabController _tabCtrl;
 
-  String get _targetIdent =>
-      widget.userIdOrUsername ?? (widget.api.currentUser?['username'] as String? ?? '');
+  String get _targetIdent {
+    final raw = widget.userIdOrUsername?.trim();
+    if (raw != null && raw.isNotEmpty) return Uri.encodeComponent(raw);
+    final uname = (widget.api.currentUser?['username'] as String?)?.trim();
+    return (uname != null && uname.isNotEmpty) ? Uri.encodeComponent(uname) : 'me';
+  }
 
   bool get _isOwnTab => widget.userIdOrUsername == null;
 
@@ -258,6 +263,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                         spacing: 6,
                                         runSpacing: 4,
                                         children: [
+                                          if ((u['block_room'] as String?)?.isNotEmpty == true) SalyaBadge('Oda ${u['block_room']}'),
                                           if (u['trustBadge'] != null) SalyaBadge('${u['trustBadge']} (${u['reputationScore'] ?? 0})'),
                                         ],
                                       ),
@@ -312,31 +318,89 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           children: [
                             posts.isEmpty
                                 ? const SalyaEmptyState(icon: Icons.photo_library_outlined, title: 'Gönderi yok', subtitle: 'Henüz paylaşılmış gönderi bulunmuyor.')
-                                : ListView.separated(
-                                    padding: const EdgeInsets.all(12),
+                                : GridView.builder(
+                                    padding: const EdgeInsets.all(10),
+                                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 2,
+                                      crossAxisSpacing: 8,
+                                      mainAxisSpacing: 8,
+                                      childAspectRatio: 0.85,
+                                    ),
                                     itemCount: posts.length,
-                                    separatorBuilder: (_, __) => const SizedBox(height: 10),
                                     itemBuilder: (ctx, i) {
                                       final p = posts[i] as Map<String, dynamic>;
                                       final media = (p['media'] as List?) ?? [];
-                                      final urls = media.map((m) => widget.api.resolveMediaUrl(m['url'] as String?)).where((e) => e.isNotEmpty).toList();
+                                      final urls = media
+                                          .map((m) => widget.api.resolveMediaUrl((m['thumb_url'] as String?) ?? (m['url'] as String?)))
+                                          .where((e) => e.isNotEmpty)
+                                          .toList();
                                       return SalyaCard(
+                                        padding: EdgeInsets.zero,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => PostDetailScreen(
+                                              api: widget.api,
+                                              realtime: widget.realtime,
+                                              postId: p['id'] as String,
+                                            ),
+                                          ),
+                                        ),
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            if (urls.isNotEmpty) ...[
-                                              GestureDetector(
-                                                onTap: () => SalyaPhotoLightbox.open(context, imageUrls: urls, caption: p['caption'] as String?),
-                                                child: ClipRRect(
-                                                  borderRadius: BorderRadius.circular(10),
-                                                  child: Image.network(urls.first, height: 180, width: double.infinity, fit: BoxFit.cover),
-                                                ),
+                                            Expanded(
+                                              child: urls.isNotEmpty
+                                                  ? Stack(
+                                                      fit: StackFit.expand,
+                                                      children: [
+                                                        ClipRRect(
+                                                          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                                                          child: Image.network(
+                                                            urls.first,
+                                                            fit: BoxFit.cover,
+                                                            errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
+                                                          ),
+                                                        ),
+                                                        if (urls.length > 1)
+                                                          const Positioned(
+                                                            right: 6,
+                                                            top: 6,
+                                                            child: SalyaBadge('Çoklu', inverted: true),
+                                                          ),
+                                                      ],
+                                                    )
+                                                  : Padding(
+                                                      padding: const EdgeInsets.all(10),
+                                                      child: Center(
+                                                        child: Text(
+                                                          (p['caption'] as String?) ?? '',
+                                                          maxLines: 5,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: const TextStyle(fontSize: 13),
+                                                        ),
+                                                      ),
+                                                    ),
+                                            ),
+                                            Padding(
+                                              padding: const EdgeInsets.all(8),
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  if (urls.isNotEmpty && ((p['caption'] as String?)?.isNotEmpty == true))
+                                                    Text(
+                                                      p['caption'] as String,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                                    ),
+                                                  Text(
+                                                    '${p['likes_count'] ?? 0} beğeni · ${p['comments_count'] ?? 0} yorum',
+                                                    style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6)),
+                                                  ),
+                                                ],
                                               ),
-                                              const SizedBox(height: 8),
-                                            ],
-                                            Text((p['caption'] as String?) ?? ''),
-                                            const SizedBox(height: 4),
-                                            Text('${p['likes_count'] ?? 0} beğeni · ${p['comments_count'] ?? 0} yorum', style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.6))),
+                                            ),
                                           ],
                                         ),
                                       );

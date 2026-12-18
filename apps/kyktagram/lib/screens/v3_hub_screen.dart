@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
+import 'v21_tabs.dart';
 
 /// V3 Yurt Merkezi: Yoğunluk, Kayıp-Buluntu, Blok Kanalları, Anketler, Ders Notları, Duyurular
 class V3HubScreen extends StatefulWidget {
@@ -27,12 +28,16 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   List<dynamic> _polls = [];
   List<dynamic> _notes = [];
   List<dynamic> _announcements = [];
+  List<dynamic> _laundry = [];
+  List<dynamic> _groupOrders = [];
+  List<dynamic> _confessions = [];
+  List<dynamic> _studyMatches = [];
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 6, vsync: this);
+    _tabCtrl = TabController(length: 10, vsync: this);
     _loadAll();
     _wsSub = widget.realtime?.events.listen((ev) {
       final t = ev['type'];
@@ -52,6 +57,10 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
         widget.api.get('/api/v1/v3/polls'),
         widget.api.get('/api/v1/v3/notes'),
         widget.api.get('/api/v1/v3/announcements'),
+        widget.api.get('/api/v1/v3/laundry'),
+        widget.api.get('/api/v1/v3/group-orders'),
+        widget.api.get('/api/v1/v3/confessions'),
+        widget.api.get('/api/v1/v3/study-matches'),
       ]);
       if (mounted) {
         setState(() {
@@ -61,6 +70,10 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
           _polls = (res[3]['items'] as List?) ?? [];
           _notes = (res[4]['items'] as List?) ?? [];
           _announcements = (res[5]['items'] as List?) ?? [];
+          _laundry = (res[6]['items'] as List?) ?? [];
+          _groupOrders = (res[7]['items'] as List?) ?? [];
+          _confessions = (res[8]['items'] as List?) ?? [];
+          _studyMatches = (res[9]['items'] as List?) ?? [];
         });
       }
     } catch (e) {
@@ -244,6 +257,10 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
             Tab(text: 'Anketler'),
             Tab(text: 'Ders Notları'),
             Tab(text: 'Duyurular'),
+            Tab(text: 'Çamaşırhane'),
+            Tab(text: 'Ortak Sipariş'),
+            Tab(text: 'İtiraf/Öneri'),
+            Tab(text: 'Ders Eşleşme'),
           ],
         ),
       ),

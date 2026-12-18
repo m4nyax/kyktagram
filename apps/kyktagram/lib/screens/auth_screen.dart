@@ -215,9 +215,31 @@ class _AuthScreenState extends State<AuthScreen> {
               style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.65)),
             ),
             const SizedBox(height: 20),
-            TextField(
-              controller: _serverCtrl,
-              decoration: const InputDecoration(labelText: 'Sunucu Adresi (Cloudflare Tunnel URL)'),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _serverCtrl,
+                    decoration: const InputDecoration(labelText: 'Sunucu Adresi (Otomatik Keşif)'),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.outlined(
+                  tooltip: 'Güncel adresi otomatik bul',
+                  icon: const Icon(Icons.sync),
+                  onPressed: () async {
+                    final found = await widget.api.discoverServerUrl(apply: true);
+                    if (mounted) {
+                      if (found != null) {
+                        _serverCtrl.text = found;
+                        setState(() => _info = 'Güncel sunucu adresi otomatik bulundu.');
+                      } else {
+                        setState(() => _error = 'Otomatik adres alınamadı, elle girebilirsin.');
+                      }
+                    }
+                  },
+                ),
+              ],
             ),
             const SizedBox(height: 14),
             if (!_isRegister) ...[

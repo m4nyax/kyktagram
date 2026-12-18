@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -74,6 +75,8 @@ class _FeedScreenState extends State<FeedScreen> {
   Future<void> _createPostDialog() async {
     final captionCtrl = TextEditingController();
     final List<File> files = [];
+    bool addPoll = false;
+    final pollCtrls = [TextEditingController(), TextEditingController(), TextEditingController()];
     bool sending = false;
 
     await showModalBottomSheet(
@@ -93,7 +96,20 @@ class _FeedScreenState extends State<FeedScreen> {
                 maxLines: 3,
                 decoration: const InputDecoration(hintText: 'Yurt gündemini paylaş (#etiket kullanabilirsin)'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Anket Ekle (2–3 seçenek)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                value: addPoll,
+                onChanged: (v) => setSt(() => addPoll = v),
+              ),
+              if (addPoll) ...[
+                ...List.generate(pollCtrls.length, (idx) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: TextField(controller: pollCtrls[idx], decoration: InputDecoration(hintText: 'Seçenek ${idx + 1}${idx == 2 ? ' (isteğe bağlı)' : ''}')),
+                )),
+              ],
+              const SizedBox(height: 8),
               Row(
                 children: [
                   SalyaButton(
@@ -123,7 +139,10 @@ class _FeedScreenState extends State<FeedScreen> {
                       try {
                         final res = await widget.api.postMultipart(
                           '/api/v1/posts',
-                          fields: {'caption': captionCtrl.text.trim()},
+                          fields: {
+                            'caption': captionCtrl.text.trim(),
+                            if (addPoll) 'pollOptions': jsonEncode(pollCtrls.map((c) => c.text.trim()).where((t) => t.isNotEmpty).toList()),
+                          },
                           imageFiles: files,
                           fileField: 'photos',
                         );
@@ -528,7 +547,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text('@${p['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                                          Text((p['dorm_name'] as String?) ?? '', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+                                          Text('${p['dorm_name'] ?? ''}${(p['block_room'] as String?)?.isNotEmpty == true ? ' · Oda ${p['block_room']}' : ''}', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
                                         ],
                                       ),
                                     ),
@@ -575,6 +594,56 @@ class _FeedScreenState extends State<FeedScreen> {
                                 const SizedBox(height: 10),
                                 Text(p['caption'] as String, style: const TextStyle(fontSize: 14)),
                               ],
+                              if (p['poll'] is Map) ...[
+                                const SizedBox(height: 10),
+                                Builder(builder: (ctx) {
+                                  final poll = p['poll'] as Map<String, dynamic>;
+                                  final opts = (poll['options'] as List?) ?? [];
+                                  final total = (poll['totalVotes'] as num?)?.toInt() ?? 0;
+                                  final myVote = poll['myVote'] as int?;
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      ...opts.map((oRaw) {
+                                        final o = oRaw as Map<String, dynamic>;
+                                        final oIdx = (o['index'] as num).toInt();
+                                        final votes = (o['votes'] as num?)?.toInt() ?? 0;
+                                        final pct = total > 0 ? ((votes / total) * 100).round() : 0;
+                                        final isMine = myVote == oIdx;
+                                        return Padding(
+                                          padding: const EdgeInsets.only(bottom: 6),
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(10),
+                                            onTap: () async {
+                                              try {
+                                                final r = await widget.api.post('/api/v1/posts/${p['id']}/poll/vote', {'optionIndex': oIdx});
+                                                if (mounted) setState(() => p['poll'] = r['poll']);
+                                              } catch (e) {
+                                                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                                              }
+                                            },
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                              decoration: BoxDecoration(
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: Border.all(color: isMine ? cs.primary : cs.outline, width: isMine ? 1.6 : 1),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(child: Text('${isMine ? '✓ ' : ''}${o['text'] ?? ''}', style: TextStyle(fontSize: 13, fontWeight: isMine ? FontWeight.w800 : FontWeight.w500))),
+                                                  Text('%$pct ($votes)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      }),
+                                      Text('Toplam $total oy', style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.55))),
+                                    ],
+                                  );
+                                }),
+                              ],
+
                               const SizedBox(height: 8),
                               Row(
                                 children: [

@@ -48,7 +48,7 @@ async function campusRoutes(fastify) {
   fastify.get('/api/v1/listings', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
-    const { listingType, serviceCategory, category, condition, minPrice, maxPrice, q, sort = 'newest' } = request.query || {};
+    const { listingType, serviceCategory, category, condition, minPrice, maxPrice, q, swapOnly, sort = 'newest' } = request.query || {};
 
     const where = [
       "l.moderation_status IN ('PUBLISHED', 'APPROVED')",
@@ -59,6 +59,9 @@ async function campusRoutes(fastify) {
     ];
     const params = [uid, uid];
 
+    if (swapOnly === 'true' || swapOnly === '1') {
+      where.push('l.is_swap = 1');
+    }
     if (listingType && ['PRODUCT', 'SERVICE'].includes(String(listingType).toUpperCase())) {
       where.push('l.listing_type = ?');
       params.push(String(listingType).toUpperCase());
@@ -94,7 +97,7 @@ async function campusRoutes(fastify) {
     else if (sort === 'price_desc') orderBy = 'l.price_try DESC';
 
     const rows = db.prepare(`
-      SELECT l.*, u.username, u.display_name, u.avatar_url,
+      SELECT l.*, u.username, u.display_name, u.avatar_url, u.block_room,
         EXISTS(SELECT 1 FROM listing_saves ls WHERE ls.listing_id = l.id AND ls.user_id = ?) AS saved_by_me
       FROM listings l
       JOIN users u ON u.id = l.user_id
@@ -157,6 +160,8 @@ async function campusRoutes(fastify) {
     const description = String(fields.description || '').trim();
     const dormLocation = String(fields.dormLocation || config.defaultDorm).trim();
     const deliveryNote = String(fields.deliveryNote || (listingType === 'SERVICE' ? 'Yurt içi randevu' : 'Yurt içi elden teslim')).trim();
+    const isSwap = (fields.isSwap === true || fields.isSwap === 'true' || fields.isSwap === '1' || fields.isSwap === 1) ? 1 : 0;
+    const swapWanted = isSwap ? String(fields.swapWanted || '').trim().slice(0, 120) : '';
 
     if (!title || !category || !description) {
       return reply.code(400).send({ error: 'Başlık, kategori ve açıklama zorunludur.' });
@@ -172,7 +177,7 @@ async function campusRoutes(fastify) {
       return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
     }
 
-    const combinedText = `${title} ${description} ${deliveryNote} ${pricingNote} ${availabilityHours}`;
+    const combinedText = `${title} ${description} ${deliveryNote} ${pricingNote} ${availabilityHours} ${swapWanted}`;
     const textMod = moderateText({ text: combinedText, userId: request.user.id, allowHashtags: false });
     let risk = textMod.riskScore;
     const reasons = [...textMod.reasons];
@@ -204,8 +209,8 @@ async function campusRoutes(fastify) {
       INSERT INTO listings (
         id, user_id, listing_type, service_category, pricing_note, availability_hours,
         title, category, price_try, condition, description,
-        dorm_location, delivery_note, status, moderation_status, risk_score, risk_reasons_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)
+        dorm_location, delivery_note, is_swap, swap_wanted, status, moderation_status, risk_score, risk_reasons_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)
     `).run(
       listingId,
       request.user.id,
@@ -220,6 +225,8 @@ async function campusRoutes(fastify) {
       description.slice(0, 1500),
       dormLocation,
       deliveryNote,
+      isSwap,
+      swapWanted,
       modStatus,
       risk,
       JSON.stringify(reasons),
@@ -344,7 +351,10 @@ async function campusRoutes(fastify) {
 
     const rows = db.prepare(`
       SELECT g.*, u.username AS creator_username, u.display_name AS creator_name, u.avatar_url AS creator_avatar_url,
-        (SELECT COUNT(*) FROM event_participants ep WHERE ep.event_id = g.id AND ep.request_status = 'APPROVED') AS approved_count
+        (SELECT COUNT(*) FROM event_participants ep WHERE ep.event_id = g.id AND ep.request_status = 'APPROVED') AS approved_count,
+        (SELECT COUNT(*) FROM event_waitlist ew WHERE ew.event_id = g.id) AS waitlist_count,
+        (SELECT request_status FROM event_participants ep WHERE ep.event_id = g.id AND ep.user_id = ?) AS my_part_status,
+        EXISTS(SELECT 1 FROM event_waitlist ew WHERE ew.event_id = g.id AND ew.user_id = ?) AS in_waitlist
       FROM events_gel g
       JOIN users u ON u.id = g.creator_id
       WHERE g.moderation_status IN ('PUBLISHED', 'APPROVED')
@@ -352,8 +362,13 @@ async function campusRoutes(fastify) {
         AND g.creator_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
       ORDER BY g.event_time ASC
       LIMIT 50
-    `).all(request.user.id);
-    return reply.send({ items: rows });
+    `).all(request.user.id, request.user.id, request.user.id);
+    return reply.send({
+      items: rows.map((r) => ({
+        ...r,
+        my_status: r.my_part_status || (r.in_waitlist ? 'WAITLIST' : null),
+      })),
+    });
   });
 
   fastify.post('/api/v1/gel', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -387,27 +402,107 @@ async function campusRoutes(fastify) {
     return reply.code(201).send({ id: gId, moderationStatus: status });
   });
 
+  // Gel V2: Kontenjan müsaitse anında kadroya al, doluysa otomatik Yedek Sırasına (WAITLIST) ekle
   fastify.post('/api/v1/gel/:eventId/join', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const ev = db.prepare('SELECT * FROM events_gel WHERE id = ?').get(request.params.eventId);
-    if (!ev || ev.status !== 'OPEN') return reply.code(400).send({ error: 'Etkinlik katılıma kapalı.' });
+    if (!ev || !['OPEN', 'FULL'].includes(ev.status)) {
+      return reply.code(400).send({ error: 'Etkinlik katılıma kapalı.' });
+    }
+    if (ev.creator_id === request.user.id) {
+      return reply.code(400).send({ error: 'Kendi açtığın etkinliğe zaten dahilsin.' });
+    }
+
+    const now = nowIso();
+    const already = db.prepare("SELECT request_status FROM event_participants WHERE event_id = ? AND user_id = ?").get(ev.id, request.user.id);
+    if (already && already.request_status === 'APPROVED') {
+      return reply.send({ ok: true, status: 'APPROVED' });
+    }
+
+    const approvedCount = db
+      .prepare("SELECT COUNT(*) AS c FROM event_participants WHERE event_id = ? AND request_status = 'APPROVED'")
+      .get(ev.id).c;
+
+    if (approvedCount >= ev.needed_count || ev.status === 'FULL') {
+      db.prepare('INSERT OR IGNORE INTO event_waitlist (event_id, user_id, created_at) VALUES (?, ?, ?)')
+        .run(ev.id, request.user.id, now);
+      const pos = db.prepare('SELECT COUNT(*) AS c FROM event_waitlist WHERE event_id = ?').get(ev.id).c;
+      emitToAll({ type: 'GEL_UPDATED', eventId: ev.id });
+      return reply.send({ ok: true, status: 'WAITLIST', waitlistPosition: pos });
+    }
 
     db.prepare(`
       INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at)
-      VALUES (?, ?, 'PENDING', ?)
-    `).run(ev.id, request.user.id, nowIso());
+      VALUES (?, ?, 'APPROVED', ?)
+    `).run(ev.id, request.user.id, now);
+    db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, request.user.id);
 
+    const newCount = approvedCount + 1;
+    if (newCount >= ev.needed_count) {
+      db.prepare("UPDATE events_gel SET status = 'FULL', updated_at = ? WHERE id = ?").run(now, ev.id);
+    }
+
+    emitToAll({ type: 'GEL_UPDATED', eventId: ev.id });
     await notifyUser(db, {
       userId: ev.creator_id,
       actorId: request.user.id,
       type: 'GEL_JOIN_REQUEST',
       groupKey: `gel:${ev.id}`,
-      title: 'Etkinlik Katılım İsteği',
-      body: `@${request.user.username} "${ev.title}" etkinliğine katılmak istiyor.`,
+      title: 'Kadroya Yeni Katılım',
+      body: `@${request.user.username} "${ev.title}" kadrosuna katıldı (${newCount}/${ev.needed_count}).`,
       entityType: 'GEL',
       entityId: ev.id,
     });
-    return reply.send({ ok: true, status: 'PENDING' });
+    return reply.send({ ok: true, status: 'APPROVED', approvedCount: newCount });
+  });
+
+  // Gel V2: Etkinlikten ayrıl — boşalan yere yedek sırasındaki ilk kişiyi otomatik terfi ettir!
+  fastify.post('/api/v1/gel/:eventId/leave', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const ev = db.prepare('SELECT * FROM events_gel WHERE id = ?').get(request.params.eventId);
+    if (!ev) return reply.code(404).send({ error: 'Etkinlik bulunamadı.' });
+
+    const now = nowIso();
+    const wasApproved = db
+      .prepare("SELECT 1 FROM event_participants WHERE event_id = ? AND user_id = ? AND request_status = 'APPROVED'")
+      .get(ev.id, request.user.id);
+
+    db.prepare('DELETE FROM event_participants WHERE event_id = ? AND user_id = ?').run(ev.id, request.user.id);
+    db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, request.user.id);
+
+    let promotedUserId = null;
+    if (wasApproved) {
+      const nextWaiter = db
+        .prepare('SELECT user_id FROM event_waitlist WHERE event_id = ? ORDER BY created_at ASC LIMIT 1')
+        .get(ev.id);
+      if (nextWaiter) {
+        promotedUserId = nextWaiter.user_id;
+        db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, promotedUserId);
+        db.prepare(`
+          INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at)
+          VALUES (?, ?, 'APPROVED', ?)
+        `).run(ev.id, promotedUserId, now);
+        await notifyUser(db, {
+          userId: promotedUserId,
+          actorId: request.user.id,
+          type: 'GEL_PROMOTED',
+          groupKey: `gelprom:${ev.id}`,
+          title: 'Yedekten Kadroya Alındın!',
+          body: `"${ev.title}" etkinliğinde yer açıldı ve otomatik olarak kadroya alındın.`,
+          entityType: 'GEL',
+          entityId: ev.id,
+        });
+      }
+      const remaining = db
+        .prepare("SELECT COUNT(*) AS c FROM event_participants WHERE event_id = ? AND request_status = 'APPROVED'")
+        .get(ev.id).c;
+      if (remaining < ev.needed_count && ev.status === 'FULL') {
+        db.prepare("UPDATE events_gel SET status = 'OPEN', updated_at = ? WHERE id = ?").run(now, ev.id);
+      }
+    }
+
+    emitToAll({ type: 'GEL_UPDATED', eventId: ev.id });
+    return reply.send({ ok: true, promotedUserId });
   });
 
   fastify.post('/api/v1/gel/:eventId/participants/:userId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -444,7 +539,9 @@ async function campusRoutes(fastify) {
   // === KYK GÜNÜN MENÜSÜ + P1.4 PUANLAMA & YORUM SİSTEMİ ===
   fastify.get('/api/v1/menu/today', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
-    const dateKey = request.query.date || getTurkeyDateKey();
+    const todayKey = getTurkeyDateKey();
+    const tomorrowKey = getTurkeyDateKey(new Date(Date.now() + 86400 * 1000));
+    const dateKey = request.query.date || (request.query.day === 'tomorrow' ? tomorrowKey : todayKey);
     const row = db.prepare('SELECT * FROM daily_menus WHERE menu_date = ?').get(dateKey);
 
     const stats = db.prepare('SELECT COUNT(*) AS cnt, AVG(rating) AS avg FROM menu_ratings WHERE menu_date = ?').get(dateKey);
@@ -461,16 +558,45 @@ async function campusRoutes(fastify) {
 
     return reply.send({
       menuDate: dateKey,
+      todayDate: todayKey,
+      tomorrowDate: tomorrowKey,
       dormName: config.defaultDorm,
       breakfast: row ? JSON.parse(row.breakfast_json || '[]') : [],
       dinner: row ? JSON.parse(row.dinner_json || '[]') : [],
-      note: row ? row.note || '' : 'Bugün için henüz menü girilmedi.',
+      breakfastKcal: row ? (row.breakfast_kcal || '') : '',
+      dinnerKcal: row ? (row.dinner_kcal || '') : '',
+      source: row ? (row.source || 'MANUAL') : 'NONE',
+      adminLocked: row ? Boolean(row.admin_locked) : false,
+      note: row ? row.note || '' : 'Bu tarih için henüz menü girilmedi.',
       updatedAt: row ? row.updated_at : null,
       avgRating: stats && stats.avg ? Number(Number(stats.avg).toFixed(2)) : 0,
       ratingCount: stats ? Number(stats.cnt) : 0,
       myRating: myRow ? myRow.rating : 0,
       comments,
     });
+  });
+
+
+  // V2.3: 7 Günlük Yemek Takvimi
+  fastify.get('/api/v1/menu/week', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const dateKey = getTurkeyDateKey(new Date(Date.now() + i * 86400 * 1000));
+      const row = db.prepare('SELECT * FROM daily_menus WHERE menu_date = ?').get(dateKey);
+      const stats = db.prepare('SELECT COUNT(*) AS cnt, AVG(rating) AS avg FROM menu_ratings WHERE menu_date = ?').get(dateKey);
+      days.push({
+        menuDate: dateKey,
+        breakfast: row ? JSON.parse(row.breakfast_json || '[]') : [],
+        dinner: row ? JSON.parse(row.dinner_json || '[]') : [],
+        breakfastKcal: row ? (row.breakfast_kcal || '') : '',
+        dinnerKcal: row ? (row.dinner_kcal || '') : '',
+        source: row ? (row.source || 'MANUAL') : 'NONE',
+        avgRating: stats && stats.avg ? Number(Number(stats.avg).toFixed(2)) : 0,
+        ratingCount: stats ? Number(stats.cnt) : 0,
+      });
+    }
+    return reply.send({ dormName: config.defaultDorm, days });
   });
 
   fastify.post('/api/v1/menu/:menuDate/rate', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -554,9 +680,10 @@ async function campusRoutes(fastify) {
   // === P0.5 + V3.5 PROFİL İNCELEME (USERNAME VEYA USER_ID İLE AÇILIR — TEL/E-POSTA ASLA DÖNMEZ) ===
   fastify.get('/api/v1/profiles/:identifier', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
-    const ident = String(request.params.identifier || '').trim();
+    const rawIdent = decodeURIComponent(String(request.params.identifier || '').trim());
+    const ident = rawIdent === 'me' ? request.user.id : rawIdent;
     const u = db
-      .prepare("SELECT id, username, display_name, dorm_name, bio, avatar_url, warning_count, created_at FROM users WHERE (username = ? OR id = ?) AND status = 'ACTIVE'")
+      .prepare("SELECT id, username, display_name, dorm_name, block_room, bio, avatar_url, warning_count, created_at FROM users WHERE (LOWER(username) = LOWER(?) OR id = ?) AND status = 'ACTIVE'")
       .get(ident, ident);
     if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
 

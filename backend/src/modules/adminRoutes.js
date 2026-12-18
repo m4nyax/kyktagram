@@ -1,8 +1,12 @@
 const { getDb } = require('../db/database');
 const { sha256, randomCode, generateId } = require('../utils/crypto');
-const { nowIso, addMinutesIso, addDaysIso } = require('../utils/time');
+const { nowIso, addMinutesIso, addDaysIso, getTurkeyDateKey } = require('../utils/time');
 const { notifyUser, isFcmConfigured } = require('../services/fcm');
-const { getServerHealth, runBackup, runMaintenanceCleanup, sendNightlyTelegramSummary } = require('../services/health');
+const { syncCanakkaleMenus, parseBulkMenuText } = require('../services/menuScraper');
+const { safeUnlink } = require('../media/processor');
+const { getRecentLogs } = require('../services/logBuffer');
+const { getServerHealth, runBackup, runMaintenanceCleanup, sendNightlyTelegramSummary, sendBackupFileToTelegram } = require('../services/health');
+const { reloadCustomBannedWords } = require('../moderation/engine');
 const { emitToUser, emitToAdmins, emitToAll } = require('../services/realtime');
 const { requireAdmin, requireSuperAdmin } = require('./authPlugin');
 
@@ -491,10 +495,10 @@ async function adminRoutes(fastify) {
     const now = nowIso();
     const existing = db.prepare('SELECT id FROM daily_menus WHERE menu_date = ?').get(request.params.menuDate);
     if (existing) {
-      db.prepare('UPDATE daily_menus SET breakfast_json = ?, dinner_json = ?, note = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+      db.prepare("UPDATE daily_menus SET breakfast_json = ?, dinner_json = ?, note = ?, source = 'MANUAL', admin_locked = 1, updated_by = ?, updated_at = ? WHERE id = ?")
         .run(JSON.stringify(breakfast), JSON.stringify(dinner), note, request.user.id, now, existing.id);
     } else {
-      db.prepare('INSERT INTO daily_menus (id, menu_date, breakfast_json, dinner_json, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      db.prepare("INSERT INTO daily_menus (id, menu_date, breakfast_json, dinner_json, note, source, admin_locked, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, 'MANUAL', 1, ?, ?)")
         .run(generateId('mnu'), request.params.menuDate, JSON.stringify(breakfast), JSON.stringify(dinner), note, request.user.id, now);
     }
     emitToAll({ type: 'MENU_UPDATED', menuDate: request.params.menuDate });
@@ -532,6 +536,85 @@ async function adminRoutes(fastify) {
     emitToAll({ type: 'MENU_UPDATED' });
     logAudit(db, request.user.id, 'REMOVE_MENU_COMMENT', 'MENU_COMMENT', request.params.commentId);
     return reply.send({ ok: true });
+  });
+
+
+  // === V2.1: OTOMATİK ÇANAKKALE KYK MENÜ ÇEKİCİ & TOPLU AYLIK MENÜ ===
+  fastify.post('/api/v1/admin/menu/sync', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const { days = 2, force = false } = request.body || {};
+    const db = getDb();
+    const res = await syncCanakkaleMenus(db, { days, force, notifyOnFail: false });
+    logAudit(db, request.user.id, 'SYNC_CANAKKALE_MENU', 'MENU', 'yurtmenu', { days, force, syncedCount: res.synced.length });
+    return reply.send(res);
+  });
+
+  fastify.post('/api/v1/admin/menu/bulk', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const { text = '' } = request.body || {};
+    const entries = parseBulkMenuText(text);
+    if (!entries.length) {
+      return reply.code(400).send({ error: 'Geçerli satır bulunamadı. Format: YYYY-MM-DD | Kahvaltı1, Kahvaltı2 | Akşam1, Akşam2' });
+    }
+    const db = getDb();
+    const now = nowIso();
+    let count = 0;
+    for (const e of entries) {
+      const existing = db.prepare('SELECT id FROM daily_menus WHERE menu_date = ?').get(e.dateKey);
+      if (existing) {
+        db.prepare("UPDATE daily_menus SET breakfast_json = ?, dinner_json = ?, note = ?, source = 'BULK', admin_locked = 1, updated_by = ?, updated_at = ? WHERE id = ?")
+          .run(JSON.stringify(e.breakfast), JSON.stringify(e.dinner), e.note, request.user.id, now, existing.id);
+      } else {
+        db.prepare("INSERT INTO daily_menus (id, menu_date, breakfast_json, dinner_json, note, source, admin_locked, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, 'BULK', 1, ?, ?)")
+          .run(generateId('mnu'), e.dateKey, JSON.stringify(e.breakfast), JSON.stringify(e.dinner), e.note, request.user.id, now);
+      }
+      count++;
+    }
+    emitToAll({ type: 'MENU_UPDATED' });
+    logAudit(db, request.user.id, 'BULK_IMPORT_MENU', 'MENU', 'bulk', { count });
+    return reply.send({ ok: true, importedCount: count });
+  });
+
+  // === V2.1: PANEL ONAYLI İTİRAF / ÖNERİ KUYRUĞU (GERÇEK YAZAR SADECE ADMİNE GÖRÜNÜR) ===
+  fastify.get('/api/v1/admin/confessions/pending', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const items = db.prepare(`
+      SELECT c.*, u.username, u.display_name, u.warning_count
+      FROM confessions c
+      JOIN users u ON u.id = c.user_id
+      WHERE c.moderation_status = 'PENDING_MODERATION'
+      ORDER BY c.created_at ASC
+      LIMIT 100
+    `).all();
+    return reply.send({ items });
+  });
+
+  fastify.post('/api/v1/admin/confessions/:id/review', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const { decision, reason = '' } = request.body || {};
+    if (!['APPROVE', 'REJECT'].includes(decision)) {
+      return reply.code(400).send({ error: 'Karar APPROVE veya REJECT olmalıdır.' });
+    }
+    const db = getDb();
+    const c = db.prepare('SELECT * FROM confessions WHERE id = ?').get(request.params.id);
+    if (!c) return reply.code(404).send({ error: 'İtiraf bulunamadı.' });
+    const now = nowIso();
+    const isApprove = decision === 'APPROVE';
+    db.prepare('UPDATE confessions SET moderation_status = ?, rejection_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
+      .run(isApprove ? 'APPROVED' : 'REJECTED', isApprove ? '' : String(reason).slice(0, 200), request.user.id, now, c.id);
+
+    await notifyUser(db, {
+      userId: c.user_id,
+      actorId: request.user.id,
+      type: 'CONFESSION_DECISION',
+      groupKey: `cnf:${c.id}`,
+      title: isApprove ? `İtirafın (#${c.anon_number}) Yayınlandı` : 'İtiraf/Önerin Reddedildi',
+      body: isApprove ? 'Anonim paylaşımın onaylandı ve Yurt Merkezi panosunda yayında.' : (reason || 'Topluluk kurallarına uygun bulunmadı.'),
+      entityType: 'CONFESSION',
+      entityId: c.id,
+    });
+
+    if (isApprove) emitToAll({ type: 'V3_UPDATED', section: 'CONFESSIONS' });
+    emitToAdmins({ type: 'ADMIN_QUEUE_UPDATED' });
+    logAudit(db, request.user.id, `CONFESSION_${decision}`, 'CONFESSION', c.id, { reason });
+    return reply.send({ ok: true, moderationStatus: isApprove ? 'APPROVED' : 'REJECTED' });
   });
 
   // === V3.3 SABİTLENMİŞ DUYURU YÖNETİMİ ===
@@ -686,6 +769,7 @@ async function adminRoutes(fastify) {
       'min_required_version_kyktagram',
       'min_required_version_paneltagram',
       'admin_telegram_chat_id',
+      'require_admin_approval_for_signup',
     ];
     const db = getDb();
     const now = nowIso();
@@ -724,6 +808,402 @@ async function adminRoutes(fastify) {
     logAudit(getDb(), request.user.id, 'RESTART_SERVICE', 'SERVER', 'pm2');
     reply.send({ ok: true, message: 'Sunucu 1 saniye içinde pm2/watchdog tarafından yeniden başlatılacak.' });
     setTimeout(() => process.exit(0), 1000);
+  });
+
+  // === 8. TAM YETKİLİ SÜPER YÖNETİCİ İÇERİK YÖNETİMİ VE DİSK TEMİZLİKLİ SİLME ===
+
+  // Tüm Postları Listele & Ara
+  fastify.get('/api/v1/admin/content/posts', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const q = String((request.query && request.query.q) || '').trim().toLowerCase();
+    const rows = q
+      ? db.prepare(`
+          SELECT p.*, u.username, u.display_name, u.avatar_url
+          FROM posts p JOIN users u ON u.id = p.user_id
+          WHERE p.moderation_status != 'REMOVED_BY_ADMIN'
+            AND (LOWER(p.caption) LIKE ? OR LOWER(u.username) LIKE ?)
+          ORDER BY p.created_at DESC LIMIT 80
+        `).all(`%${q}%`, `%${q}%`)
+      : db.prepare(`
+          SELECT p.*, u.username, u.display_name, u.avatar_url
+          FROM posts p JOIN users u ON u.id = p.user_id
+          WHERE p.moderation_status != 'REMOVED_BY_ADMIN'
+          ORDER BY p.created_at DESC LIMIT 80
+        `).all();
+    const mStmt = db.prepare('SELECT id, url, thumb_url FROM post_media WHERE post_id = ? ORDER BY sort_order ASC');
+    return reply.send({ items: rows.map((r) => ({ ...r, media: mStmt.all(r.id) })) });
+  });
+
+  // Post Sil (Medya + Thumbnail diskten temizlenir)
+  fastify.delete('/api/v1/admin/posts/:postId', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const post = db.prepare('SELECT id, user_id FROM posts WHERE id = ?').get(request.params.postId);
+    if (!post) return reply.code(404).send({ error: 'Post bulunamadı.' });
+    const media = db.prepare('SELECT file_path, thumb_path FROM post_media WHERE post_id = ?').all(post.id);
+    for (const m of media) {
+      safeUnlink(m.file_path);
+      safeUnlink(m.thumb_path);
+    }
+    db.prepare('DELETE FROM post_media WHERE post_id = ?').run(post.id);
+    db.prepare('DELETE FROM post_comments WHERE post_id = ?').run(post.id);
+    db.prepare('DELETE FROM post_likes WHERE post_id = ?').run(post.id);
+    db.prepare('DELETE FROM post_saves WHERE post_id = ?').run(post.id);
+    db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
+    emitToAll({ type: 'FEED_UPDATED', postId: post.id });
+    logAudit(db, request.user.id, 'ADMIN_DELETE_POST', 'POST', post.id);
+    return reply.send({ ok: true, deletedFiles: media.length });
+  });
+
+  // Tüm Post Yorumlarını Listele & Sil
+  fastify.get('/api/v1/admin/content/comments', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT c.*, u.username, u.display_name, p.caption AS post_caption
+      FROM post_comments c
+      JOIN users u ON u.id = c.user_id
+      LEFT JOIN posts p ON p.id = c.post_id
+      WHERE c.moderation_status != 'REMOVED_BY_ADMIN'
+      ORDER BY c.created_at DESC LIMIT 80
+    `).all();
+    return reply.send({ items: rows });
+  });
+
+  fastify.delete('/api/v1/admin/comments/:commentId', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const c = db.prepare('SELECT id, post_id FROM post_comments WHERE id = ?').get(request.params.commentId);
+    if (!c) return reply.code(404).send({ error: 'Yorum bulunamadı.' });
+    db.prepare('DELETE FROM post_comments WHERE id = ?').run(c.id);
+    db.prepare('UPDATE posts SET comments_count = MAX(0, comments_count - 1) WHERE id = ?').run(c.post_id);
+    emitToAll({ type: 'FEED_UPDATED', postId: c.post_id });
+    logAudit(db, request.user.id, 'ADMIN_DELETE_COMMENT', 'COMMENT', c.id);
+    return reply.send({ ok: true });
+  });
+
+  // Tüm Hikayeleri Listele & Sil (Disk temizlikli)
+  fastify.get('/api/v1/admin/content/stories', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT s.*, u.username, u.display_name
+      FROM stories s JOIN users u ON u.id = s.user_id
+      ORDER BY s.created_at DESC LIMIT 80
+    `).all();
+    return reply.send({ items: rows });
+  });
+
+  fastify.delete('/api/v1/admin/stories/:storyId', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const st = db.prepare('SELECT id, file_path FROM stories WHERE id = ?').get(request.params.storyId);
+    if (!st) return reply.code(404).send({ error: 'Hikaye bulunamadı.' });
+    safeUnlink(st.file_path);
+    db.prepare('DELETE FROM stories WHERE id = ?').run(st.id);
+    emitToAll({ type: 'STORY_UPDATED', storyId: st.id });
+    logAudit(db, request.user.id, 'ADMIN_DELETE_STORY', 'STORY', st.id);
+    return reply.send({ ok: true });
+  });
+
+  // Tüm İlanları Listele & Sil (Disk temizlikli)
+  fastify.get('/api/v1/admin/content/listings', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT l.*, u.username, u.display_name
+      FROM listings l JOIN users u ON u.id = l.user_id
+      ORDER BY l.created_at DESC LIMIT 100
+    `).all();
+    const mStmt = db.prepare('SELECT id, url, thumb_url FROM listing_media WHERE listing_id = ? ORDER BY sort_order ASC');
+    return reply.send({ items: rows.map((r) => ({ ...r, media: mStmt.all(r.id) })) });
+  });
+
+  fastify.delete('/api/v1/admin/listings/:listingId', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const l = db.prepare('SELECT id FROM listings WHERE id = ?').get(request.params.listingId);
+    if (!l) return reply.code(404).send({ error: 'İlan bulunamadı.' });
+    const media = db.prepare('SELECT file_path, thumb_path FROM listing_media WHERE listing_id = ?').all(l.id);
+    for (const m of media) {
+      safeUnlink(m.file_path);
+      safeUnlink(m.thumb_path);
+    }
+    db.prepare('DELETE FROM listing_media WHERE listing_id = ?').run(l.id);
+    db.prepare('DELETE FROM listing_saves WHERE listing_id = ?').run(l.id);
+    db.prepare('DELETE FROM listing_inquiries WHERE listing_id = ?').run(l.id);
+    db.prepare('DELETE FROM listings WHERE id = ?').run(l.id);
+    emitToAll({ type: 'LISTING_UPDATED', listingId: l.id });
+    logAudit(db, request.user.id, 'ADMIN_DELETE_LISTING', 'LISTING', l.id);
+    return reply.send({ ok: true, deletedFiles: media.length });
+  });
+
+  // === 9. PANELTagram GEL ETKİNLİKLERİ & KATILIM İSTEKLERİ YÖNETİMİ ===
+  fastify.get('/api/v1/admin/gel', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const events = db.prepare(`
+      SELECT g.*, u.username AS creator_username, u.display_name AS creator_name
+      FROM events_gel g JOIN users u ON u.id = g.creator_id
+      ORDER BY g.created_at DESC LIMIT 80
+    `).all();
+    const partStmt = db.prepare(`
+      SELECT ep.event_id, ep.user_id, ep.request_status, ep.created_at, u.username, u.display_name
+      FROM event_participants ep JOIN users u ON u.id = ep.user_id
+      WHERE ep.event_id = ? ORDER BY ep.created_at ASC
+    `);
+    const waitStmt = db.prepare(`
+      SELECT ew.event_id, ew.user_id, 'WAITLIST' AS request_status, ew.created_at, u.username, u.display_name
+      FROM event_waitlist ew JOIN users u ON u.id = ew.user_id
+      WHERE ew.event_id = ? ORDER BY ew.created_at ASC
+    `);
+    return reply.send({
+      items: events.map((ev) => ({
+        ...ev,
+        participants: partStmt.all(ev.id),
+        waitlist: waitStmt.all(ev.id),
+      })),
+    });
+  });
+
+  fastify.delete('/api/v1/admin/gel/:eventId', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const ev = db.prepare('SELECT id FROM events_gel WHERE id = ?').get(request.params.eventId);
+    if (!ev) return reply.code(404).send({ error: 'Gel etkinliği bulunamadı.' });
+    db.prepare('DELETE FROM event_participants WHERE event_id = ?').run(ev.id);
+    db.prepare('DELETE FROM event_waitlist WHERE event_id = ?').run(ev.id);
+    db.prepare('DELETE FROM events_gel WHERE id = ?').run(ev.id);
+    emitToAll({ type: 'GEL_UPDATED', eventId: ev.id });
+    logAudit(db, request.user.id, 'ADMIN_DELETE_GEL', 'GEL', ev.id);
+    return reply.send({ ok: true });
+  });
+
+  fastify.post('/api/v1/admin/gel/:eventId/participants/:userId/action', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const { action } = request.body || {}; // APPROVE | REJECT | REMOVE
+    if (!['APPROVE', 'REJECT', 'REMOVE'].includes(action)) {
+      return reply.code(400).send({ error: 'Aksiyon APPROVE, REJECT veya REMOVE olmalıdır.' });
+    }
+    const db = getDb();
+    const ev = db.prepare('SELECT * FROM events_gel WHERE id = ?').get(request.params.eventId);
+    if (!ev) return reply.code(404).send({ error: 'Etkinlik bulunamadı.' });
+    const targetUid = request.params.userId;
+    const now = nowIso();
+
+    if (action === 'REMOVE') {
+      db.prepare('DELETE FROM event_participants WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
+      db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
+    } else if (action === 'APPROVE') {
+      db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
+      db.prepare('INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at) VALUES (?, ?, ?, ?)')
+        .run(ev.id, targetUid, 'APPROVED', now);
+    } else if (action === 'REJECT') {
+      db.prepare('DELETE FROM event_waitlist WHERE event_id = ? AND user_id = ?').run(ev.id, targetUid);
+      db.prepare('INSERT OR REPLACE INTO event_participants (event_id, user_id, request_status, created_at) VALUES (?, ?, ?, ?)')
+        .run(ev.id, targetUid, 'REJECTED', now);
+    }
+
+    const approvedCount = db.prepare("SELECT COUNT(*) AS c FROM event_participants WHERE event_id = ? AND request_status = 'APPROVED'").get(ev.id).c;
+    const nextStatus = approvedCount >= ev.needed_count ? 'FULL' : 'OPEN';
+    db.prepare('UPDATE events_gel SET status = ?, updated_at = ? WHERE id = ?').run(nextStatus, now, ev.id);
+
+    emitToAll({ type: 'GEL_UPDATED', eventId: ev.id });
+    logAudit(db, request.user.id, `ADMIN_GEL_${action}`, 'GEL', ev.id, { targetUid });
+    return reply.send({ ok: true, approvedCount, status: nextStatus });
+  });
+
+  // === 10. KULLANICI 360° KONTROL, PP/BİYO SIFIRLAMA, UYARI & SUSTURMA ===
+  fastify.get('/api/v1/admin/users/:userId/full', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const u = db.prepare(`
+      SELECT id, username, display_name, email, phone_e164, role, status, approval_status, ban_reason, ban_until,
+             restricted_until, dorm_name, block_room, bio, avatar_url, warning_count, created_at
+      FROM users WHERE id = ?
+    `).get(request.params.userId);
+    if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+
+    const posts = db.prepare('SELECT id, caption, likes_count, comments_count, moderation_status, created_at FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT 40').all(u.id);
+    const pmStmt = db.prepare('SELECT url FROM post_media WHERE post_id = ? ORDER BY sort_order ASC');
+    const comments = db.prepare('SELECT id, post_id, body, moderation_status, created_at FROM post_comments WHERE user_id = ? ORDER BY created_at DESC LIMIT 40').all(u.id);
+    const listings = db.prepare('SELECT id, title, price_try, listing_type, status, moderation_status, created_at FROM listings WHERE user_id = ? ORDER BY created_at DESC LIMIT 40').all(u.id);
+    const gelEvents = db.prepare('SELECT id, category, title, location_text, status, created_at FROM events_gel WHERE creator_id = ? ORDER BY created_at DESC LIMIT 30').all(u.id);
+    const gelParticipations = db.prepare(`
+      SELECT ep.event_id, ep.request_status, ep.created_at, g.title
+      FROM event_participants ep JOIN events_gel g ON g.id = ep.event_id
+      WHERE ep.user_id = ? ORDER BY ep.created_at DESC LIMIT 30
+    `).all(u.id);
+    const stories = db.prepare('SELECT id, caption, url, created_at FROM stories WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').all(u.id);
+    const reportsFiled = db.prepare('SELECT id, entity_type, entity_id, reason, status, created_at FROM reports WHERE reporter_id = ? ORDER BY created_at DESC LIMIT 30').all(u.id);
+
+    return reply.send({
+      user: u,
+      posts: posts.map((p) => ({ ...p, media: pmStmt.all(p.id) })),
+      comments,
+      listings,
+      gelEvents,
+      gelParticipations,
+      stories,
+      reportsFiled,
+    });
+  });
+
+  fastify.delete('/api/v1/admin/users/:userId/avatar', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const u = db.prepare('SELECT id, avatar_path FROM users WHERE id = ?').get(request.params.userId);
+    if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+    if (u.avatar_path) safeUnlink(u.avatar_path);
+    db.prepare("UPDATE users SET avatar_url = '', avatar_path = NULL, updated_at = ? WHERE id = ?").run(nowIso(), u.id);
+    emitToAll({ type: 'PROFILE_UPDATED', userId: u.id });
+    logAudit(db, request.user.id, 'ADMIN_RESET_AVATAR', 'USER', u.id);
+    return reply.send({ ok: true });
+  });
+
+  fastify.delete('/api/v1/admin/users/:userId/bio', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const u = db.prepare('SELECT id FROM users WHERE id = ?').get(request.params.userId);
+    if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+    db.prepare("UPDATE users SET bio = '', updated_at = ? WHERE id = ?").run(nowIso(), u.id);
+    emitToAll({ type: 'PROFILE_UPDATED', userId: u.id });
+    logAudit(db, request.user.id, 'ADMIN_CLEAR_BIO', 'USER', u.id);
+    return reply.send({ ok: true });
+  });
+
+  fastify.post('/api/v1/admin/users/:userId/warn', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const { note = 'Topluluk kurallarına aykırı davranış nedeniyle uyarı aldınız.' } = request.body || {};
+    const db = getDb();
+    const u = db.prepare('SELECT id FROM users WHERE id = ?').get(request.params.userId);
+    if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+    db.prepare('UPDATE users SET warning_count = warning_count + 1, updated_at = ? WHERE id = ?').run(nowIso(), u.id);
+    await notifyUser(db, {
+      userId: u.id,
+      actorId: request.user.id,
+      type: 'WARNING',
+      groupKey: `warn:${Date.now()}`,
+      title: 'Yönetici Uyarısı',
+      body: String(note).slice(0, 240),
+    });
+    logAudit(db, request.user.id, 'ADMIN_WARN_USER', 'USER', u.id, { note });
+    return reply.send({ ok: true });
+  });
+
+  fastify.post('/api/v1/admin/users/:userId/restrict', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const hours = Math.max(1, Math.min(720, Number((request.body && request.body.hours) || 24)));
+    const db = getDb();
+    const u = db.prepare('SELECT id FROM users WHERE id = ?').get(request.params.userId);
+    if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+    const until = addMinutesIso(hours * 60);
+    db.prepare('UPDATE users SET restricted_until = ?, updated_at = ? WHERE id = ?').run(until, nowIso(), u.id);
+    await notifyUser(db, {
+      userId: u.id,
+      actorId: request.user.id,
+      type: 'WARNING',
+      groupKey: `restrict:${Date.now()}`,
+      title: 'Geçici Susturma',
+      body: `Hesabınız ${hours} saat boyunca geçici kısıtlamaya alındı.`,
+    });
+    logAudit(db, request.user.id, 'ADMIN_RESTRICT_USER', 'USER', u.id, { hours, until });
+    return reply.send({ ok: true, restrictedUntil: until });
+  });
+
+
+  // === 11. V2.3: YENİ ÜYE ONAY KUYRUĞU, CANLI KELİME KARA LİSTESİ, İSTATİSTİK GRAFİKLERİ & TELEGRAM YEDEK ===
+  fastify.get('/api/v1/admin/users/pending-approval', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const items = db.prepare(`
+      SELECT id, username, display_name, email, phone_e164, block_room, approval_status, created_at
+      FROM users WHERE approval_status = 'PENDING'
+      ORDER BY created_at ASC LIMIT 100
+    `).all();
+    return reply.send({ items });
+  });
+
+  fastify.post('/api/v1/admin/users/:userId/approve-signup', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const { decision = 'APPROVE', note = '' } = request.body || {};
+    if (!['APPROVE', 'REJECT'].includes(decision)) {
+      return reply.code(400).send({ error: 'Karar APPROVE veya REJECT olmalıdır.' });
+    }
+    const db = getDb();
+    const u = db.prepare('SELECT id, username FROM users WHERE id = ?').get(request.params.userId);
+    if (!u) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+    const now = nowIso();
+    const nextApproval = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+    if (decision === 'APPROVE') {
+      db.prepare("UPDATE users SET approval_status = 'APPROVED', status = 'ACTIVE', updated_at = ? WHERE id = ?").run(now, u.id);
+    } else {
+      db.prepare("UPDATE users SET approval_status = 'REJECTED', status = 'SUSPENDED', ban_reason = ?, updated_at = ? WHERE id = ?")
+        .run(note || 'Üyelik başvurusu reddedildi', now, u.id);
+    }
+    logAudit(db, request.user.id, `SIGNUP_${decision}`, 'USER', u.id, { note });
+    return reply.send({ ok: true, approvalStatus: nextApproval });
+  });
+
+  fastify.get('/api/v1/admin/moderation/banned-words', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const items = db.prepare(`
+      SELECT w.id, w.word, w.note, w.created_at, u.username AS added_by
+      FROM custom_banned_words w LEFT JOIN users u ON u.id = w.created_by
+      ORDER BY w.created_at DESC LIMIT 300
+    `).all();
+    return reply.send({ items });
+  });
+
+  fastify.post('/api/v1/admin/moderation/banned-words', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const word = String((request.body && request.body.word) || '').trim().toLowerCase();
+    const note = String((request.body && request.body.note) || '').trim().slice(0, 120);
+    if (word.length < 2 || word.length > 40) {
+      return reply.code(400).send({ error: 'Yasaklı kelime 2 ile 40 karakter arasında olmalıdır.' });
+    }
+    const db = getDb();
+    const existing = db.prepare('SELECT id FROM custom_banned_words WHERE LOWER(word) = LOWER(?)').get(word);
+    if (existing) return reply.code(409).send({ error: 'Bu kelime zaten kara listede.' });
+    const id = generateId('bwd');
+    db.prepare('INSERT INTO custom_banned_words (id, word, note, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, word, note, request.user.id, nowIso());
+    const count = reloadCustomBannedWords(db);
+    logAudit(db, request.user.id, 'ADD_BANNED_WORD', 'MODERATION', id, { word });
+    return reply.code(201).send({ ok: true, id, word, activeCustomWords: count });
+  });
+
+  fastify.delete('/api/v1/admin/moderation/banned-words/:wordId', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const row = db.prepare('SELECT id, word FROM custom_banned_words WHERE id = ?').get(request.params.wordId);
+    if (!row) return reply.code(404).send({ error: 'Kelime bulunamadı.' });
+    db.prepare('DELETE FROM custom_banned_words WHERE id = ?').run(row.id);
+    const count = reloadCustomBannedWords(db);
+    logAudit(db, request.user.id, 'DELETE_BANNED_WORD', 'MODERATION', row.id, { word: row.word });
+    return reply.send({ ok: true, activeCustomWords: count });
+  });
+
+  fastify.get('/api/v1/admin/analytics', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const dateKey = getTurkeyDateKey(new Date(Date.now() - i * 86400 * 1000));
+      const newUsers = db.prepare('SELECT COUNT(*) AS c FROM users WHERE substr(created_at, 1, 10) = ?').get(dateKey).c;
+      const newPosts = db.prepare("SELECT COUNT(*) AS c FROM posts WHERE post_date_tr = ? AND moderation_status NOT IN ('REJECTED','DELETED_BY_USER')").get(dateKey).c;
+      const newComments = db.prepare('SELECT COUNT(*) AS c FROM post_comments WHERE substr(created_at, 1, 10) = ?').get(dateKey).c;
+      days.push({ date: dateKey, newUsers, newPosts, newComments });
+    }
+    const menuStats = db.prepare(`
+      SELECT menu_date, ROUND(AVG(rating), 2) AS avg_rating, COUNT(*) AS votes
+      FROM menu_ratings
+      GROUP BY menu_date
+      HAVING votes >= 1
+      ORDER BY avg_rating DESC, votes DESC
+      LIMIT 10
+    `).all();
+    const totals = {
+      totalUsers: db.prepare('SELECT COUNT(*) AS c FROM users').get().c,
+      pendingSignups: db.prepare("SELECT COUNT(*) AS c FROM users WHERE approval_status = 'PENDING'").get().c,
+      totalPosts: db.prepare("SELECT COUNT(*) AS c FROM posts WHERE moderation_status IN ('PUBLISHED','APPROVED')").get().c,
+      totalListings: db.prepare("SELECT COUNT(*) AS c FROM listings WHERE moderation_status IN ('PUBLISHED','APPROVED')").get().c,
+      totalSwapListings: db.prepare("SELECT COUNT(*) AS c FROM listings WHERE is_swap = 1 AND moderation_status IN ('PUBLISHED','APPROVED')").get().c,
+      customBannedWords: db.prepare('SELECT COUNT(*) AS c FROM custom_banned_words').get().c,
+    };
+    return reply.send({ days, topRatedMenus: menuStats.slice(0, 5), totals });
+  });
+
+  fastify.post('/api/v1/admin/server/backup-telegram', { preHandler: [requireSuperAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const res = await sendBackupFileToTelegram(db);
+    logAudit(db, request.user.id, 'BACKUP_TELEGRAM_FILE', 'SERVER', res.backupFile || 'backup', { sent: res.sent });
+    return reply.send({ ok: true, ...res });
+  });
+
+  // Canlı İstek / Hata Logları
+  fastify.get('/api/v1/admin/server/logs', { preHandler: [requireAdmin] }, async (request, reply) => {
+    return reply.send({ items: getRecentLogs(80) });
   });
 }
 

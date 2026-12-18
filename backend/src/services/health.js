@@ -97,6 +97,39 @@ function runBackup(db) {
   return { backupFile: path.basename(dest), createdAt: now };
 }
 
+
+async function sendBackupFileToTelegram(db) {
+  const backupInfo = runBackup(db);
+  const fullPath = path.join(config.paths.backupDir, backupInfo.backupFile);
+  const sizeKb = fs.existsSync(fullPath) ? Math.round(fs.statSync(fullPath).size / 1024) : 0;
+
+  const row = db.prepare("SELECT value FROM server_settings WHERE key = 'admin_telegram_chat_id'").get();
+  const chatId = row && row.value ? row.value.trim() : '';
+  if (!config.telegram || !config.telegram.botToken) {
+    return { sent: false, reason: 'telegram_bot_token_missing', ...backupInfo, sizeKb };
+  }
+  if (!chatId) {
+    return { sent: false, reason: 'admin_telegram_chat_id_missing', ...backupInfo, sizeKb };
+  }
+
+  try {
+    const fileBuf = fs.readFileSync(fullPath);
+    const form = new FormData();
+    form.append('chat_id', chatId);
+    form.append('caption', `KYKTagram SQLite Yedeği (${backupInfo.backupFile} · ${sizeKb} KB)`);
+    form.append('document', new Blob([fileBuf], { type: 'application/x-sqlite3' }), backupInfo.backupFile);
+
+    const res = await fetch(`https://api.telegram.org/bot${config.telegram.botToken}/sendDocument`, {
+      method: 'POST',
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    return { sent: Boolean(res.ok && data.ok), ...backupInfo, sizeKb, telegramResponse: data.description || null };
+  } catch (err) {
+    return { sent: false, reason: err.message || 'telegram_upload_failed', ...backupInfo, sizeKb };
+  }
+}
+
 async function sendNightlyTelegramSummary(db, backupInfo = null) {
   const row = db.prepare("SELECT value FROM server_settings WHERE key = 'admin_telegram_chat_id'").get();
   const chatId = row && row.value ? row.value.trim() : '';
@@ -195,4 +228,5 @@ module.exports = {
   runBackup,
   sendNightlyTelegramSummary,
   runMaintenanceCleanup,
+  sendBackupFileToTelegram,
 };

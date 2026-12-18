@@ -29,6 +29,8 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
   bool _paused = false;
   Timer? _timer;
   double _dragY = 0;
+  final _replyCtrl = TextEditingController();
+  bool _sendingReply = false;
 
   static const _tickMs = 50;
   static const _storyDurationMs = 6000;
@@ -81,9 +83,29 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     }
   }
 
+  Future<void> _sendReply(String storyId) async {
+    final body = _replyCtrl.text.trim();
+    if (body.isEmpty || _sendingReply) return;
+    setState(() => _sendingReply = true);
+    try {
+      await widget.api.post('/api/v1/stories/$storyId/reply', {'body': body});
+      _replyCtrl.clear();
+      if (mounted) {
+        FocusScope.of(context).unfocus();
+        setState(() => _paused = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Hikaye yanıtı DM olarak gönderildi!')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _sendingReply = false);
+    }
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
+    _replyCtrl.dispose();
     super.dispose();
   }
 
@@ -199,7 +221,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                 Positioned(
                   left: 16,
                   right: 16,
-                  bottom: 34,
+                  bottom: 92,
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -208,6 +230,51 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                       border: Border.all(color: Colors.white24),
                     ),
                     child: Text(caption, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                  ),
+                ),
+
+              if ((s['user_id'] as String?) != widget.api.currentUser?['id'])
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: MediaQuery.of(context).viewInsets.bottom + 14,
+                  child: SafeArea(
+                    top: false,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _replyCtrl,
+                            style: const TextStyle(color: Colors.white, fontSize: 14),
+                            onTap: () => setState(() => _paused = true),
+                            onSubmitted: (_) => _sendReply(s['id'] as String),
+                            decoration: InputDecoration(
+                              hintText: 'Hikayeye yanıt yaz...',
+                              hintStyle: const TextStyle(color: Colors.white60),
+                              filled: true,
+                              fillColor: Colors.black87,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: const BorderSide(color: Colors.white38),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: const BorderSide(color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                          icon: _sendingReply
+                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                              : const Icon(Icons.send, size: 18),
+                          onPressed: _sendingReply ? null : () => _sendReply(s['id'] as String),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
             ],

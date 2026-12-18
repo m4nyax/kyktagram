@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const config = require('../config');
 const { generateId } = require('../utils/crypto');
 const { nowIso } = require('../utils/time');
-const { emitToUser } = require('./realtime');
+const { emitToUser, emitToAdmins } = require('./realtime');
 
 let cachedSa = null;
 let cachedAccessToken = null;
@@ -162,21 +162,14 @@ async function notifyUser(db, { userId, actorId = null, type, groupKey, title, b
 }
 
 async function notifyAdmins(db, { title, body, entityType = 'MODERATION', entityId = '' }) {
-  const admins = db
-    .prepare("SELECT id FROM users WHERE role IN ('MODERATOR', 'SUPER_ADMIN') AND status = 'ACTIVE'")
-    .all();
-
-  for (const admin of admins) {
-    await notifyUser(db, {
-      userId: admin.id,
-      type: 'ADMIN_ALERT',
-      groupKey: `admin:${entityType}:${entityId}`,
-      title,
-      body,
-      entityType,
-      entityId,
-    });
-  }
+  // P1.2: Şikayet ve moderasyon uyarıları YALNIZCA PanelTagram'a (ADMIN_ALERT_NEW) gider;
+  // KYKTagram öğrenci bildirim ekranına veya telefon bildirimine ASLA düşmez.
+  const id = generateId('ntf');
+  const createdAt = nowIso();
+  emitToAdmins({
+    type: 'ADMIN_ALERT_NEW',
+    alert: { id, title, body, entityType, entityId, createdAt },
+  });
 }
 
 module.exports = {

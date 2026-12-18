@@ -14,8 +14,13 @@ const {
   runBackup,
   runMaintenanceCleanup,
   sendNightlyTelegramSummary,
+  sendBackupFileToTelegram,
 } = require('./services/health');
-const { registerSocket, startHeartbeat } = require('./services/realtime');
+const { reloadCustomBannedWords } = require('./moderation/engine');
+const { registerSocket, startHeartbeat, emitToAll } = require('./services/realtime');
+const { pushLog } = require('./services/logBuffer');
+const { syncCanakkaleMenus } = require('./services/menuScraper');
+const { notifyUser } = require('./services/fcm');
 const { getTurkeyDateKey, nowIso } = require('./utils/time');
 const authRoutes = require('./modules/authRoutes');
 const { socialRoutes } = require('./modules/socialRoutes');
@@ -36,6 +41,7 @@ function handleRealtimeSocket(socket, req) {
 
 async function buildServer({ dbPath = null, logger = false } = {}) {
   initDatabase(dbPath);
+  reloadCustomBannedWords(getDb());
 
   const fastify = Fastify({
     logger,
@@ -71,9 +77,32 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     incrementRequestCounter();
   });
 
+  fastify.addHook('onResponse', async (request, reply) => {
+    if (reply.statusCode >= 400 || request.url.startsWith('/api/v1/admin')) {
+      pushLog({
+        level: reply.statusCode >= 500 ? 'ERROR' : (reply.statusCode >= 400 ? 'WARN' : 'INFO'),
+        method: request.method,
+        url: request.url,
+        statusCode: reply.statusCode,
+      });
+    }
+  });
+
+  fastify.setErrorHandler((error, request, reply) => {
+    const code = error.statusCode || 500;
+    pushLog({
+      level: 'ERROR',
+      method: request.method,
+      url: request.url,
+      statusCode: code,
+      message: error.message || 'Sunucu hatası',
+    });
+    reply.code(code).send({ error: error.message || 'Beklenmeyen sunucu hatası.' });
+  });
+
   fastify.get('/health', async () => ({
     ok: true,
-    version: '2.0.0',
+    version: '2.3.0',
     service: 'kyktagram-backend',
     dorm: config.defaultDorm,
   }));
@@ -82,11 +111,11 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     const h = getServerHealth(getDb());
     reply.type('text/html; charset=utf-8').send(`<!DOCTYPE html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KYKTagram Sunucu Durumu v2.0</title>
+<title>KYKTagram Sunucu Durumu v2.3</title>
 <style>body{background:#000;color:#fff;font-family:monospace;padding:20px;max-width:560px;margin:auto}
 .card{border:1px solid #333;padding:14px;margin-bottom:12px;border-radius:8px}h1{font-size:18px;letter-spacing:1px}
 .k{color:#999}.v{font-weight:bold}</style></head><body>
-<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v2.0</h1>
+<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v2.3</h1>
 <div class="card"><div class="k">Yurt:</div><div class="v">${config.defaultDorm}</div>
 <div class="k">Uptime / Çevrimiçi:</div><div class="v">${h.uptimeSeconds} sn · ${h.stats.onlineUsers} çevrimiçi</div>
 <div class="k">RAM (Node RSS):</div><div class="v">${h.memory.processRssMb} MB / Sistem ${h.memory.systemUsedMb}/${h.memory.systemTotalMb} MB</div>
@@ -117,12 +146,45 @@ function checkNightly0400Schedule(db) {
   const last = db.prepare("SELECT value FROM server_settings WHERE key = 'last_nightly_summary_date'").get();
   if (last && last.value === todayKey) return;
 
-  try {
-    runBackup(db);
-  } catch {}
-  sendNightlyTelegramSummary(db).catch(() => {});
+  sendBackupFileToTelegram(db)
+    .then((bk) => sendNightlyTelegramSummary(db, bk))
+    .catch(() => sendNightlyTelegramSummary(db).catch(() => {}));
   db.prepare('INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)')
     .run('last_nightly_summary_date', todayKey, nowIso());
+}
+
+
+function checkAutoMenuSyncSchedule(db) {
+  const enabled = db.prepare("SELECT value FROM server_settings WHERE key = 'menu_auto_sync_enabled'").get();
+  if (enabled && enabled.value === 'false') return;
+  const trNow = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  if (trNow.getUTCHours() !== 0) return;
+  const todayKey = getTurkeyDateKey();
+  const last = db.prepare("SELECT value FROM server_settings WHERE key = 'last_auto_menu_date'").get();
+  if (last && last.value === todayKey) return;
+  db.prepare('INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)')
+    .run('last_auto_menu_date', todayKey, nowIso());
+  syncCanakkaleMenus(db, { days: 7, force: false, notifyOnFail: true }).catch(() => {});
+}
+
+async function checkFinishedLaundryMachines(db) {
+  const now = nowIso();
+  const finished = db.prepare("SELECT * FROM laundry_machines WHERE status = 'RUNNING' AND ends_at <= ? AND notified_done = 0").all(now);
+  for (const m of finished) {
+    db.prepare("UPDATE laundry_machines SET status = 'DONE', notified_done = 1, updated_at = ? WHERE id = ?").run(now, m.id);
+    if (m.user_id) {
+      await notifyUser(db, {
+        userId: m.user_id,
+        type: 'LAUNDRY_DONE',
+        groupKey: `lnd:${m.id}`,
+        title: `${m.label} Süresi Doldu!`,
+        body: 'Çamaşırların hazır. Aldıktan sonra uygulamadan makineyi "Boşalt" yapabilirsin.',
+        entityType: 'LAUNDRY',
+        entityId: m.id,
+      }).catch(() => {});
+    }
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
+  }
 }
 
 if (require.main === module) {
@@ -132,6 +194,9 @@ if (require.main === module) {
       startHeartbeat(25000);
       setInterval(() => runMaintenanceCleanup(getDb()).catch(() => {}), 60 * 60 * 1000);
       setInterval(() => checkNightly0400Schedule(getDb()), 15 * 60 * 1000);
+      setInterval(() => checkAutoMenuSyncSchedule(getDb()), 15 * 60 * 1000);
+      setInterval(() => checkFinishedLaundryMachines(getDb()).catch(() => {}), 60 * 1000);
+      syncCanakkaleMenus(getDb(), { days: 7, force: false, notifyOnFail: false }).catch(() => {});
     })
     .catch((err) => {
       console.error(err);

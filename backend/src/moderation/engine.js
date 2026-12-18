@@ -40,6 +40,21 @@ const TR_NUMBER_WORDS = new Set([
 // Kısa süreli tekrar/spam belleği (userId -> [{hash, ts}])
 const recentTextCache = new Map();
 
+// PanelTagram üzerinden canlı yönetilen ek yasaklı kelimeler
+let customBannedWords = [];
+
+function reloadCustomBannedWords(db) {
+  try {
+    const rows = db.prepare('SELECT word FROM custom_banned_words').all();
+    customBannedWords = rows
+      .map((r) => String(r.word || '').trim())
+      .filter((w) => w.length >= 2);
+  } catch {
+    customBannedWords = [];
+  }
+  return customBannedWords.length;
+}
+
 function normalizeTurkish(text) {
   return String(text || '')
     .toLowerCase()
@@ -177,6 +192,21 @@ function moderateText({ text, userId = null, allowHashtags = true }) {
     }
   }
 
+  const compacted = compactText(norm);
+  const tokens = norm.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  for (const cw of customBannedWords) {
+    const cleanCw = compactText(normalizeTurkish(cw));
+    if (!cleanCw) continue;
+    const matched = cleanCw.length <= 3
+      ? tokens.includes(cleanCw)
+      : (tokens.some((t) => t.includes(cleanCw)) || compacted.includes(cleanCw));
+    if (matched) {
+      reasons.push(`CUSTOM_BANNED_WORD:${cw}`);
+      score += 0.9;
+      break;
+    }
+  }
+
   if (detectSpam(userId, raw)) {
     reasons.push('SPAM_OR_TROLL_PATTERN');
     score += 0.7;
@@ -238,4 +268,5 @@ module.exports = {
   moderateImageBuffer,
   normalizeTurkish,
   detectPhoneNumber,
+  reloadCustomBannedWords,
 };

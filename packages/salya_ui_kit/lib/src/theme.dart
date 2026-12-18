@@ -65,6 +65,19 @@ class SalyaTheme {
         backgroundColor: pureBlack,
         indicatorColor: Color(0xFF222222),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: darkSurface,
+        selectedColor: pureWhite,
+        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        side: const BorderSide(color: darkBorder),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      tabBarTheme: const TabBarThemeData(
+        indicatorColor: pureWhite,
+        labelColor: pureWhite,
+        unselectedLabelColor: darkMuted,
+        labelStyle: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+      ),
       dividerColor: darkBorder,
     );
   }
@@ -122,6 +135,19 @@ class SalyaTheme {
       navigationBarTheme: const NavigationBarThemeData(
         backgroundColor: pureWhite,
         indicatorColor: Color(0xFFEAEAEA),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: lightSurface,
+        selectedColor: pureBlack,
+        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        side: const BorderSide(color: lightBorder),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      tabBarTheme: const TabBarThemeData(
+        indicatorColor: pureBlack,
+        labelColor: pureBlack,
+        unselectedLabelColor: lightMuted,
+        labelStyle: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
       ),
       dividerColor: lightBorder,
     );
