@@ -96,7 +96,8 @@ class SalyaButton extends StatelessWidget {
 
 class SalyaBadge extends StatelessWidget {
   final String text;
-  const SalyaBadge(this.text, {super.key});
+  final bool inverted;
+  const SalyaBadge(this.text, {super.key, this.inverted = false});
 
   @override
   Widget build(BuildContext context) {
@@ -104,12 +105,17 @@ class SalyaBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
+        color: inverted ? cs.primary : Colors.transparent,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cs.outline),
+        border: Border.all(color: inverted ? cs.primary : cs.outline),
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cs.onSurface),
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: inverted ? cs.onPrimary : cs.onSurface,
+        ),
       ),
     );
   }
