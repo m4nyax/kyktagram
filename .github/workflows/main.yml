@@ -1,4 +1,4 @@
-name: Build & Release KYKTagram Ekosistemi v4.0.0 APKs (4 App)
+name: Build & Release KYKTagram Ekosistemi v5.0.0 APKs (4 App)
 
 on:
   workflow_dispatch:
@@ -68,6 +68,7 @@ jobs:
                   'android.permission.INTERNET',
                   'android.permission.POST_NOTIFICATIONS',
                   'android.permission.CAMERA',
+                  'android.permission.FLASHLIGHT',
                   'android.permission.REQUEST_INSTALL_PACKAGES',
                   'android.permission.SCHEDULE_EXACT_ALARM',
                   'android.permission.RECEIVE_BOOT_COMPLETED',
@@ -75,6 +76,8 @@ jobs:
               for p in perms:
                   if p not in m:
                       m = m.replace('<application', f'    <uses-permission android:name="{p}"/>\n    <application', 1)
+              if 'android.hardware.camera.flash' not in m:
+                  m = m.replace('<application', '    <uses-feature android:name="android.hardware.camera.flash" android:required="false"/>\n    <application', 1)
               if 'default_notification_channel_id' not in m:
                   meta = '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="kyktagram_default_sound_v3" />\n    </application>'
                   m = m.replace('</application>', meta, 1)
@@ -297,7 +300,7 @@ jobs:
 
           EOF
 
-      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v4.0.0)
+      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.0.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -307,9 +310,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v4.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v5.0.0.apk
 
-      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v4.0.0)
+      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.0.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -319,21 +322,21 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v4.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v5.0.0.apk
 
-      - name: Çamaşırhane Görevlisi Android İskeleti, Analyze & APK Derleme (v4.0.0)
+      - name: PersonelPanel Android İskeleti, Analyze & APK Derleme (v5.0.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
           cd apps/camasirhane
-          flutter create . --platforms=android --org com.salyasumukogullari --project-name camasirhane
+          flutter create . --platforms=android --org com.salyasumukogullari --project-name personelpanel
           python3 /tmp/patch_android.py .
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Camasirhane-v4.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PersonelPanel-v5.0.0.apk
 
-      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v4.0.0)
+      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v5.0.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -343,46 +346,47 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v4.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v5.0.0.apk
 
       - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-v4.0.0-APK
-          path: KYKTagram-v4.0.0.apk
+          name: KYKTagram-v5.0.0-APK
+          path: KYKTagram-v5.0.0.apk
 
       - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-v4.0.0-APK
-          path: PanelTagram-v4.0.0.apk
+          name: PanelTagram-v5.0.0-APK
+          path: PanelTagram-v5.0.0.apk
 
-      - name: Çamaşırhane APK Artifact Yükle
+      - name: PersonelPanel APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Camasirhane-v4.0.0-APK
-          path: Camasirhane-v4.0.0.apk
+          name: PersonelPanel-v5.0.0-APK
+          path: PersonelPanel-v5.0.0.apk
 
       - name: İdare APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Idare-v4.0.0-APK
-          path: Idare-v4.0.0.apk
+          name: Idare-v5.0.0-APK
+          path: Idare-v5.0.0.apk
 
-      - name: GitHub Releases OTA Sürümü Yayınla (v4.0.0)
+      - name: GitHub Releases OTA Sürümü Yayınla (v5.0.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.0
-          name: KYKTagram Ekosistemi v4.0.0 (4 APK)
+          tag_name: v5.0.0
+          name: KYKTagram Ekosistemi v5.0.0 (4 APK)
           body: |
-            ## KYKTagram Ekosistemi v4.0.0 (Salyasümükoğulları Studio)
-            - **Dinamik Kat & Blok Temsilcisi (`FLOOR_REP`)**: Bina, blok ve kat bazlı dinamik yetki mimarisi.
-            - **5 Aşamalı Teknik Personel Arıza Kuyruğu**: Fotoğraflı arıza bildiriminden tamamlanmaya kadar uçtan uca takip.
-            - **Salt-Okunur Mutfak Personeli (`kitchen_staff`)**: Yalnızca yemek değerlendirme ve geri bildirimlerini görmeye yetkili (`403` korumalı) rol.
-            - **v4.0.0 Öğrenci Modülleri & Bican AI**: Bican AI yurt asistanı, Biga Esnaf QR indirim doğrulama (`/esnaf-dogrulama`) ve yeni v4 Hub ekranları.
-            - **Marka Kimliği**: Resmi Siyah-Beyaz Bina+K Adaptive Launcher ikonu, 60fps açılış animasyonu ve `kyktagram_default_sound_v3` özel bildirim sesi.
+            ## KYKTagram Ekosistemi v5.0.0 (Salyasümükoğulları Studio)
+            - **Yeni Resmi Logo (Revize B) & 60fps Mimari Açılış Animasyonu**: 4 kat × 4 bölmeli mimari kule + 3D pahlı K + kamera kadraj otofokusu ve ışık süpürmesi.
+            - **Birleşik `PersonelPanel` APK**: Tüm görevliler (Çamaşırhane, Kat Sorumlusu, Teknik Bakım, Yemekhane/Aşçıbaşı) için dinamik rol yönlendirmeli tek uygulama ve yeni 3D pahlı simge.
+            - **OTA Güncelleme Kökten Onarımı**: `package_info_plus` ile gerçek kurulu sürüm (SemVer+buildNumber) okuma ve `FileProvider` APK kurulumu.
+            - **KYK AI v5 & Sessiz Soru Havuzu + Canlı Yoğunluk v5**: Canlı yurt verilerine erişen KYK AI asistanı, üstel zaman azalımlı hibrit Canlı Yoğunluk motoru.
+            - **Kat Kanalları (0–3) + Resimli Sohbet + Animasyonlu Mesaj Silme & Alıntılı Yanıtlama (Reply)**: Tüm sohbetlerde uzun basma aksiyonları ve görevli/idare kat kanalları.
+            - **Süper Admin Evrensel Girişi, %100 Türkçe İdare Raporları, Esnaf Onaylı Kodlar & Ayrıntılı İstatistikler**.
           files: |
-            KYKTagram-v4.0.0.apk
-            PanelTagram-v4.0.0.apk
-            Camasirhane-v4.0.0.apk
-            Idare-v4.0.0.apk
+            KYKTagram-v5.0.0.apk
+            PanelTagram-v5.0.0.apk
+            PersonelPanel-v5.0.0.apk
+            Idare-v5.0.0.apk
