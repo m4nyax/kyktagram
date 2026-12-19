@@ -258,7 +258,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
       });
     }
     try {
-      final res = await widget.api.get('/api/v1/shuttle/schedules');
+      final res = await widget.api.getCached('/api/v1/shuttle/schedules');
       final raw = res['items'];
       if (mounted) {
         final parsed = (raw is List)

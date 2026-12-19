@@ -452,10 +452,31 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                       ),
                     ),
                     const SizedBox(height: 12),
+                    SalyaCard(
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelBuildingSettingsScreen(api: widget.api))),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.apartment_outlined),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Bina / Kat / Blok & Görevli Atama Ayarları', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                                Text('Dinamik blok/kat yönetimi, Kat Sorumlusu, Teknik Bakım ve Aşçıbaşı atamaları', style: TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_right),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     const Text('Çamaşırhane Görevli Hesapları (/camasirhane-ekrani)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                     const SizedBox(height: 6),
                     ..._staff.map((raw) {
                       final s = raw as Map<String, dynamic>;
+                      final isActive = s['is_active'] == 1 || s['is_active'] == true;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: SalyaCard(
@@ -466,9 +487,43 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text('${s['display_name']} (@${s['username']})', style: const TextStyle(fontWeight: FontWeight.w800)),
-                                    Text(s['is_on_duty'] == 1 ? 'Nöbette (Öğrencide görünüyor)' : 'Nöbet dışı', style: const TextStyle(fontSize: 12)),
+                                    Text(
+                                      '${isActive ? 'Aktif' : 'Pasif'} · ${s['is_on_duty'] == 1 ? 'Nöbette' : 'Nöbet dışı'}',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
                                   ],
                                 ),
+                              ),
+                              Switch(
+                                value: isActive,
+                                onChanged: (v) async {
+                                  await widget.api.patch('/api/v1/admin/laundry/staff/${s['id']}', {'isActive': v});
+                                  _load();
+                                },
+                              ),
+                              IconButton(
+                                tooltip: 'Şifre Sıfırla',
+                                icon: const Icon(Icons.lock_reset_outlined),
+                                onPressed: () async {
+                                  final pwdCtrl = TextEditingController();
+                                  final ok = await showDialog<bool>(
+                                    context: context,
+                                    builder: (ctx) => AlertDialog(
+                                      title: Text('Şifre Sıfırla (@${s['username']})'),
+                                      content: TextField(controller: pwdCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Yeni Şifre (min 6 karakter)')),
+                                      actions: [
+                                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+                                        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Kaydet')),
+                                      ],
+                                    ),
+                                  );
+                                  final newPwd = pwdCtrl.text.trim();
+                                  pwdCtrl.dispose();
+                                  if (ok == true && newPwd.length >= 6) {
+                                    await widget.api.patch('/api/v1/admin/laundry/staff/${s['id']}', {'password': newPwd});
+                                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görevli şifresi güncellendi.')));
+                                  }
+                                },
                               ),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
@@ -736,6 +791,346 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                 ),
               ],
             ),
+    );
+  }
+}
+
+
+/// PanelTagram — Dinamik Bina / Kat / Blok & Görevli Atama Ayarları
+class PanelBuildingSettingsScreen extends StatefulWidget {
+  final SalyaApiClient api;
+  const PanelBuildingSettingsScreen({super.key, required this.api});
+
+  @override
+  State<PanelBuildingSettingsScreen> createState() => _PanelBuildingSettingsScreenState();
+}
+
+class _PanelBuildingSettingsScreenState extends State<PanelBuildingSettingsScreen> {
+  List<dynamic> _blocks = [];
+  List<dynamic> _floors = [];
+  List<dynamic> _assignments = [];
+  List<dynamic> _staff = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final res = await widget.api.get('/api/v1/admin/building/config');
+      if (mounted) {
+        setState(() {
+          _blocks = (res['blocks'] as List?) ?? [];
+          _floors = (res['floors'] as List?) ?? [];
+          _assignments = (res['assignments'] as List?) ?? [];
+          _staff = (res['staff'] as List?) ?? [];
+        });
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _addBlock() async {
+    final c = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Blok Ekle'),
+        content: TextField(controller: c, decoration: const InputDecoration(labelText: 'Blok Kodu (örn: E)')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ekle')),
+        ],
+      ),
+    );
+    final code = c.text.trim().toUpperCase();
+    c.dispose();
+    if (ok == true && code.isNotEmpty) {
+      await widget.api.post('/api/v1/idare/building/blocks', {'code': code, 'label': '$code Blok'});
+      _load();
+    }
+  }
+
+  Future<void> _addFloor() async {
+    final c = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kat Ekle'),
+        content: TextField(controller: c, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kat Numarası (örn: 4)')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ekle')),
+        ],
+      ),
+    );
+    final fn = int.tryParse(c.text.trim());
+    c.dispose();
+    if (ok == true && fn != null) {
+      await widget.api.post('/api/v1/idare/building/floors', {'floorNumber': fn, 'label': '$fn. Kat'});
+      _load();
+    }
+  }
+
+  Future<void> _addStaff() async {
+    final u = TextEditingController();
+    final n = TextEditingController();
+    final p = TextEditingController();
+    String role = 'FLOOR_REP';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Yeni Personel Hesabı'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: u, decoration: const InputDecoration(labelText: 'Kullanıcı Adı')),
+                const SizedBox(height: 8),
+                TextField(controller: n, decoration: const InputDecoration(labelText: 'Ad Soyad')),
+                const SizedBox(height: 8),
+                TextField(controller: p, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre (min 6 karakter)')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: role,
+                  decoration: const InputDecoration(labelText: 'Görev Rolü'),
+                  items: const [
+                    DropdownMenuItem(value: 'FLOOR_REP', child: Text('Kat & Blok Sorumlusu')),
+                    DropdownMenuItem(value: 'technical_staff', child: Text('Teknik Bakım Ekibi')),
+                    DropdownMenuItem(value: 'kitchen_staff', child: Text('Yemekhane / Aşçıbaşı (Salt-Okunur)')),
+                    DropdownMenuItem(value: 'DORM_OFFICER', child: Text('Yurt İdaresi Memuru')),
+                  ],
+                  onChanged: (v) => setD(() => role = v ?? 'FLOOR_REP'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Oluştur')),
+          ],
+        ),
+      ),
+    );
+    final userVal = u.text.trim();
+    final nameVal = n.text.trim();
+    final passVal = p.text;
+    u.dispose();
+    n.dispose();
+    p.dispose();
+    if (ok == true && userVal.isNotEmpty && nameVal.isNotEmpty && passVal.length >= 6) {
+      await widget.api.post('/api/v1/idare/staff-accounts', {
+        'username': userVal,
+        'displayName': nameVal,
+        'password': passVal,
+        'staffRole': role,
+      });
+      _load();
+    }
+  }
+
+  Future<void> _addAssignment() async {
+    if (_staff.isEmpty) return;
+    String uid = (_staff.first as Map<String, dynamic>)['id'] as String;
+    final selFloors = <int>{};
+    final selBlocks = <String>{};
+    final lblCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Kat & Blok Sorumlusu Ata'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: uid,
+                  decoration: const InputDecoration(labelText: 'Görevli'),
+                  items: _staff.map((raw) {
+                    final s = raw as Map<String, dynamic>;
+                    return DropdownMenuItem(value: s['id'] as String, child: Text('${s['display_name']} (@${s['username']})'));
+                  }).toList(),
+                  onChanged: (v) => setD(() => uid = v ?? uid),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: _floors.map((raw) {
+                    final f = raw as Map<String, dynamic>;
+                    final fn = (f['floor_number'] as num).toInt();
+                    return FilterChip(
+                      label: Text('${f['label']}'),
+                      selected: selFloors.contains(fn),
+                      onSelected: (v) => setD(() => v ? selFloors.add(fn) : selFloors.remove(fn)),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: _blocks.map((raw) {
+                    final b = raw as Map<String, dynamic>;
+                    final code = '${b['code']}';
+                    return FilterChip(
+                      label: Text('${b['label']}'),
+                      selected: selBlocks.contains(code),
+                      onSelected: (v) => setD(() => v ? selBlocks.add(code) : selBlocks.remove(code)),
+                    );
+                  }).toList(),
+                ),
+                TextField(controller: lblCtrl, decoration: const InputDecoration(labelText: 'Grup Etiketi (örn: 0. Kat A+B)')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Kaydet')),
+          ],
+        ),
+      ),
+    );
+    final lbl = lblCtrl.text.trim();
+    lblCtrl.dispose();
+    if (ok == true) {
+      await widget.api.post('/api/v1/idare/building/assignments', {
+        'userId': uid,
+        'floors': selFloors.toList()..sort(),
+        'blocks': selBlocks.toList()..sort(),
+        'label': lbl,
+      });
+      _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Bina / Kat / Blok & Görevliler'),
+        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
+      ),
+      body: SafeArea(
+        top: false,
+        bottom: true,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + bottomPad),
+                children: [
+                  SalyaCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          const Expanded(child: Text('Bloklar', style: TextStyle(fontWeight: FontWeight.w900))),
+                          TextButton(onPressed: _addBlock, child: const Text('+ Blok')),
+                        ]),
+                        Wrap(
+                          spacing: 6,
+                          children: _blocks.map((raw) {
+                            final b = raw as Map<String, dynamic>;
+                            return InputChip(
+                              label: Text('${b['label']}'),
+                              onDeleted: () async {
+                                await widget.api.delete('/api/v1/idare/building/blocks/${b['id']}');
+                                _load();
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SalyaCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          const Expanded(child: Text('Katlar', style: TextStyle(fontWeight: FontWeight.w900))),
+                          TextButton(onPressed: _addFloor, child: const Text('+ Kat')),
+                        ]),
+                        Wrap(
+                          spacing: 6,
+                          children: _floors.map((raw) {
+                            final f = raw as Map<String, dynamic>;
+                            return InputChip(
+                              label: Text('${f['label']}'),
+                              onDeleted: () async {
+                                await widget.api.delete('/api/v1/idare/building/floors/${f['id']}');
+                                _load();
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SalyaCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          const Expanded(child: Text('Personel Hesapları', style: TextStyle(fontWeight: FontWeight.w900))),
+                          TextButton(onPressed: _addStaff, child: const Text('+ Personel')),
+                        ]),
+                        ..._staff.map((raw) {
+                          final s = raw as Map<String, dynamic>;
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${s['display_name']} (@${s['username']})'),
+                            subtitle: Text('${s['effectiveRole'] ?? s['staff_role']}'),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SalyaCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          const Expanded(child: Text('Dinamik Kat/Blok Atamaları', style: TextStyle(fontWeight: FontWeight.w900))),
+                          TextButton(onPressed: _addAssignment, child: const Text('+ Ata')),
+                        ]),
+                        ..._assignments.map((raw) {
+                          final a = raw as Map<String, dynamic>;
+                          final fl = ((a['floors'] as List?) ?? []).map((x) => '$x. Kat').join(', ');
+                          final bl = ((a['blocks'] as List?) ?? []).join('+');
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${a['displayName']} (@${a['username']})'),
+                            subtitle: Text('${fl.isEmpty ? 'Tüm Katlar' : fl} · ${bl.isEmpty ? 'Tüm Bloklar' : '$bl Blok'}'),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                              onPressed: () async {
+                                await widget.api.delete('/api/v1/idare/building/assignments/${a['id']}');
+                                _load();
+                              },
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

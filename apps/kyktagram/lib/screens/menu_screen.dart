@@ -4,6 +4,7 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'profile_screen.dart';
 import 'v26_screens.dart';
+import 'v4_hub_screens.dart';
 
 /// P1.4 + V2.1: KYK Günün Menüsü + Bugün/Yarın Geçişi + Kalori + Otomatik Çanakkale KYK Kaynağı + 1-5 Yıldız + Yorumlar
 class MenuScreen extends StatefulWidget {
@@ -39,10 +40,10 @@ class _MenuScreenState extends State<MenuScreen> {
     if (!silent) setState(() => _loading = true);
     try {
       if (_day == 'week') {
-        final res = await widget.api.get('/api/v1/menu/week');
+        final res = await widget.api.getCached('/api/v1/menu/week');
         if (mounted) setState(() => _weekDays = (res['days'] as List?) ?? []);
       } else {
-        final res = await widget.api.get('/api/v1/menu/today', _day == 'tomorrow' ? {'day': 'tomorrow'} : null);
+        final res = await widget.api.getCached('/api/v1/menu/today', _day == 'tomorrow' ? {'day': 'tomorrow'} : null);
         if (mounted) setState(() => _menu = res);
       }
     } catch (e) {
@@ -163,6 +164,7 @@ class _MenuScreenState extends State<MenuScreen> {
                   ),
                   const SizedBox(height: 12),
 
+                  if (_day != 'week') ...[MealAttendanceCard(api: widget.api, menuDate: _menu?['menuDate'] as String?), const SizedBox(height: 12)],
                   if (_day == 'week') ...[
                     if (_weekDays.isEmpty)
                       const SalyaEmptyState(icon: Icons.calendar_month_outlined, title: 'Haftalık menü yok', subtitle: 'Çanakkale KYK menüsü otomatik çekildiğinde burada 7 gün listelenir.')

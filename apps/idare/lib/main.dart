@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'weekly_report_pdf.dart';
+import 'role_screens.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'services/update_dialog.dart';
@@ -32,22 +33,30 @@ class _IdareAppState extends State<IdareApp> {
 
   @override
   Widget build(BuildContext context) {
+    final staffRole = (widget.api.currentUser?['staffRole'] ?? widget.api.currentUser?['staff_role'] ?? '').toString();
+    void toggleTheme() => setState(() => _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
+    Future<void> doLogout() async {
+      await widget.api.clearSession();
+      if (mounted) setState(() => _loggedIn = false);
+    }
+    Widget authedHome;
+    if (staffRole == 'kitchen_staff') {
+      authedHome = KitchenReadOnlyScreen(api: widget.api, themeMode: _mode, onToggleTheme: toggleTheme, onLogout: doLogout);
+    } else if (staffRole == 'technical_staff' || staffRole == 'TECH_STAFF') {
+      authedHome = TechnicalMaintenanceScreen(api: widget.api, roleTitle: 'Teknik Bakım Ekibi', themeMode: _mode, onToggleTheme: toggleTheme, onLogout: doLogout);
+    } else if (staffRole == 'FLOOR_REP') {
+      authedHome = TechnicalMaintenanceScreen(api: widget.api, roleTitle: 'Kat & Blok Sorumlusu', isFloorRep: true, themeMode: _mode, onToggleTheme: toggleTheme, onLogout: doLogout);
+    } else {
+      authedHome = IdareHomeMenu(api: widget.api, themeMode: _mode, onToggleTheme: toggleTheme, onLogout: doLogout);
+    }
     return MaterialApp(
-      title: 'KYK İdare Yönetim',
+      title: 'KYK Personel & İdare',
       debugShowCheckedModeBanner: false,
       themeMode: _mode,
       theme: SalyaTheme.light(),
       darkTheme: SalyaTheme.dark(),
       home: _loggedIn
-          ? IdareHomeMenu(
-              api: widget.api,
-              themeMode: _mode,
-              onToggleTheme: () => setState(() => _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark),
-              onLogout: () async {
-                await widget.api.clearSession();
-                if (mounted) setState(() => _loggedIn = false);
-              },
-            )
+          ? authedHome
           : IdareLoginScreen(
               api: widget.api,
               onLoggedIn: () => setState(() => _loggedIn = true),
@@ -70,6 +79,13 @@ class _IdareLoginScreenState extends State<IdareLoginScreen> {
   final _passCtrl = TextEditingController();
   bool _loading = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _login() async {
     setState(() {
@@ -105,7 +121,7 @@ class _IdareLoginScreenState extends State<IdareLoginScreen> {
               children: [
                 Icon(Icons.apartment_outlined, size: 56, color: cs.onSurface),
                 const SizedBox(height: 12),
-                Text('KYK İdare Yönetim', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
+                Text('KYK Personel & İdare', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
                 const SizedBox(height: 4),
                 Text('Ahmet Bican Erkek KYK · Salyasümükoğulları Studio', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                 const SizedBox(height: 24),
@@ -147,6 +163,9 @@ class IdareHomeMenu extends StatelessWidget {
     final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     final items = <Map<String, dynamic>>[
       {'icon': Icons.analytics_outlined, 'title': 'Canlı İstatistikler', 'sub': 'Öğrenci, arıza, anket ve kullanım özetleri', 'id': 'stats'},
+      {'icon': Icons.apartment_outlined, 'title': 'Bina / Kat / Blok & Görevli Atama', 'sub': 'Dinamik blok, kat, personel ve kat sorumlusu eşleştirme', 'id': 'building_config'},
+      {'icon': Icons.engineering_outlined, 'title': 'Teknik Bakım Kuyruğu', 'sub': 'Yeni → İnceleniyor → İşlemde → Parça Bekliyor / Çözüldü', 'id': 'tech_queue'},
+      {'icon': Icons.restaurant_outlined, 'title': 'Yemekhane Kalite (Salt-Okunur)', 'sub': 'Günlük/haftalık menü, yıldız ortalamaları ve yorumlar', 'id': 'kitchen_ro'},
       {'icon': Icons.people_outline, 'title': 'Üye Listesi & Detaylar', 'sub': 'Tüm yurt üyeleri, iletişim ve kullanım bilgileri', 'id': 'users'},
       {'icon': Icons.analytics_outlined, 'title': 'Haftalık Yurt Raporu', 'sub': 'Menü puanı, arıza özeti, çamaşırhane & usulsüzlük', 'id': 'weekly_report'},
       {'icon': Icons.gpp_maybe_outlined, 'title': 'Çamaşırhane Usulsüzlükleri', 'sub': 'Başkası adına işlem & çoklu cihaz denetim kayıtları', 'id': 'abuse_logs'},
@@ -164,7 +183,7 @@ class IdareHomeMenu extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Yurt İdaresi'),
+        title: const Text('KYK Personel & İdare'),
         actions: [
           IconButton(icon: Icon(themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: onToggleTheme),
           IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: api, currentVersion: kSalyaAppVersion, appKeyword: 'idare')),
@@ -182,12 +201,20 @@ class IdareHomeMenu extends StatelessWidget {
             final it = items[i];
             return SalyaCard(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => IdareModuleScreen(api: api, moduleId: it['id'] as String, title: it['title'] as String),
-                ),
-              ),
+              onTap: () {
+                final id = it['id'] as String;
+                Widget target;
+                if (id == 'building_config') {
+                  target = BuildingAndStaffSettingsScreen(api: api);
+                } else if (id == 'tech_queue') {
+                  target = TechnicalMaintenanceScreen(api: api, roleTitle: 'Teknik Bakım Kuyruğu');
+                } else if (id == 'kitchen_ro') {
+                  target = KitchenReadOnlyScreen(api: api);
+                } else {
+                  target = IdareModuleScreen(api: api, moduleId: id, title: it['title'] as String);
+                }
+                Navigator.push(context, MaterialPageRoute(builder: (_) => target));
+              },
               child: Row(
                 children: [
                   Container(

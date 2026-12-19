@@ -22,6 +22,12 @@ class _SearchScreenState extends State<SearchScreen> {
   List<dynamic> _posts = [];
   bool _loading = false;
 
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _search(String q) async {
     if (q.trim().length < 2) {
       setState(() {
@@ -171,7 +177,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (!silent) setState(() => _loading = true);
     try {
       final res = await widget.api.get('/api/v1/notifications');
-      if (mounted) setState(() => _items = (res['items'] as List?) ?? []);
+      final list = (res['items'] as List?) ?? [];
+      if (mounted) setState(() => _items = list);
+      // Bildirimler açıldığında okunmamış rozeti otomatik sıfırla
+      widget.api.post('/api/v1/notifications/read-all', {}).catchError((_) => <String, dynamic>{});
     } finally {
       if (mounted) setState(() => _loading = false);
     }

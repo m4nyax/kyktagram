@@ -20,10 +20,7 @@ class QrCheckinTab extends StatefulWidget {
 
 class _QrCheckinTabState extends State<QrCheckinTab> {
   final _codeCtrl = TextEditingController();
-  final MobileScannerController _scannerCtrl = MobileScannerController(
-    detectionSpeed: DetectionSpeed.normal,
-    facing: CameraFacing.back,
-  );
+  MobileScannerController? _scannerCtrl;
   bool _cameraActive = false;
   bool _torchOn = false;
   bool _busy = false;
@@ -35,10 +32,39 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
     _loadAbuseLogs();
   }
 
+  void _openCamera() {
+    _scannerCtrl?.dispose();
+    _scannerCtrl = MobileScannerController(
+      detectionSpeed: DetectionSpeed.normal,
+      facing: CameraFacing.back,
+      autoStart: true,
+    );
+    setState(() {
+      _cameraActive = true;
+      _torchOn = false;
+    });
+  }
+
+  void _closeCamera() {
+    final old = _scannerCtrl;
+    _scannerCtrl = null;
+    if (mounted) {
+      setState(() {
+        _cameraActive = false;
+        _torchOn = false;
+      });
+    } else {
+      _cameraActive = false;
+      _torchOn = false;
+    }
+    old?.dispose();
+  }
+
   @override
   void dispose() {
     _codeCtrl.dispose();
-    _scannerCtrl.dispose();
+    _scannerCtrl?.dispose();
+    _scannerCtrl = null;
     super.dispose();
   }
 
@@ -60,9 +86,9 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
       return;
     }
 
+    _closeCamera();
     setState(() {
       _busy = true;
-      _cameraActive = false;
     });
 
     try {
@@ -257,7 +283,7 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                       icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
                       tooltip: 'Fener',
                       onPressed: () {
-                        _scannerCtrl.toggleTorch();
+                        _scannerCtrl?.toggleTorch();
                         setState(() => _torchOn = !_torchOn);
                       },
                     ),
@@ -277,15 +303,44 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        MobileScanner(
-                          controller: _scannerCtrl,
-                          onDetect: (capture) {
-                            final raw = capture.barcodes.isNotEmpty ? capture.barcodes.first.rawValue : null;
-                            if (raw != null && raw.isNotEmpty && !_busy) {
-                              _lookup(qrPayload: raw);
-                            }
-                          },
-                        ),
+                        if (_scannerCtrl != null)
+                          MobileScanner(
+                            controller: _scannerCtrl!,
+                            errorBuilder: (ctx, error, child) {
+                              final denied = error.errorCode == MobileScannerErrorCode.permissionDenied;
+                              return Container(
+                                color: Colors.black,
+                                padding: const EdgeInsets.all(16),
+                                alignment: Alignment.center,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.videocam_off_outlined, color: Colors.white70, size: 36),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      denied
+                                          ? 'Kamera izni verilmedi.\nAyarlar > Uygulamalar > KYK Çamaşır Görevlisi > İzinler bölümünden Kamera iznini açın.'
+                                          : 'Kamera başlatılamadı (${error.errorCode.name}). Tekrar deneyin veya 6 haneli kod girin.',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    TextButton.icon(
+                                      onPressed: _openCamera,
+                                      icon: const Icon(Icons.refresh, color: Colors.white),
+                                      label: const Text('Kamerayı Tekrar Dene', style: TextStyle(color: Colors.white)),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            onDetect: (capture) {
+                              final raw = capture.barcodes.isNotEmpty ? capture.barcodes.first.rawValue : null;
+                              if (raw != null && raw.isNotEmpty && !_busy) {
+                                _lookup(qrPayload: raw);
+                              }
+                            },
+                          ),
                         Center(
                           child: Container(
                             width: 190,
@@ -305,14 +360,14 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                   label: 'Kamerayı Kapat',
                   outlined: true,
                   icon: Icons.close,
-                  onPressed: () => setState(() => _cameraActive = false),
+                  onPressed: _closeCamera,
                 ),
               ] else
                 SalyaButton(
                   label: 'QR Okuyucuyu Başlat',
                   icon: Icons.camera_alt_outlined,
                   loading: _busy,
-                  onPressed: () => setState(() => _cameraActive = true),
+                  onPressed: _openCamera,
                 ),
             ],
           ),

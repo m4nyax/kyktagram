@@ -70,7 +70,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
       _recordView();
     } else {
       _timer?.cancel();
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).pop(true);
     }
   }
 
@@ -110,6 +110,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     final s = widget.stories[_index] as Map<String, dynamic>;
     final sid = s['id']?.toString();
     if (sid == null || sid.isEmpty) return;
+    s['viewed_by_me'] = 1;
     try {
       final res = await widget.api.post('/api/v1/stories/$sid/view', {});
       if (mounted && res['viewCount'] != null) {
@@ -214,7 +215,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
         onVerticalDragUpdate: (d) => setState(() => _dragY += d.delta.dy),
         onVerticalDragEnd: (d) {
           if (_dragY > 100 || (d.primaryVelocity ?? 0) > 650) {
-            Navigator.of(context).pop();
+            Navigator.of(context).pop(true);
           } else {
             setState(() => _dragY = 0);
           }

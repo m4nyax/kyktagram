@@ -543,6 +543,7 @@ class _FeedScreenState extends State<FeedScreen> {
     _wsSub?.cancel();
     super.dispose();
   }
+
   Widget _buildIconBadge(IconData icon, int count) {
     if (count <= 0) return Icon(icon);
     final label = count > 99 ? '99+' : '$count';
@@ -575,6 +576,7 @@ class _FeedScreenState extends State<FeedScreen> {
       ],
     );
   }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -617,6 +619,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 context,
                 MaterialPageRoute(builder: (_) => NotificationsScreen(api: widget.api, realtime: widget.realtime)),
               );
+              if (mounted) setState(() => _unreadNotifications = 0);
               _load(silent: true);
             },
           ),
@@ -807,12 +810,13 @@ class _FeedScreenState extends State<FeedScreen> {
                           );
                         }
                         final st = _stories[i - 1] as Map<String, dynamic>;
+                        final isViewed = st['viewed_by_me'] == 1 || st['viewed_by_me'] == true;
                         final thumbUrl = widget.api.resolveMediaUrl((st['avatar_url'] as String?) ?? (st['url'] as String?));
                         return Padding(
                           padding: const EdgeInsets.only(right: 12),
                           child: GestureDetector(
                             onTap: () async {
-                              final changed = await Navigator.push(
+                              await Navigator.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (_) => StoryViewerScreen(
@@ -823,20 +827,29 @@ class _FeedScreenState extends State<FeedScreen> {
                                   ),
                                 ),
                               );
-                              if (changed == true) _load(silent: true);
+                              if (mounted) setState(() {});
+                              _load(silent: true);
                             },
                             child: Column(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.all(2),
-                                  decoration: const BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    gradient: LinearGradient(
-                                      colors: [Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF)],
-                                      begin: Alignment.bottomLeft,
-                                      end: Alignment.topRight,
-                                    ),
-                                  ),
+                                  padding: EdgeInsets.all(isViewed ? 1.5 : 2),
+                                  decoration: isViewed
+                                      ? BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: cs.onSurface.withValues(alpha: 0.22),
+                                            width: 1.5,
+                                          ),
+                                        )
+                                      : const BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          gradient: LinearGradient(
+                                            colors: [Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF)],
+                                            begin: Alignment.bottomLeft,
+                                            end: Alignment.topRight,
+                                          ),
+                                        ),
                                   child: Container(
                                     padding: const EdgeInsets.all(2),
                                     decoration: BoxDecoration(shape: BoxShape.circle, color: cs.surface),
@@ -854,7 +867,10 @@ class _FeedScreenState extends State<FeedScreen> {
                                     '${st['username'] ?? ''}',
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(fontSize: 11),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isViewed ? cs.onSurface.withValues(alpha: 0.55) : null,
+                                    ),
                                   ),
                                 ),
                               ],

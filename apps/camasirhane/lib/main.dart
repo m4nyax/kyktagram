@@ -73,6 +73,13 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   bool _loading = false;
   String? _error;
 
+  @override
+  void dispose() {
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _login() async {
     setState(() {
       _loading = true;
@@ -229,9 +236,30 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     }
   }
 
+  String _nextMachineLabel(String kind) {
+    int maxNo = 0;
+    final numRe = RegExp(r'(\d+)\s*$');
+    for (final raw in _machines) {
+      final m = raw as Map<String, dynamic>;
+      if ((m['kind']?.toString() ?? 'WASHER') != kind) continue;
+      final mno = (m['machine_no'] as num?)?.toInt() ?? 0;
+      if (mno > maxNo) maxNo = mno;
+      final match = numRe.firstMatch(m['label']?.toString() ?? '');
+      if (match != null) {
+        final parsed = int.tryParse(match.group(1) ?? '') ?? 0;
+        if (parsed > maxNo) maxNo = parsed;
+      }
+    }
+    final nextNo = maxNo + 1;
+    return kind == 'DRYER' ? 'Kurutma Makinesi $nextNo' : 'Çamaşır Makinesi $nextNo';
+  }
+
   Future<void> _addOrEditMachineDialog({Map<String, dynamic>? existing}) async {
-    final labelCtrl = TextEditingController(text: existing?['label']?.toString() ?? '');
     String kind = existing?['kind']?.toString() ?? 'WASHER';
+    bool customEdited = existing != null;
+    final labelCtrl = TextEditingController(
+      text: existing?['label']?.toString() ?? _nextMachineLabel(kind),
+    );
     bool isOut = existing?['isOutOfOrder'] == true || existing?['is_out_of_order'] == 1;
 
     await showDialog(
@@ -250,12 +278,20 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                     DropdownMenuItem(value: 'WASHER', child: Text('Çamaşır Makinesi')),
                     DropdownMenuItem(value: 'DRYER', child: Text('Kurutma Makinesi')),
                   ],
-                  onChanged: (v) => setSt(() => kind = v ?? 'WASHER'),
+                  onChanged: (v) {
+                    setSt(() {
+                      kind = v ?? 'WASHER';
+                      if (existing == null && !customEdited) {
+                        labelCtrl.text = _nextMachineLabel(kind);
+                      }
+                    });
+                  },
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: labelCtrl,
-                  decoration: const InputDecoration(labelText: 'Makine Adı / Numarası (örn: Çamaşır #4)'),
+                  onChanged: (_) => customEdited = true,
+                  decoration: const InputDecoration(labelText: 'Makine Adı (Otomatik verilir, değiştirilebilir)'),
                 ),
                 if (existing == null)
                   SwitchListTile(

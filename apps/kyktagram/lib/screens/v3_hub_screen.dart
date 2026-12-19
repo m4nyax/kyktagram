@@ -7,6 +7,7 @@ import 'profile_screen.dart';
 import 'v21_tabs.dart';
 import 'v24_screens.dart';
 import 'v26_screens.dart';
+import 'v4_hub_screens.dart';
 
 /// V3 Yurt Merkezi: Yoğunluk, Kayıp-Buluntu, Blok Kanalları, Anketler, Ders Notları, Duyurular
 class V3HubScreen extends StatefulWidget {
@@ -56,7 +57,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
         widget.api.get('/api/v1/v3/channels'),
         widget.api.get('/api/v1/v3/polls'),
         widget.api.get('/api/v1/v3/notes'),
-        widget.api.get('/api/v1/v3/announcements'),
+        widget.api.getCached('/api/v1/v3/announcements'),
         widget.api.get('/api/v1/v3/laundry'),
         widget.api.get('/api/v1/v3/group-orders'),
         widget.api.get('/api/v1/v3/confessions'),
@@ -250,6 +251,12 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final menuItems = <Map<String, dynamic>>[
+      {'page': 'bican_ai', 'icon': Icons.auto_awesome, 'title': 'Bican AI Asistan', 'subtitle': 'Menü, otobüs, çamaşırhane ve yurt kuralları için anlık cevap'},
+      {'page': 'merchants', 'icon': Icons.local_offer_outlined, 'title': 'Biga Esnaf İndirimleri', 'subtitle': 'Anlaşmalı işletmelerde 30 sn dinamik QR & 6 haneli kupon'},
+      {'page': 'academic_notes', 'icon': Icons.menu_book_outlined, 'title': 'Ders Notu & Çıkmış Havuzu', 'subtitle': 'Bölüm bazlı vize/final notları ve çıkmış soru arşivi'},
+      {'page': 'tournaments', 'icon': Icons.emoji_events_outlined, 'title': 'Yurt Turnuvaları & Lig', 'subtitle': 'Satranç, masa tenisi, FIFA turnuvaları ve canlı puan tablosu'},
+      {'page': 'laundry_density', 'icon': Icons.bar_chart_outlined, 'title': 'Çamaşırhane Yoğunluk Tahmini', 'subtitle': 'En sakin saatler, canlı boş makine ve bitiş takibi'},
+      {'page': 'home_leave', 'icon': Icons.home_outlined, 'title': 'Ev İznindeyim Modu', 'subtitle': 'Yurtta değilken yurt içi bildirimleri tek tıkla sessize al'},
       {'icon': Icons.local_laundry_service_outlined, 'title': 'Çamaşırhane', 'subtitle': 'Randevu takvimi, boş makine ve unutulan eşyalar', 'idx': 6},
       {'icon': Icons.directions_bus_outlined, 'title': 'Dolmuş / Kampüs Ring', 'subtitle': 'Canlı geri sayımlı sefer saatleri', 'page': 'shuttle'},
       {'icon': Icons.campaign_outlined, 'title': 'Duyurular', 'subtitle': 'Resmi yurt duyuruları ve bilgilendirmeler', 'idx': 5},
@@ -292,16 +299,29 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
       body: isMenu
           ? ListView.separated(
               padding: const EdgeInsets.all(14),
-              itemCount: menuItems.length,
+              itemCount: menuItems.length + 1,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
               itemBuilder: (_, i) {
-                final item = menuItems[i];
+                if (i == 0) return EmergencyBannerWidget(api: widget.api, realtime: widget.realtime);
+                final item = menuItems[i - 1];
                 return SalyaCard(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   onTap: () {
                     final page = item['page'] as String?;
                     if (page == 'shuttle') {
                       Navigator.push(context, MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api, realtime: widget.realtime)));
+                    } else if (page == 'bican_ai') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => BicanAiScreen(api: widget.api, realtime: widget.realtime)));
+                    } else if (page == 'merchants') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => BigaMerchantsScreen(api: widget.api)));
+                    } else if (page == 'academic_notes') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => AcademicNotesScreen(api: widget.api)));
+                    } else if (page == 'tournaments') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentsScreen(api: widget.api)));
+                    } else if (page == 'laundry_density') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => LaundryDensityScreen(api: widget.api)));
+                    } else if (page == 'home_leave') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => HomeLeaveScreen(api: widget.api)));
                     } else {
                       setState(() => _selectedModule = item['idx'] as int);
                     }

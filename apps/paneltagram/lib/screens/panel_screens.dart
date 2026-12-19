@@ -31,6 +31,14 @@ class _PanelLoginScreenState extends State<PanelLoginScreen> {
     _serverCtrl.text = widget.api.baseUrl;
   }
 
+  @override
+  void dispose() {
+    _serverCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _login() async {
     setState(() {
       _loading = true;
@@ -472,6 +480,12 @@ class _PanelUsersTabState extends State<PanelUsersTab> {
   bool _loading = true;
 
   @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     _load();
@@ -608,6 +622,19 @@ class _PanelCampusTabState extends State<PanelCampusTab> {
   void initState() {
     super.initState();
     _loadMenuStats();
+  }
+
+  @override
+  void dispose() {
+    _bTitleCtrl.dispose();
+    _bBodyCtrl.dispose();
+    _annTitleCtrl.dispose();
+    _annBodyCtrl.dispose();
+    _pollQCtrl.dispose();
+    _pollOptsCtrl.dispose();
+    _breakfastCtrl.dispose();
+    _dinnerCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadMenuStats() async {
@@ -853,8 +880,15 @@ class PanelServerTab extends StatefulWidget {
 
 class _PanelServerTabState extends State<PanelServerTab> {
   Map<String, dynamic>? _health;
+  String? _error;
   bool _loading = true;
   final _minKykCtrl = TextEditingController(text: '1.0.0');
+
+  @override
+  void dispose() {
+    _minKykCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -863,7 +897,10 @@ class _PanelServerTabState extends State<PanelServerTab> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final res = await widget.api.get('/api/v1/admin/server/health');
       if (mounted) {
@@ -875,6 +912,8 @@ class _PanelServerTabState extends State<PanelServerTab> {
           }
         });
       }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -904,12 +943,18 @@ class _PanelServerTabState extends State<PanelServerTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Eski Telefon Sunucu Durumu', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      const Text('Canlı Sunucu Durumu', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 8),
-                      Text('Uptime: ${_health?['uptimeSeconds'] ?? 0} sn · Çevrimiçi: ${stats['onlineUsers'] ?? 0}'),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text('Veri alınamadı: $_error', style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                        ),
+                      Text('Uptime: ${_health?['uptimeSeconds'] ?? 0} sn · CPU (1dk): ${_health?['cpuLoad1m'] ?? 0}'),
+                      Text('Toplam Üye: ${stats['totalUsers'] ?? 0} · Çevrimiçi: ${stats['onlineUsers'] ?? 0} · Aktif Oturum: ${stats['activeSessions'] ?? 0}'),
                       Text('RAM: ${mem['processRssMb'] ?? 0} MB (Sistem: ${mem['systemUsedMb'] ?? 0}/${mem['systemTotalMb'] ?? 0} MB)'),
                       Text('Depolama: ${st['usedMb'] ?? 0} MB / ${st['quotaGb'] ?? 45} GB (%${st['usedPercent'] ?? 0})'),
-                      Text('Pil: ${bat['available'] == true ? '%${bat['percentage']} · ${bat['temperatureC']}°C' : 'Bilgi yok'}'),
+                      Text('Pil: ${bat['available'] == true ? '%${bat['percentage']} · ${bat['temperatureC']}°C' : 'Bulut Sunucu (AC)'}'),
                       Text('FCM: ${stats['fcmConfigured'] == true ? 'Aktif' : 'WS + Yerel Bildirim Modu (0 TL)'}'),
                     ],
                   ),
