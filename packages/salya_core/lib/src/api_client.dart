@@ -205,7 +205,7 @@ class SalyaApiClient {
     try {
       await post('/api/v1/client-errors', {
         'appName': appName,
-        'appVersion': appVersion ?? '3.2.0',
+        'appVersion': appVersion ?? '4.0.0',
         'platform': Platform.operatingSystem,
         'screen': screen ?? '',
         'errorMessage': errorMessage,
