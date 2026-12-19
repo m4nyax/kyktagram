@@ -131,6 +131,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     if (!mounted) return;
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: Padding(

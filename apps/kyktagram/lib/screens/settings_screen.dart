@@ -27,7 +27,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _nameCtrl = TextEditingController();
   final _bioCtrl = TextEditingController();
-  final _blockRoomCtrl = TextEditingController();
+  final _roomCodeCtrl = TextEditingController();
+  String _bedNo = '1';
   Map<String, bool> _notifPrefs = {
     'dm': true,
     'comments': true,
@@ -36,6 +37,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'gel': true,
     'menu': true,
     'announcements': true,
+    'laundry': true,
+    'shuttle': true,
   };
   bool _loading = true;
   bool _saving = false;
@@ -51,7 +54,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final me = await widget.api.get('/api/v1/users/me');
       _nameCtrl.text = (me['display_name'] as String?) ?? '';
       _bioCtrl.text = (me['bio'] as String?) ?? '';
-      _blockRoomCtrl.text = (me['block_room'] as String?) ?? '';
+      final rc = ((me['room_code'] as String?) ?? '').trim();
+      final bn = ((me['bed_no'] as String?) ?? '').trim();
+      if (rc.isNotEmpty) {
+        _roomCodeCtrl.text = rc;
+        _bedNo = ['1', '2', '3', '4'].contains(bn) ? bn : '1';
+      } else {
+        final rawBr = ((me['block_room'] as String?) ?? '').trim();
+        final m = RegExp(r'^(.+?)\s+([1-4])$').firstMatch(rawBr);
+        if (m != null) {
+          _roomCodeCtrl.text = m.group(1)!.trim();
+          _bedNo = m.group(2)!;
+        } else {
+          _roomCodeCtrl.text = rawBr;
+        }
+      }
       final rawPrefs = me['notif_prefs'];
       if (rawPrefs is Map) {
         final next = Map<String, bool>.from(_notifPrefs);
@@ -65,18 +82,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _saveSettings() async {
+    final cleanRoom = _roomCodeCtrl.text.trim().toUpperCase();
+    if (cleanRoom.isEmpty || !['1', '2', '3', '4'].contains(_bedNo)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Oda numarası (örn: A-415) ve yatak numarası (1-4) zorunludur.')),
+      );
+      return;
+    }
+    final combinedRoom = '$cleanRoom $_bedNo';
     setState(() => _saving = true);
     try {
       await widget.api.patch('/api/v1/users/me/settings', {
         'displayName': _nameCtrl.text.trim(),
         'bio': _bioCtrl.text.trim(),
-        'blockRoom': _blockRoomCtrl.text.trim(),
+        'roomCode': cleanRoom,
+        'bedNo': _bedNo,
+        'blockRoom': combinedRoom,
         'notifPrefs': _notifPrefs,
       });
       await widget.api.updateCachedUser({
         'display_name': _nameCtrl.text.trim(),
         'bio': _bioCtrl.text.trim(),
-        'block_room': _blockRoomCtrl.text.trim(),
+        'room_code': cleanRoom,
+        'bed_no': _bedNo,
+        'block_room': combinedRoom,
       });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ayarlar sunucuya kaydedildi.')));
     } catch (e) {
@@ -97,7 +126,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _nameCtrl.dispose();
     _bioCtrl.dispose();
-    _blockRoomCtrl.dispose();
+    _roomCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -111,6 +140,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'gel': 'Gel Etkinlik İstekleri',
       'menu': 'Günün Menüsü Güncellemeleri',
       'announcements': 'Yurt Duyuruları & Toplu Bildirim',
+      'laundry': 'Çamaşırhane (QR, 10/5 Dk & Yedek)',
+      'shuttle': 'Otobüs / Ring Hatırlatıcıları',
     };
 
     return Scaffold(
@@ -118,7 +149,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(14),
+              padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + MediaQuery.viewPaddingOf(context).bottom),
               children: [
                 SalyaCard(
                   child: Column(
@@ -128,7 +159,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 10),
                       TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Ad Soyad')),
                       const SizedBox(height: 8),
-                      TextField(controller: _blockRoomCtrl, decoration: const InputDecoration(labelText: 'Oda / Blok Rozeti (örn: A-304)', hintText: 'İsteğe bağlı, profilde görünür')),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: _roomCodeCtrl,
+                              textCapitalization: TextCapitalization.characters,
+                              decoration: const InputDecoration(labelText: 'Oda No * (örn: A-415)'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 1,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: _bedNo,
+                              decoration: const InputDecoration(labelText: 'Yatak No *'),
+                              items: const [
+                                DropdownMenuItem(value: '1', child: Text('1')),
+                                DropdownMenuItem(value: '2', child: Text('2')),
+                                DropdownMenuItem(value: '3', child: Text('3')),
+                                DropdownMenuItem(value: '4', child: Text('4')),
+                              ],
+                              onChanged: (v) => setState(() => _bedNo = v ?? '1'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Oda değişikliğinde dilediğin zaman güncelleyebilirsin; haftalık kullanım haklarını etkilemez.',
+                        style: TextStyle(fontSize: 11),
+                      ),
                       const SizedBox(height: 8),
                       TextField(controller: _bioCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Biyografi')),
                       const SizedBox(height: 10),
@@ -138,12 +200,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 12),
                 SalyaCard(
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Koyu Monokrom Tema', style: TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: const Text('Salyasümükoğulları Studio Siyah/Beyaz Tasarım'),
-                    value: widget.themeMode == ThemeMode.dark,
-                    onChanged: (isDark) => widget.onThemeChanged(isDark ? ThemeMode.dark : ThemeMode.light),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Görünüm & Tema', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      const Text('Salyasümükoğulları Studio Siyah/Beyaz Monokrom', style: TextStyle(fontSize: 12)),
+                      const SizedBox(height: 10),
+                      SegmentedButton<ThemeMode>(
+                        segments: const [
+                          ButtonSegment(value: ThemeMode.system, label: Text('Sistem'), icon: Icon(Icons.brightness_auto_outlined, size: 16)),
+                          ButtonSegment(value: ThemeMode.light, label: Text('Açık'), icon: Icon(Icons.light_mode_outlined, size: 16)),
+                          ButtonSegment(value: ThemeMode.dark, label: Text('Koyu'), icon: Icon(Icons.dark_mode_outlined, size: 16)),
+                        ],
+                        selected: {widget.themeMode},
+                        onSelectionChanged: (sel) => widget.onThemeChanged(sel.first),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -169,7 +242,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       const Text('Uygulama Güncelleme (GitHub OTA)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
-                      const Text('Sürüm: v2.6.0 · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
+                      const Text('Sürüm: v$kSalyaAppVersion · Repo: m4nyax/kyktagram', style: TextStyle(fontSize: 12)),
                       const SizedBox(height: 10),
                       SalyaButton(
                         label: 'Güncellemeleri Kontrol Et',

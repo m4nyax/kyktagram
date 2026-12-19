@@ -18,7 +18,7 @@ void main() async {
   final api = SalyaApiClient();
   await SalyaLocalNotifService.init(api: api);
   final themeStr = await api.loadThemeMode();
-  runApp(KyktagramApp(api: api, initialThemeMode: themeStr == 'light' ? ThemeMode.light : ThemeMode.dark));
+  runApp(KyktagramApp(api: api, initialThemeMode: themeStr == 'light' ? ThemeMode.light : (themeStr == 'system' ? ThemeMode.system : ThemeMode.dark)));
 }
 
 class KyktagramApp extends StatefulWidget {
@@ -50,7 +50,7 @@ class _KyktagramAppState extends State<KyktagramApp> {
 
   Future<void> _setThemeMode(ThemeMode mode) async {
     setState(() => _themeMode = mode);
-    await widget.api.saveThemeMode(mode == ThemeMode.light ? 'light' : 'dark');
+    await widget.api.saveThemeMode(mode == ThemeMode.light ? 'light' : (mode == ThemeMode.system ? 'system' : 'dark'));
   }
 
   @override
@@ -171,12 +171,21 @@ class _MainShellState extends State<MainShell> {
         onThemeChanged: widget.onThemeChanged,
         onLoggedOut: widget.onLoggedOut,
       ),
-      ProfileScreen(api: widget.api, realtime: _realtime),
+      ProfileScreen(
+        api: widget.api,
+        realtime: _realtime,
+        themeMode: widget.themeMode,
+        onThemeChanged: widget.onThemeChanged,
+        onLoggedOut: widget.onLoggedOut,
+      ),
     ];
 
     return Scaffold(
       body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: SafeArea(
+        top: false,
+        bottom: true,
+        child: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -188,6 +197,7 @@ class _MainShellState extends State<MainShell> {
           NavigationDestination(icon: Icon(Icons.auto_awesome_mosaic_outlined), selectedIcon: Icon(Icons.auto_awesome_mosaic), label: 'Stüdyo'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profil'),
         ],
+        ),
       ),
     );
   }

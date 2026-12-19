@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
+import '../services/bus_reminder_service.dart';
 
 /// v2.8.0: Ayrıntılı Otobüs / Kampüs Ring Saatleri (Canlı Geri Sayımlı + Anlık Senkronizasyon)
 class ShuttleScheduleScreen extends StatefulWidget {
@@ -17,6 +18,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _routes = [];
+  List<BusReminder> _reminders = [];
   int _selectedRouteIdx = 0;
   late String _dayType; // WEEKDAY | SATURDAY | SUNDAY
   Timer? _ticker;
@@ -33,6 +35,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
     super.initState();
     _dayType = _todayDayType();
     _load();
+    _loadReminders();
     _ticker = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
     });
@@ -42,6 +45,195 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
         _load(silent: true);
       }
     });
+  }
+
+  Future<void> _loadReminders() async {
+    final list = await BusReminderService.loadAll();
+    if (mounted) setState(() => _reminders = list);
+  }
+
+  BusReminder? _reminderFor(String routeName, String time) {
+    final id = '$routeName|$time';
+    for (final r in _reminders) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  Future<void> _openReminderSheet(String routeName, String time) async {
+    final existing = _reminderFor(routeName, time);
+    int minutesBefore = existing?.minutesBefore ?? 15;
+    bool customMode = ![10, 15, 30, 60].contains(minutesBefore);
+    final customCtrl = TextEditingController(text: customMode ? '$minutesBefore' : '');
+    String repeatMode = existing?.repeatMode ?? 'ONCE';
+    final selectedDays = <int>{...(existing?.weekdays ?? [DateTime.now().weekday])};
+    const dayNames = {1: 'Pzt', 2: 'Sal', 3: 'Çar', 4: 'Per', 5: 'Cum', 6: 'Cmt', 7: 'Paz'};
+
+    await showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            16,
+            18,
+            MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.viewPaddingOf(ctx).bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.notifications_active_outlined, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '$routeName · $time Hatırlatıcısı',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    if (existing != null)
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, color: Color(0xFFE53935)),
+                        tooltip: 'Hatırlatıcıyı Sil',
+                        onPressed: () async {
+                          await BusReminderService.removeReminder(existing.id);
+                          await _loadReminders();
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Otobüs hatırlatıcısı kaldırıldı.')),
+                            );
+                          }
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text('Kaç dakika önce bildirim gelsin?', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final m in [10, 15, 30, 60])
+                      ChoiceChip(
+                        label: Text('$m dk'),
+                        selected: !customMode && minutesBefore == m,
+                        onSelected: (_) => setSt(() {
+                          customMode = false;
+                          minutesBefore = m;
+                        }),
+                      ),
+                    ChoiceChip(
+                      label: const Text('Özel'),
+                      selected: customMode,
+                      onSelected: (_) => setSt(() => customMode = true),
+                    ),
+                  ],
+                ),
+                if (customMode) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: customCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Kaç dakika önce? (1–180)',
+                      hintText: 'Örn: 20',
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                const Text('Tekrarlama Modu', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Tek Seferlik'),
+                      selected: repeatMode == 'ONCE',
+                      onSelected: (_) => setSt(() => repeatMode = 'ONCE'),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Hafta İçi Her Gün'),
+                      selected: repeatMode == 'WEEKDAYS',
+                      onSelected: (_) => setSt(() => repeatMode = 'WEEKDAYS'),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Her Hafta Seçili Günler'),
+                      selected: repeatMode == 'WEEKLY_CUSTOM',
+                      onSelected: (_) => setSt(() => repeatMode = 'WEEKLY_CUSTOM'),
+                    ),
+                  ],
+                ),
+                if (repeatMode == 'WEEKLY_CUSTOM') ...[
+                  const SizedBox(height: 10),
+                  const Text('Ders programına göre bu saat için günleri seç:', style: TextStyle(fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: dayNames.entries.map((e) {
+                      final active = selectedDays.contains(e.key);
+                      return FilterChip(
+                        label: Text(e.value),
+                        selected: active,
+                        onSelected: (v) => setSt(() {
+                          if (v) {
+                            selectedDays.add(e.key);
+                          } else if (selectedDays.length > 1) {
+                            selectedDays.remove(e.key);
+                          }
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  icon: const Icon(Icons.alarm_add),
+                  label: Text(existing != null ? 'Hatırlatıcıyı Güncelle' : 'Hatırlatıcı Kur'),
+                  onPressed: () async {
+                    int finalMin = minutesBefore;
+                    if (customMode) {
+                      final parsed = int.tryParse(customCtrl.text.trim()) ?? 0;
+                      if (parsed < 1 || parsed > 180) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(content: Text('Lütfen 1 ile 180 arasında geçerli bir dakika girin.')),
+                        );
+                        return;
+                      }
+                      finalMin = parsed;
+                    }
+                    final rem = BusReminder(
+                      id: '$routeName|$time',
+                      routeName: routeName,
+                      time: time,
+                      minutesBefore: finalMin,
+                      repeatMode: repeatMode,
+                      weekdays: selectedDays.toList()..sort(),
+                    );
+                    await BusReminderService.upsertReminder(rem);
+                    await _loadReminders();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('$time seferi için hatırlatıcı kuruldu (${rem.summaryLabel}).')),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   static String _todayDayType() {
@@ -321,6 +513,54 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                             ),
                           ),
                           const SizedBox(height: 16),
+                          if (_reminders.isNotEmpty) ...[
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.notifications_active_outlined, size: 17),
+                                      const SizedBox(width: 6),
+                                      Text('Aktif Otobüs Hatırlatıcılarım (${_reminders.length})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  ..._reminders.map((r) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: InkWell(
+                                            onTap: () => _openReminderSheet(r.routeName, r.time),
+                                            child: Text(
+                                              '${r.time} · ${r.routeName} (${r.summaryLabel})',
+                                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(Icons.close, size: 17),
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () async {
+                                            await BusReminderService.removeReminder(r.id);
+                                            _loadReminders();
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  )),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
                           Row(
                             children: [
                               const Text(
@@ -448,6 +688,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
 Future<void> showFavoriteMealsSheet(BuildContext context, SalyaApiClient api) async {
   await showModalBottomSheet(
     context: context,
+      useSafeArea: true,
     isScrollControlled: true,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),

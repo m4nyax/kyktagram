@@ -15,6 +15,7 @@ class LaundryTab extends StatelessWidget {
     int mins = (m['kind'] == 'DRYER') ? 60 : 45;
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => Padding(
           padding: const EdgeInsets.all(16),
@@ -146,6 +147,7 @@ class GroupOrdersTab extends StatelessWidget {
 
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => Padding(
@@ -307,6 +309,7 @@ class ConfessionsTab extends StatelessWidget {
     final bodyCtrl = TextEditingController();
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => Padding(
@@ -426,6 +429,7 @@ class StudyMatchesTab extends StatelessWidget {
 
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 18),

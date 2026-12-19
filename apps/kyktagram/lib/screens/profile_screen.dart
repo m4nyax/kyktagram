@@ -6,18 +6,26 @@ import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'dm_chat_screen.dart';
 import 'extras_screens.dart';
 import 'post_detail_screen.dart';
+import 'settings_screen.dart';
+import 'v3_hub_screen.dart';
 
 /// P0.5 + P1.3 + V3.5: Kendi profilin (avatar yükleme + İlanlarım + Kaydedilenler) VEYA başkasının profili (Mesaj/Engelle/Sustur/Şikayet)
 class ProfileScreen extends StatefulWidget {
   final SalyaApiClient api;
   final SalyaRealtimeClient? realtime;
   final String? userIdOrUsername;
+  final ThemeMode? themeMode;
+  final Future<void> Function(ThemeMode)? onThemeChanged;
+  final VoidCallback? onLoggedOut;
 
   const ProfileScreen({
     super.key,
     required this.api,
     this.realtime,
     this.userIdOrUsername,
+    this.themeMode,
+    this.onThemeChanged,
+    this.onLoggedOut,
   });
 
   @override
@@ -26,6 +34,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _profile;
+  Map<String, dynamic>? _laundryMyActive;
   String? _error;
   bool _loading = true;
   bool _uploadingAvatar = false;
@@ -72,7 +81,18 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     });
     try {
       final res = await widget.api.get('/api/v1/profiles/$_targetIdent');
-      if (mounted) setState(() => _profile = res);
+      Map<String, dynamic>? lnd;
+      if (_isOwnTab) {
+        try {
+          lnd = await widget.api.get('/api/v1/laundry/my-active');
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() {
+          _profile = res;
+          _laundryMyActive = lnd;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
@@ -244,6 +264,25 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
               tooltip: 'Kaydedilenler',
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedScreen(api: widget.api))),
             ),
+          if (isSelf && widget.onThemeChanged != null && widget.onLoggedOut != null)
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Profil & Uygulama Ayarları',
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SettingsScreen(
+                      api: widget.api,
+                      themeMode: widget.themeMode ?? ThemeMode.system,
+                      onThemeChanged: widget.onThemeChanged!,
+                      onLoggedOut: widget.onLoggedOut!,
+                    ),
+                  ),
+                );
+                _load();
+              },
+            ),
         ],
       ),
       body: _loading
@@ -271,10 +310,17 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   child: Column(
                     children: [
                       Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
+                          ),
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                             Row(
                               children: [
                                 Stack(
@@ -359,7 +405,66 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                 ],
                               ),
                             ],
-                          ],
+                              if (isSelf && _laundryMyActive != null) ...[
+                                const SizedBox(height: 10),
+                                Builder(builder: (ctx) {
+                                  final bookings = (_laundryMyActive?['bookings'] as List?) ?? [];
+                                  final q = _laundryMyActive?['weeklyQuotaStatus'] as Map<String, dynamic>?;
+                                  final pen = _laundryMyActive?['penalty'] as Map<String, dynamic>?;
+                                  final hasActive = bookings.isNotEmpty;
+                                  final label = hasActive
+                                      ? 'Aktif Çamaşır Randevun Var · QR Kodunu Aç'
+                                      : (pen != null
+                                          ? (pen['mode'] == 'BLOCKED_WEEK'
+                                              ? 'Haftalık Çamaşır Hakkı Kapalı (Ceza)'
+                                              : 'Bu Hafta Sadece Yedek Listesi Aktif')
+                                          : (q?['canBook'] == true
+                                              ? 'Haftalık Çamaşır Hakkın: 1 / 1 Hazır'
+                                              : 'Haftalık Çamaşır Hakkın Kullanıldı'));
+                                  return InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => V3HubScreen(api: widget.api, realtime: widget.realtime)),
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                      decoration: BoxDecoration(
+                                        color: hasActive ? cs.primary : cs.surface,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            hasActive ? Icons.qr_code_2 : Icons.local_laundry_service_outlined,
+                                            size: 18,
+                                            color: hasActive ? cs.onPrimary : cs.onSurface,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              label,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: hasActive ? cs.onPrimary : cs.onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.chevron_right,
+                                            size: 18,
+                                            color: hasActive ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.5),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                       TabBar(

@@ -7,7 +7,6 @@ import 'profile_screen.dart';
 import 'v21_tabs.dart';
 import 'v24_screens.dart';
 import 'v26_screens.dart';
-import 'menu_screen.dart';
 
 /// V3 Yurt Merkezi: Yoğunluk, Kayıp-Buluntu, Blok Kanalları, Anketler, Ders Notları, Duyurular
 class V3HubScreen extends StatefulWidget {
@@ -104,6 +103,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
 
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => Padding(
@@ -187,6 +187,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
 
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => Padding(
@@ -249,7 +250,6 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final menuItems = <Map<String, dynamic>>[
-      {'icon': Icons.restaurant_menu_outlined, 'title': 'Günün Menüsü', 'subtitle': 'Kahvaltı, akşam yemeği, kalori ve puanlama', 'page': 'menu'},
       {'icon': Icons.local_laundry_service_outlined, 'title': 'Çamaşırhane', 'subtitle': 'Randevu takvimi, boş makine ve unutulan eşyalar', 'idx': 6},
       {'icon': Icons.directions_bus_outlined, 'title': 'Dolmuş / Kampüs Ring', 'subtitle': 'Canlı geri sayımlı sefer saatleri', 'page': 'shuttle'},
       {'icon': Icons.campaign_outlined, 'title': 'Duyurular', 'subtitle': 'Resmi yurt duyuruları ve bilgilendirmeler', 'idx': 5},
@@ -300,9 +300,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   onTap: () {
                     final page = item['page'] as String?;
-                    if (page == 'menu') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => MenuScreen(api: widget.api, realtime: widget.realtime)));
-                    } else if (page == 'shuttle') {
+                    if (page == 'shuttle') {
                       Navigator.push(context, MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api, realtime: widget.realtime)));
                     } else {
                       setState(() => _selectedModule = item['idx'] as int);

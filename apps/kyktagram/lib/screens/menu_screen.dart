@@ -22,6 +22,7 @@ class _MenuScreenState extends State<MenuScreen> {
   String _day = 'today'; // today | tomorrow | week
   bool _loading = true;
   final _commentCtrl = TextEditingController();
+  int _selectedStars = 0;
   bool _sendingComment = false;
   StreamSubscription? _wsSub;
 
@@ -51,35 +52,30 @@ class _MenuScreenState extends State<MenuScreen> {
     }
   }
 
-  Future<void> _rate(int stars) async {
-    final date = _menu?['menuDate'] as String?;
-    if (date == null) return;
-    try {
-      final res = await widget.api.post('/api/v1/menu/$date/rate', {'rating': stars});
-      if (mounted) {
-        setState(() {
-          _menu?['myRating'] = res['myRating'];
-          _menu?['avgRating'] = res['avgRating'];
-          _menu?['ratingCount'] = res['ratingCount'];
-        });
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Menüye $stars yıldız verdin!')));
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
-  }
 
-  Future<void> _sendComment() async {
+  Future<void> _submitReview() async {
     final date = _menu?['menuDate'] as String?;
     final body = _commentCtrl.text.trim();
-    if (date == null || body.isEmpty) return;
+    if (date == null) return;
+    if (_selectedStars < 1 || _selectedStars > 5) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lütfen önce 1–5 arası yıldız seçin.')));
+      return;
+    }
     setState(() => _sendingComment = true);
     try {
-      final res = await widget.api.post('/api/v1/menu/$date/comments', {'body': body});
-      _commentCtrl.clear();
+      final res = await widget.api.post('/api/v1/menu/$date/review', {
+        'rating': _selectedStars,
+        'body': body,
+      });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res['quarantined'] == true ? 'Yorum incelemeye alındı.' : 'Menü yorumun yayınlandı!')),
+          SnackBar(
+            content: Text(
+              res['quarantined'] == true
+                  ? 'Değerlendirmen incelemeye alındı.'
+                  : 'Puanın ve yorumun kaydedildi! (Günde 1 kez düzenleyebilirsin)',
+            ),
+          ),
         );
       }
       _load(silent: true);
@@ -240,13 +236,7 @@ class _MenuScreenState extends State<MenuScreen> {
                             ),
                           ],
                         ),
-                        const Divider(height: 20),
-                        Text(
-                          myRating > 0 ? 'Senin puanın: $myRating yıldız (dokunarak güncelleyebilirsin)' : 'Menüyü puanla (1–5 yıldız):',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 8),
-                        SalyaStarBar(rating: myRating, onSelect: _rate, size: 32),
+
                       ],
                     ),
                   ),
@@ -297,20 +287,57 @@ class _MenuScreenState extends State<MenuScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text('Menü Yorumları', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _commentCtrl,
-                          decoration: const InputDecoration(hintText: 'Bugünkü yemekler nasıldı?'),
+                  SalyaCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.rate_review_outlined, size: 20),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text('Günün Menüsünü Değerlendir', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                            ),
+                            SalyaBadge(myRating > 0 ? 'Güncellenebilir' : 'Günde 1 Hak'),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      SalyaButton(label: 'Yaz', loading: _sendingComment, onPressed: _sendComment),
-                    ],
+                        const SizedBox(height: 8),
+                        Text(
+                          _selectedStars > 0
+                              ? 'Seçili puanın: $_selectedStars / 5 yıldız'
+                              : 'Yıldız seçip (zorunlu) tek yorumunu bırakabilirsin:',
+                          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7)),
+                        ),
+                        const SizedBox(height: 8),
+                        SalyaStarBar(
+                          rating: _selectedStars,
+                          onSelect: (stars) => setState(() => _selectedStars = stars),
+                          size: 32,
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _commentCtrl,
+                          maxLines: 2,
+                          maxLength: 400,
+                          decoration: const InputDecoration(
+                            hintText: 'Bugünkü yemekler nasıldı? (isteğe bağlı, günde 1 yorum)',
+                            counterText: '',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SalyaButton(
+                            label: myRating > 0 ? 'Değerlendirmemi Güncelle' : 'Puanla & Yorumu Gönder',
+                            loading: _sendingComment,
+                            onPressed: _submitReview,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(height: 14),
+                  Text('Öğrenci Değerlendirmeleri (${comments.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 12),
                   if (comments.isEmpty)
                     Text('Henüz yorum yapılmadı.', style: TextStyle(color: cs.onSurface.withValues(alpha: 0.6)))
@@ -344,7 +371,27 @@ class _MenuScreenState extends State<MenuScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [Text('@${c['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)), if ((c['custom_badge'] as String?)?.isNotEmpty == true) SalyaBadge(c['custom_badge'] as String, inverted: true)]),
+                                    Wrap(
+                                        spacing: 6,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text('@${c['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                                          if (((c['rating'] as num?)?.toInt() ?? 0) > 0)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                color: cs.primary.withValues(alpha: 0.12),
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                '★ ${c['rating']}/5',
+                                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: cs.primary),
+                                              ),
+                                            ),
+                                          if ((c['custom_badge'] as String?)?.isNotEmpty == true)
+                                            SalyaBadge(c['custom_badge'] as String, inverted: true),
+                                        ],
+                                      ),
                                     const SizedBox(height: 2),
                                     Text((c['body'] as String?) ?? '', style: const TextStyle(fontSize: 13)),
                                   ],

@@ -144,7 +144,10 @@ class _PanelShellState extends State<PanelShell> {
 
     return Scaffold(
       body: IndexedStack(index: _idx, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: SafeArea(
+        top: false,
+        bottom: true,
+        child: NavigationBar(
         selectedIndex: _idx,
         onDestinationSelected: (i) => setState(() => _idx = i),
         destinations: const [
@@ -154,6 +157,7 @@ class _PanelShellState extends State<PanelShell> {
           NavigationDestination(icon: Icon(Icons.campaign_outlined), selectedIcon: Icon(Icons.campaign), label: 'Yurt & Menü'),
           NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns), label: 'Sunucu'),
         ],
+        ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'weekly_report_pdf.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'services/update_dialog.dart';
@@ -92,11 +93,13 @@ class _IdareLoginScreenState extends State<IdareLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     return Scaffold(
       body: SafeArea(
+        bottom: true,
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomPad),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -141,17 +144,21 @@ class IdareHomeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     final items = <Map<String, dynamic>>[
-      {'icon': Icons.analytics_outlined, 'title': 'Anonim İstatistikler', 'sub': 'Öğrenci, arıza ve kullanım özetleri', 'id': 'stats'},
+      {'icon': Icons.analytics_outlined, 'title': 'Canlı İstatistikler', 'sub': 'Öğrenci, arıza, anket ve kullanım özetleri', 'id': 'stats'},
+      {'icon': Icons.people_outline, 'title': 'Üye Listesi & Detaylar', 'sub': 'Tüm yurt üyeleri, iletişim ve kullanım bilgileri', 'id': 'users'},
+      {'icon': Icons.analytics_outlined, 'title': 'Haftalık Yurt Raporu', 'sub': 'Menü puanı, arıza özeti, çamaşırhane & usulsüzlük', 'id': 'weekly_report'},
+      {'icon': Icons.gpp_maybe_outlined, 'title': 'Çamaşırhane Usulsüzlükleri', 'sub': 'Başkası adına işlem & çoklu cihaz denetim kayıtları', 'id': 'abuse_logs'},
+      {'icon': Icons.campaign_outlined, 'title': 'Sabit Duyurular', 'sub': 'Sabitleme, bitiş tarihi, anlık push ve düzenleme', 'id': 'announcements'},
+      {'icon': Icons.poll_outlined, 'title': 'Yurt Anketleri', 'sub': 'Anket oluşturma ve anlık oy yüzdeleri', 'id': 'polls'},
+      {'icon': Icons.directions_bus_outlined, 'title': 'Otobüs / Kampüs Ring', 'sub': 'Sefer saatleri, toplu periyot ve anlık yayın', 'id': 'shuttle'},
       {'icon': Icons.restaurant_menu_outlined, 'title': 'Günlük Yemek Menüsü', 'sub': 'Kahvaltı/akşam yemeği düzenleme', 'id': 'menu'},
-      {'icon': Icons.star_outline, 'title': 'Memnuniyet & Puan Raporu', 'sub': 'Anonim yemekhane yıldız ortalamaları', 'id': 'ratings'},
-      {'icon': Icons.campaign_outlined, 'title': 'Resmi Yurt Duyuruları', 'sub': 'Duyuru yayınlama ve okundu sayıları', 'id': 'announcements'},
+      {'icon': Icons.star_outline, 'title': 'Memnuniyet & Puan Raporu', 'sub': 'Yemekhane yıldız ortalamaları ve yorumlar', 'id': 'ratings'},
       {'icon': Icons.build_outlined, 'title': 'Arıza Bildirimleri', 'sub': 'Oda arıza durum güncelleme', 'id': 'tickets'},
       {'icon': Icons.inbox_outlined, 'title': 'Talep / Öneri Kutusu', 'sub': 'Öğrenci taleplerine resmi yanıt', 'id': 'feedback'},
-      {'icon': Icons.local_laundry_service_outlined, 'title': 'Çamaşırhane Rapor', 'sub': 'Genel doluluk ve makine durumu (salt izleme)', 'id': 'laundry'},
+      {'icon': Icons.local_laundry_service_outlined, 'title': 'Çamaşırhane Raporu', 'sub': 'Genel doluluk ve makine durumu', 'id': 'laundry'},
       {'icon': Icons.checkroom_outlined, 'title': 'Unutulan Eşya Takibi', 'sub': 'Açık ve teslim edilen kayıtlar', 'id': 'lost'},
-      {'icon': Icons.poll_outlined, 'title': 'Yurt Anketleri', 'sub': 'Resmi anket oluşturma ve sonuçlar', 'id': 'polls'},
-      {'icon': Icons.directions_bus_outlined, 'title': 'Dolmuş / Kampüs Ring', 'sub': 'Sefer saatlerini yönetme', 'id': 'shuttle'},
       {'icon': Icons.notifications_active_outlined, 'title': 'Acil / Toplu Bildirim', 'sub': 'Tüm öğrencilere anında bildirim', 'id': 'notify'},
     ];
 
@@ -164,47 +171,51 @@ class IdareHomeMenu extends StatelessWidget {
           IconButton(icon: const Icon(Icons.logout), onPressed: onLogout),
         ],
       ),
-      body: ListView.separated(
-        padding: const EdgeInsets.all(14),
-        itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (_, i) {
-          final it = items[i];
-          return SalyaCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => IdareModuleScreen(api: api, moduleId: it['id'] as String, title: it['title'] as String),
+      body: SafeArea(
+        top: false,
+        bottom: true,
+        child: ListView.separated(
+          padding: EdgeInsets.fromLTRB(14, 14, 14, 18 + bottomPad),
+          itemCount: items.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (_, i) {
+            final it = items[i];
+            return SalyaCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => IdareModuleScreen(api: api, moduleId: it['id'] as String, title: it['title'] as String),
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: cs.onSurface.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: cs.onSurface.withValues(alpha: 0.16)),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: cs.onSurface.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: cs.onSurface.withValues(alpha: 0.16)),
+                    ),
+                    child: Icon(it['icon'] as IconData, color: cs.onSurface),
                   ),
-                  child: Icon(it['icon'] as IconData, color: cs.onSurface),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(it['title'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface)),
-                      Text(it['sub'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
-                    ],
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(it['title'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface)),
+                        Text(it['sub'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                      ],
+                    ),
                   ),
-                ),
-                Icon(Icons.chevron_right, color: cs.onSurface.withValues(alpha: 0.6)),
-              ],
-            ),
-          );
-        },
+                  Icon(Icons.chevron_right, color: cs.onSurface.withValues(alpha: 0.6)),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -227,18 +238,29 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
   List<dynamic> _items = [];
   SalyaRealtimeClient? _realtime;
 
+  // Users search/filter
+  final _userSearchCtrl = TextEditingController();
+  String _userStatusFilter = '';
+
+  // Shuttle day selector
+  String _shuttleDay = 'WEEKDAY';
+
   @override
   void initState() {
     super.initState();
     _load();
     _realtime = SalyaRealtimeClient(widget.api)..connect();
     _realtime!.events.listen((ev) {
-      if (ev['type'] == 'V3_UPDATED' && mounted) _load();
+      final t = ev['type'];
+      if ((t == 'V3_UPDATED' || t == 'SHUTTLE_UPDATED' || t == 'ANNOUNCEMENT_UPDATED' || t == 'MENU_UPDATED') && mounted) {
+        _load();
+      }
     });
   }
 
   @override
   void dispose() {
+    _userSearchCtrl.dispose();
     _realtime?.dispose();
     super.dispose();
   }
@@ -247,11 +269,20 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
     setState(() => _loading = true);
     try {
       String path;
+      Map<String, String>? query;
       switch (widget.moduleId) {
         case 'stats': path = '/api/v1/idare/stats'; break;
+        case 'users':
+          path = '/api/v1/idare/users';
+          query = {};
+          if (_userSearchCtrl.text.trim().isNotEmpty) query['q'] = _userSearchCtrl.text.trim();
+          if (_userStatusFilter.isNotEmpty) query['status'] = _userStatusFilter;
+          break;
         case 'menu': path = '/api/v1/idare/menu'; break;
         case 'ratings': path = '/api/v1/idare/menu/ratings'; break;
-        case 'announcements': path = '/api/v1/idare/announcements'; break;
+        case 'weekly_report': path = '/api/v1/idare/weekly-report'; break;
+      case 'abuse_logs': path = '/api/v1/idare/laundry/abuse-logs'; break;
+      case 'announcements': path = '/api/v1/idare/announcements'; break;
         case 'tickets': path = '/api/v1/idare/tickets'; break;
         case 'feedback': path = '/api/v1/idare/feedback'; break;
         case 'laundry': path = '/api/v1/idare/laundry/report'; break;
@@ -261,7 +292,7 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
         default: path = '';
       }
       if (path.isNotEmpty) {
-        final res = await widget.api.get(path);
+        final res = await widget.api.get(path, query);
         if (mounted) {
           setState(() {
             _data = res;
@@ -274,6 +305,339 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _showUserDetailSheet(String userId) async {
+    try {
+      final d = await widget.api.get('/api/v1/idare/users/$userId');
+      if (!mounted) return;
+      final u = (d['user'] as Map<String, dynamic>?) ?? {};
+      final st = (d['stats'] as Map<String, dynamic>?) ?? {};
+      await showModalBottomSheet(
+        context: context,
+      useSafeArea: true,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          bottom: true,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.viewPaddingOf(ctx).bottom),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${u['display_name'] ?? u['username']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  Text('@${u['username'] ?? ''} · ${u['role'] ?? ''} · ${u['status'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                  const Divider(height: 22),
+                  _kv('Telefon', '${u['phone'] ?? '—'}'),
+                  _kv('E-posta', '${u['email'] ?? '—'}'),
+                  _kv('Oda / Blok', '${u['block_room'] ?? '—'}'),
+                  _kv('Bölüm', '${u['department'] ?? '—'}'),
+                  _kv('Kayıt Tarihi', '${(u['created_at'] ?? '').toString().replaceFirst('T', ' ').split('.').first}'),
+                  const Divider(height: 22),
+                  const Text('Kullanım Özeti', style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  Text('Gönderi: ${st['posts'] ?? 0} · Yorum: ${st['comments'] ?? 0} · Arıza: ${st['tickets'] ?? 0} · Çamaşır: ${st['laundryBookings'] ?? 0} · Anket Oyu: ${st['pollVotes'] ?? 0}'),
+                  const SizedBox(height: 16),
+                  SalyaButton(label: 'Kapat', onPressed: () => Navigator.pop(ctx)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Widget _kv(String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          SizedBox(width: 110, child: Text(k, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+          Expanded(child: Text(v, style: const TextStyle(fontSize: 13))),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openAnnouncementDialog({Map<String, dynamic>? existing}) async {
+    final tCtrl = TextEditingController(text: existing?['title']?.toString() ?? '');
+    final bCtrl = TextEditingController(text: existing?['body']?.toString() ?? '');
+    final expHoursCtrl = TextEditingController();
+    bool isPinned = existing == null ? true : (existing['is_pinned'] == 1);
+    bool sendPush = existing == null;
+    String priority = existing?['priority']?.toString() ?? 'NORMAL';
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: Text(existing == null ? 'Yeni Sabit Duyuru' : 'Duyuruyu Düzenle'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: tCtrl, decoration: const InputDecoration(labelText: 'Duyuru Başlığı')),
+                const SizedBox(height: 8),
+                TextField(controller: bCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Duyuru İçeriği')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: priority,
+                  decoration: const InputDecoration(labelText: 'Öncelik'),
+                  items: const [
+                    DropdownMenuItem(value: 'NORMAL', child: Text('Bilgilendirme')),
+                    DropdownMenuItem(value: 'IMPORTANT', child: Text('Önemli')),
+                    DropdownMenuItem(value: 'URGENT', child: Text('Acil')),
+                  ],
+                  onChanged: (v) => setSt(() => priority = v ?? 'NORMAL'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: expHoursCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Geçerlilik Süresi (Saat, opsiyonel)'),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('En Üste Sabitle'),
+                  value: isPinned,
+                  onChanged: (v) => setSt(() => isPinned = v),
+                ),
+                if (existing == null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Anlık Push Bildirim Gönder'),
+                    value: sendPush,
+                    onChanged: (v) => setSt(() => sendPush = v),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            SalyaButton(
+              label: 'Kaydet',
+              onPressed: () async {
+                try {
+                  final hrs = int.tryParse(expHoursCtrl.text.trim());
+                  final expiresAt = (hrs != null && hrs > 0)
+                      ? DateTime.now().toUtc().add(Duration(hours: hrs)).toIso8601String()
+                      : null;
+                  if (existing == null) {
+                    await widget.api.post('/api/v1/idare/announcements', {
+                      'title': tCtrl.text.trim(),
+                      'body': bCtrl.text.trim(),
+                      'priority': priority,
+                      'isPinned': isPinned,
+                      'sendPush': sendPush,
+                      if (expiresAt != null) 'expiresAt': expiresAt,
+                    });
+                  } else {
+                    await widget.api.patch('/api/v1/idare/announcements/${existing['id']}', {
+                      'title': tCtrl.text.trim(),
+                      'body': bCtrl.text.trim(),
+                      'priority': priority,
+                      'isPinned': isPinned,
+                      if (expiresAt != null) 'expiresAt': expiresAt,
+                    });
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _load();
+                } catch (e) {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPollDialog() async {
+    final qCtrl = TextEditingController();
+    final oCtrl = TextEditingController();
+    final hCtrl = TextEditingController(text: '24');
+    bool sendPush = true;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('Yeni Yurt Anketi'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: qCtrl, decoration: const InputDecoration(labelText: 'Anket Sorusu')),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: oCtrl,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Şıklar (Her satıra 1 seçenek, en az 2)'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: hCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Bitiş Süresi (Saat, opsiyonel)'),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Anlık Bildirim Gönder'),
+                  value: sendPush,
+                  onChanged: (v) => setSt(() => sendPush = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            SalyaButton(
+              label: 'Yayınla',
+              onPressed: () async {
+                try {
+                  final opts = oCtrl.text
+                      .split(RegExp(r'[\n,]'))
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty)
+                      .toList();
+                  if (opts.length < 2) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('En az 2 seçenek girin.')));
+                    return;
+                  }
+                  final hrs = int.tryParse(hCtrl.text.trim());
+                  await widget.api.post('/api/v1/idare/polls', {
+                    'question': qCtrl.text.trim(),
+                    'options': opts,
+                    if (hrs != null && hrs > 0) 'durationHours': hrs,
+                    'sendPush': sendPush,
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _load();
+                } catch (e) {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openShuttleDialog({Map<String, dynamic>? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?['routeName']?.toString() ?? '');
+    final dirCtrl = TextEditingController(text: existing?['direction']?.toString() ?? '');
+    final existingTrips = ((existing?['schedule'] as Map<String, dynamic>?)?[_shuttleDay] as List?)
+            ?.map((e) => (e is Map ? e['time'] : e).toString())
+            .join(', ') ??
+        ((existing?['times'] as List?)?.join(', ') ?? '');
+    final timesCtrl = TextEditingController(text: existingTrips);
+    final noteCtrl = TextEditingController(text: existing?['note']?.toString() ?? '');
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? 'Yeni Otobüs / Ring Hattı' : 'Saatleri Düzenle ($_shuttleDay)'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Hat Adı (örn: KYK → Kampüs)')),
+              const SizedBox(height: 8),
+              TextField(controller: dirCtrl, decoration: const InputDecoration(labelText: 'Yön / Kalkış Noktası')),
+              const SizedBox(height: 8),
+              TextField(controller: timesCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Saatler (virgülle: 07:30, 08:00)')),
+              const SizedBox(height: 8),
+              TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Not (opsiyonel)')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          SalyaButton(
+            label: 'Kaydet',
+            onPressed: () async {
+              try {
+                if (existing == null) {
+                  await widget.api.post('/api/v1/idare/shuttle', {
+                    'routeName': nameCtrl.text.trim(),
+                    'direction': dirCtrl.text.trim(),
+                    'times': timesCtrl.text.trim(),
+                    'note': noteCtrl.text.trim(),
+                  });
+                } else {
+                  await widget.api.patch('/api/v1/idare/shuttle/${existing['id']}', {
+                    'routeName': nameCtrl.text.trim(),
+                    'direction': dirCtrl.text.trim(),
+                    'dayType': _shuttleDay,
+                    'times': timesCtrl.text.trim(),
+                    'note': noteCtrl.text.trim(),
+                  });
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                _load();
+              } catch (e) {
+                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openShuttleGenerateDialog(Map<String, dynamic> route) async {
+    final startCtrl = TextEditingController(text: '07:30');
+    final endCtrl = TextEditingController(text: '23:00');
+    final intCtrl = TextEditingController(text: '30');
+    final noteCtrl = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Toplu Periyot (${route['routeName']})'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Gün Tipi: $_shuttleDay', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              TextField(controller: startCtrl, decoration: const InputDecoration(labelText: 'Başlangıç (HH:MM)')),
+              const SizedBox(height: 8),
+              TextField(controller: endCtrl, decoration: const InputDecoration(labelText: 'Bitiş (HH:MM)')),
+              const SizedBox(height: 8),
+              TextField(controller: intCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aralık (Dakika)')),
+              const SizedBox(height: 8),
+              TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Not (opsiyonel)')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          SalyaButton(
+            label: 'Üret & Yayınla',
+            onPressed: () async {
+              try {
+                await widget.api.post('/api/v1/idare/shuttle/${route['id']}/generate', {
+                  'dayType': _shuttleDay,
+                  'startTime': startCtrl.text.trim(),
+                  'endTime': endCtrl.text.trim(),
+                  'intervalMin': int.tryParse(intCtrl.text.trim()) ?? 30,
+                  'note': noteCtrl.text.trim(),
+                });
+                if (ctx.mounted) Navigator.pop(ctx);
+                _load();
+              } catch (e) {
+                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+              }
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _notifyAllDialog() async {
@@ -311,86 +675,55 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
   }
 
   Future<void> _openCreateDialog() async {
-    final c1 = TextEditingController();
-    final c2 = TextEditingController();
-    final c3 = TextEditingController();
-    String title = 'Yeni Kayıt';
-    String l1 = 'Başlık';
-    String l2 = 'Açıklama';
-    String? l3;
+    if (widget.moduleId == 'announcements') return _openAnnouncementDialog();
+    if (widget.moduleId == 'polls') return _openPollDialog();
+    if (widget.moduleId == 'shuttle') return _openShuttleDialog();
     if (widget.moduleId == 'menu') {
-      title = 'Günün Menüsünü Güncelle';
-      l1 = 'Kahvaltı (virgülle ayırın)';
-      l2 = 'Akşam Yemeği (virgülle ayırın)';
-      l3 = 'Not (opsiyonel)';
-    } else if (widget.moduleId == 'announcements') {
-      title = 'Yeni Resmi Duyuru';
-      l1 = 'Duyuru Başlığı';
-      l2 = 'Duyuru Metni';
-    } else if (widget.moduleId == 'polls') {
-      title = 'Yeni Yurt Anketi';
-      l1 = 'Anket Sorusu';
-      l2 = 'Seçenekler (virgülle ayırın, en az 2)';
-    } else if (widget.moduleId == 'shuttle') {
-      title = 'Yeni Dolmuş / Ring Hattı';
-      l1 = 'Hat Adı (örn: KYK → Biga)';
-      l2 = 'Saatler (virgülle: 08:00, 09:00)';
-      l3 = 'Yön / Kalkış Noktası';
-    }
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: c1, decoration: InputDecoration(labelText: l1)),
-              const SizedBox(height: 8),
-              TextField(controller: c2, maxLines: 3, decoration: InputDecoration(labelText: l2)),
-              if (l3 != null) ...[
+      final c1 = TextEditingController(text: ((_data['breakfast'] as List?) ?? []).join(', '));
+      final c2 = TextEditingController(text: ((_data['dinner'] as List?) ?? []).join(', '));
+      final c3 = TextEditingController(text: _data['breakfastKcal']?.toString() ?? '');
+      final c4 = TextEditingController(text: _data['dinnerKcal']?.toString() ?? '');
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Günün Menüsünü Güncelle'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: c1, maxLines: 3, decoration: const InputDecoration(labelText: 'Kahvaltı (virgülle)')),
                 const SizedBox(height: 8),
-                TextField(controller: c3, decoration: InputDecoration(labelText: l3)),
+                TextField(controller: c3, decoration: const InputDecoration(labelText: 'Kahvaltı Kalori')),
+                const SizedBox(height: 8),
+                TextField(controller: c2, maxLines: 3, decoration: const InputDecoration(labelText: 'Akşam Yemeği (virgülle)')),
+                const SizedBox(height: 8),
+                TextField(controller: c4, decoration: const InputDecoration(labelText: 'Akşam Kalori')),
               ],
-            ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          SalyaButton(
-            label: 'Kaydet',
-            onPressed: () async {
-              try {
-                if (widget.moduleId == 'menu') {
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            SalyaButton(
+              label: 'Kaydet',
+              onPressed: () async {
+                try {
                   await widget.api.post('/api/v1/idare/menu', {
                     'breakfast': c1.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
                     'dinner': c2.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
-                    'note': c3.text.trim(),
+                    'breakfastKcal': c3.text.trim(),
+                    'dinnerKcal': c4.text.trim(),
                   });
-                } else if (widget.moduleId == 'announcements') {
-                  await widget.api.post('/api/v1/idare/announcements', {'title': c1.text.trim(), 'body': c2.text.trim()});
-                } else if (widget.moduleId == 'polls') {
-                  await widget.api.post('/api/v1/idare/polls', {
-                    'question': c1.text.trim(),
-                    'options': c2.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
-                  });
-                } else if (widget.moduleId == 'shuttle') {
-                  await widget.api.post('/api/v1/idare/shuttle', {
-                    'routeName': c1.text.trim(),
-                    'times': c2.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
-                    'direction': c3.text.trim(),
-                  });
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _load();
+                } catch (e) {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
                 }
-                if (ctx.mounted) Navigator.pop(ctx);
-                _load();
-              } catch (e) {
-                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
-              }
-            },
-          ),
-        ],
-      ),
-    );
+              },
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   Future<void> _respondItemDialog(Map<String, dynamic> it) async {
@@ -407,9 +740,9 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
             onPressed: () async {
               try {
                 if (widget.moduleId == 'tickets') {
-                  await widget.api.patch('/api/v1/idare/tickets/${it['id']}', {'status': 'RESOLVED', 'staffNote': noteCtrl.text.trim()});
+                  await widget.api.patch('/api/v1/idare/tickets/${it['id']}', {'status': 'RESOLVED', 'adminNote': noteCtrl.text.trim()});
                 } else if (widget.moduleId == 'feedback') {
-                  await widget.api.patch('/api/v1/idare/feedback/${it['id']}', {'status': 'RESOLVED', 'adminReply': noteCtrl.text.trim()});
+                  await widget.api.patch('/api/v1/idare/feedback/${it['id']}', {'status': 'REPLIED', 'adminReply': noteCtrl.text.trim()});
                 }
                 if (ctx.mounted) Navigator.pop(ctx);
                 _load();
@@ -426,6 +759,7 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
@@ -439,115 +773,346 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
           if (widget.moduleId != 'notify') IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(14),
-              children: [
-                if (widget.moduleId == 'notify') ...[
-                  const SalyaCard(
-                    child: Text(
-                      'Bu bölümden tüm aktif öğrencilere acil durum veya resmi duyuru bildirimi gönderebilirsin.',
-                      style: TextStyle(fontSize: 13),
+      body: SafeArea(
+        top: false,
+        bottom: true,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + bottomPad),
+                children: [
+                  if (widget.moduleId == 'notify') ...[
+                    const SalyaCard(
+                      child: Text('Bu bölümden tüm aktif öğrencilere acil durum veya resmi duyuru bildirimi gönderebilirsin.'),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  SalyaButton(label: 'Yeni Toplu Bildirim Gönder', icon: Icons.send_outlined, onPressed: _notifyAllDialog),
-                ] else if (widget.moduleId == 'stats') ...[
-                  for (final entry in {
-                    'Toplam Aktif Öğrenci': _data['totalStudents'],
-                    'Bugünkü Gönderi': _data['todayPosts'],
-                    'Açık Arıza Bildirimi': _data['openTickets'],
-                    'Yanıt Bekleyen Talep': _data['pendingFeedback'],
-                    'Aktif Duyuru': _data['activeAnnouncements'],
-                    'Açık Unutulan Eşya': _data['openLostItems'],
-                    'Bugünkü Çamaşır Randevusu': _data['todayLaundryBookings'],
-                  }.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: SalyaCard(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(entry.key, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text('${entry.value ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                          ],
+                    const SizedBox(height: 12),
+                    SalyaButton(label: 'Yeni Toplu Bildirim Gönder', icon: Icons.send, onPressed: _notifyAllDialog),
+                  ] else if (widget.moduleId == 'users') ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _userSearchCtrl,
+                            decoration: const InputDecoration(hintText: 'Ad, @kullanıcı, telefon, oda ara...', prefixIcon: Icon(Icons.search)),
+                            onSubmitted: (_) => _load(),
+                          ),
                         ),
-                      ),
-                    ),
-                ] else if (widget.moduleId == 'laundry') ...[
-                  SalyaCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Tarih: ${_data['date'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 6),
-                        Text('Toplam: ${_data['todayTotal'] ?? 0} · Tamamlanan: ${_data['todayCompleted'] ?? 0} · Gelmedi: ${_data['todayNoShow'] ?? 0}'),
+                        const SizedBox(width: 8),
+                        IconButton.filled(onPressed: _load, icon: const Icon(Icons.search)),
                       ],
                     ),
-                  ),
-                ] else if (_items.isEmpty && widget.moduleId != 'menu') ...[
-                  const SalyaEmptyState(icon: Icons.inbox_outlined, title: 'Kayıt yok', subtitle: 'Bu modülde henüz veri bulunmuyor.'),
-                ] else if (widget.moduleId == 'menu') ...[
-                  SalyaCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
                       children: [
-                        Text('Tarih: ${_data['menuDate'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 8),
-                        Text('Kahvaltı: ${((_data['breakfast'] as List?) ?? []).join(', ')}'),
-                        const SizedBox(height: 6),
-                        Text('Akşam: ${((_data['dinner'] as List?) ?? []).join(', ')}'),
+                        ChoiceChip(label: const Text('Tümü'), selected: _userStatusFilter.isEmpty, onSelected: (_) { setState(() => _userStatusFilter = ''); _load(); }),
+                        ChoiceChip(label: const Text('Aktif'), selected: _userStatusFilter == 'ACTIVE', onSelected: (_) { setState(() => _userStatusFilter = 'ACTIVE'); _load(); }),
+                        ChoiceChip(label: const Text('Yasaklı'), selected: _userStatusFilter == 'BANNED', onSelected: (_) { setState(() => _userStatusFilter = 'BANNED'); _load(); }),
                       ],
                     ),
-                  ),
-                ] else ...[
-                  ..._items.map((raw) {
-                    final it = raw as Map<String, dynamic>;
-                    final headline = '${it['title'] ?? it['subject'] ?? it['question'] ?? it['routeName'] ?? it['menu_date'] ?? it['item_type'] ?? 'Kayıt'}';
-                    final detail = '${it['body'] ?? it['description'] ?? it['direction'] ?? (it['avg_rating'] != null ? 'Ortalama: ★ ${it['avg_rating']} (${it['vote_count']} oy)' : '')}';
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: SalyaCard(
+                    const SizedBox(height: 10),
+                    Text('Toplam ${_data['total'] ?? _items.length} üye (${_data['activeCount'] ?? 0} aktif)', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                    const SizedBox(height: 8),
+                    ..._items.map((raw) {
+                      final u = raw as Map<String, dynamic>;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SalyaCard(
+                          onTap: () => _showUserDetailSheet('${u['id']}'),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('${u['display_name'] ?? u['username']} (@${u['username']})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                    Text('${u['phone'] ?? 'Tel yok'} · ${u['email'] ?? 'E-posta yok'}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7))),
+                                    Text('Oda: ${u['block_room'] ?? '—'} · Gönderi: ${u['post_count'] ?? 0} · Çamaşır: ${u['laundry_count'] ?? 0}', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
+                                  ],
+                                ),
+                              ),
+                              SalyaBadge('${u['status'] ?? 'ACTIVE'}'),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ] else if (widget.moduleId == 'weekly_report') ...[
+                Builder(builder: (ctx) {
+                  final menu = (_data?['menu'] as Map?) ?? {};
+                  final tickets = (_data?['tickets'] as Map?) ?? {};
+                  final lnd = (_data?['laundry'] as Map?) ?? {};
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SalyaCard(
+                        padding: const EdgeInsets.all(14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(child: Text(headline, style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurface))),
-                                if (widget.moduleId == 'tickets' || widget.moduleId == 'feedback')
-                                  IconButton(
-                                    icon: const Icon(Icons.reply_outlined, size: 18),
-                                    tooltip: 'Yanıtla / Çözüldü',
-                                    onPressed: () => _respondItemDialog(it),
-                                  ),
-                                if (['announcements', 'polls', 'shuttle'].contains(widget.moduleId) && it['id'] != null)
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline, size: 18),
-                                    tooltip: 'Sil',
-                                    onPressed: () async {
-                                      try {
-                                        await widget.api.delete('/api/v1/idare/${widget.moduleId}/${it['id']}');
-                                        _load();
-                                      } catch (e) {
-                                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-                                      }
-                                    },
-                                  ),
-                              ],
+                            const Text('Haftalık Yurt Özeti (Son 7 Gün)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                            const SizedBox(height: 10),
+                            Text('Menü Memnuniyeti: ${menu['avgRating'] ?? 0} / 5 (${menu['ratingCount'] ?? 0} oy · ${menu['commentCount'] ?? 0} yorum)', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            Text('Arıza & Talepler: ${tickets['OPEN'] ?? 0} Açık · ${tickets['IN_PROGRESS'] ?? 0} İşlemde · ${tickets['RESOLVED'] ?? 0} Çözüldü', style: const TextStyle(fontSize: 13.5)),
+                            const SizedBox(height: 6),
+                            Text('Çamaşırhane: ${lnd['totalBookings'] ?? 0} Randevu · ${lnd['noShows'] ?? 0} Gelmedi · ${lnd['abuseLogs'] ?? 0} Usulsüzlük', style: const TextStyle(fontSize: 13.5)),
+                            const SizedBox(height: 6),
+                            Text('Aktif Anket: ${_data?['activePolls'] ?? 0} · Aktif Öğrenci: ${_data?['totalStudents'] ?? 0}', style: const TextStyle(fontSize: 13.5)),
+                            const SizedBox(height: 14),
+                            SalyaButton(
+                              label: 'PDF Olarak İndir / Yazdır',
+                              icon: Icons.picture_as_pdf_outlined,
+                              onPressed: () async {
+                                try {
+                                  await exportIdareWeeklyReportPdf(
+                                    api: widget.api,
+                                    report: Map<String, dynamic>.from(_data ?? {}),
+                                  );
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      SnackBar(content: Text('PDF oluşturulamadı: $e')),
+                                    );
+                                  }
+                                }
+                              },
                             ),
-                            if (detail.trim().isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(detail, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.75))),
-                            ],
                           ],
                         ),
                       ),
-                    );
-                  }),
+                    ],
+                  );
+                }),
+              ] else if (widget.moduleId == 'abuse_logs') ...[
+                ...((_data?['items'] as List?) ?? []).map((raw) {
+                  final x = raw as Map<String, dynamic>;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SalyaCard(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${x['display_name'] ?? x['username'] ?? 'Öğrenci'} · Oda ${x['block_room'] ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                          const SizedBox(height: 3),
+                          Text('${x['reason'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                          const SizedBox(height: 3),
+                          Text('Kayıt: ${x['staff_name'] ?? 'Sistem'} · ${(x['created_at'] as String? ?? '').replaceFirst('T', ' ')}', style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6))),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ] else if (widget.moduleId == 'announcements') ...[
+                    ..._items.map((raw) {
+                      final a = raw as Map<String, dynamic>;
+                      final pinned = a['is_pinned'] == 1;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SalyaCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(child: Text('${a['title']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                                  if (pinned) const SalyaBadge('SABİT', inverted: true),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text('${a['body']}'),
+                              const SizedBox(height: 6),
+                              Text('Okunma: ${a['read_count'] ?? 0}', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      await widget.api.patch('/api/v1/idare/announcements/${a['id']}', {'isPinned': !pinned});
+                                      _load();
+                                    },
+                                    child: Text(pinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'),
+                                  ),
+                                  OutlinedButton(onPressed: () => _openAnnouncementDialog(existing: a), child: const Text('Düzenle')),
+                                  TextButton(
+                                    onPressed: () async {
+                                      await widget.api.delete('/api/v1/idare/announcements/${a['id']}');
+                                      _load();
+                                    },
+                                    child: Text('Sil', style: TextStyle(color: cs.error)),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ] else if (widget.moduleId == 'polls') ...[
+                    ..._items.map((raw) {
+                      final p = raw as Map<String, dynamic>;
+                      final opts = (p['options'] as List?) ?? [];
+                      final isActive = p['isActive'] == true;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SalyaCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(child: Text('${p['question']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                                  SalyaBadge(isActive ? 'AKTİF' : 'KAPALI'),
+                                ],
+                              ),
+                              Text('Toplam Oy: ${p['totalVotes'] ?? 0}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                              const SizedBox(height: 8),
+                              ...opts.map((o) {
+                                final om = o as Map<String, dynamic>;
+                                final pct = (om['percent'] as num?)?.toInt() ?? 0;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Expanded(child: Text('${om['text']}')),
+                                          Text('${om['votes']} oy (%$pct)', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      LinearProgressIndicator(value: pct / 100.0, minHeight: 6),
+                                    ],
+                                  ),
+                                );
+                              }),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      await widget.api.patch('/api/v1/idare/polls/${p['id']}', {'isActive': !isActive});
+                                      _load();
+                                    },
+                                    child: Text(isActive ? 'Kapat' : 'Tekrar Aç'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  TextButton(
+                                    onPressed: () async {
+                                      await widget.api.delete('/api/v1/idare/polls/${p['id']}');
+                                      _load();
+                                    },
+                                    child: Text('Sil', style: TextStyle(color: cs.error)),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ] else if (widget.moduleId == 'shuttle') ...[
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(label: const Text('Hafta İçi'), selected: _shuttleDay == 'WEEKDAY', onSelected: (_) => setState(() => _shuttleDay = 'WEEKDAY')),
+                        ChoiceChip(label: const Text('Cumartesi'), selected: _shuttleDay == 'SATURDAY', onSelected: (_) => setState(() => _shuttleDay = 'SATURDAY')),
+                        ChoiceChip(label: const Text('Pazar'), selected: _shuttleDay == 'SUNDAY', onSelected: (_) => setState(() => _shuttleDay = 'SUNDAY')),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ..._items.map((raw) {
+                      final r = raw as Map<String, dynamic>;
+                      final trips = ((r['schedule'] as Map<String, dynamic>?)?[_shuttleDay] as List?) ?? [];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SalyaCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${r['routeName']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                              if ((r['direction'] ?? '').toString().isNotEmpty)
+                                Text('${r['direction']}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: trips.isEmpty
+                                    ? [const Text('Bu gün için sefer yok.')]
+                                    : trips.map((t) => SalyaBadge('${(t is Map ? t['time'] : t)}')).toList(),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  OutlinedButton(onPressed: () => _openShuttleDialog(existing: r), child: const Text('Saatleri Düzenle')),
+                                  OutlinedButton(onPressed: () => _openShuttleGenerateDialog(r), child: const Text('Toplu Periyot')),
+                                  TextButton(
+                                    onPressed: () async {
+                                      await widget.api.delete('/api/v1/idare/shuttle/${r['id']}');
+                                      _load();
+                                    },
+                                    child: Text('Sil', style: TextStyle(color: cs.error)),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ] else if (widget.moduleId == 'stats' || widget.moduleId == 'menu' || widget.moduleId == 'laundry') ...[
+                    ..._data.entries.map((e) => Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: SalyaCard(
+                            child: Row(
+                              children: [
+                                Expanded(child: Text(e.key, style: TextStyle(fontWeight: FontWeight.w700, color: cs.onSurface.withValues(alpha: 0.75)))),
+                                Flexible(child: Text('${e.value}', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w800))),
+                              ],
+                            ),
+                          ),
+                        )),
+                  ] else if (_items.isEmpty) ...[
+                    const SalyaEmptyState(icon: Icons.inbox_outlined, title: 'Kayıt bulunamadı', subtitle: 'Bu modülde henüz veri yok.'),
+                  ] else ...[
+                    ..._items.map((raw) {
+                      final it = raw as Map<String, dynamic>;
+                      final title = it['title'] ?? it['subject'] ?? it['item_type'] ?? it['menu_date'] ?? 'Kayıt';
+                      final sub = it['body'] ?? it['description'] ?? 'Puan: ${it['avg_rating'] ?? '-'} (${it['vote_count'] ?? 0} oy)';
+                      final canRespond = widget.moduleId == 'tickets' || widget.moduleId == 'feedback';
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SalyaCard(
+                          onTap: canRespond ? () => _respondItemDialog(it) : null,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(child: Text('$title', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+                                  if (it['status'] != null) SalyaBadge('${it['status']}'),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text('$sub', style: TextStyle(fontSize: 13, color: cs.onSurface.withValues(alpha: 0.75))),
+                              if (canRespond) ...[
+                                const SizedBox(height: 6),
+                                Text('Yanıtlamak için dokunun', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cs.onSurface.withValues(alpha: 0.6))),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 }

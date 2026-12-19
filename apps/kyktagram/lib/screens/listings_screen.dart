@@ -75,6 +75,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
       if (!mounted) return;
       showModalBottomSheet(
         context: context,
+      useSafeArea: true,
         isScrollControlled: true,
         builder: (ctx) => SizedBox(
           height: MediaQuery.of(ctx).size.height * 0.65,
@@ -142,6 +143,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
 
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => Padding(

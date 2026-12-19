@@ -260,8 +260,10 @@ class _DmChatScreenState extends State<DmChatScreen> {
                       ),
           ),
           SafeArea(
+            top: false,
+            bottom: true,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + MediaQuery.viewPaddingOf(context).bottom),
               decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outline))),
               child: Row(
                 children: [

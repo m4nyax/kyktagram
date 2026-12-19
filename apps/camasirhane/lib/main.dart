@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
-import 'package:salya_core/salya_core.dart';
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'services/update_dialog.dart';
+import 'qr_checkin_tab.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -97,11 +98,13 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     return Scaffold(
       body: SafeArea(
+        bottom: true,
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomPad),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -171,11 +174,13 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 3, vsync: this);
+    _tab = TabController(length: 5, vsync: this);
     _load();
     _realtime = SalyaRealtimeClient(widget.api)..connect();
     _realtime!.events.listen((ev) {
-      if (ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY' && mounted) _load();
+      if ((ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY') || ev['type'] == 'LAUNDRY_MACHINES_UPDATED') {
+        if (mounted) _load();
+      }
     });
     SalyaPushService.syncToken(api: widget.api, appName: 'camasirhane');
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -195,16 +200,17 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     try {
       final res = await Future.wait([
         widget.api.get('/api/v1/laundry/staff/calendar'),
+        widget.api.get('/api/v1/laundry/staff/machines'),
         widget.api.get('/api/v1/laundry/staff/periods', {'dayOfWeek': '$_selectedDay'}),
         widget.api.get('/api/v1/laundry/staff/lost-items'),
       ]);
       if (mounted) {
         setState(() {
           _bookings = (res[0]['bookings'] as List?) ?? [];
-          _machines = (res[0]['machines'] as List?) ?? [];
           _onDuty = res[0]['me']?['is_on_duty'] == 1;
-          _periods = (res[1]['items'] as List?) ?? [];
-          _lostItems = (res[2]['items'] as List?) ?? [];
+          _machines = (res[1]['items'] as List?) ?? [];
+          _periods = (res[2]['items'] as List?) ?? [];
+          _lostItems = (res[3]['items'] as List?) ?? [];
         });
       }
     } catch (e) {
@@ -218,6 +224,163 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     try {
       await widget.api.post('/api/v1/laundry/staff/shift', {'onDuty': !_onDuty});
       _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _addOrEditMachineDialog({Map<String, dynamic>? existing}) async {
+    final labelCtrl = TextEditingController(text: existing?['label']?.toString() ?? '');
+    String kind = existing?['kind']?.toString() ?? 'WASHER';
+    bool isOut = existing?['isOutOfOrder'] == true || existing?['is_out_of_order'] == 1;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: Text(existing == null ? 'Yeni Makine Ekle' : 'Makineyi Düzenle'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: kind,
+                  decoration: const InputDecoration(labelText: 'Makine Türü'),
+                  items: const [
+                    DropdownMenuItem(value: 'WASHER', child: Text('Çamaşır Makinesi')),
+                    DropdownMenuItem(value: 'DRYER', child: Text('Kurutma Makinesi')),
+                  ],
+                  onChanged: (v) => setSt(() => kind = v ?? 'WASHER'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: labelCtrl,
+                  decoration: const InputDecoration(labelText: 'Makine Adı / Numarası (örn: Çamaşır #4)'),
+                ),
+                if (existing == null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Bakımda / Arızalı Olarak Başlat'),
+                    value: isOut,
+                    onChanged: (v) => setSt(() => isOut = v),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            SalyaButton(
+              label: 'Kaydet',
+              onPressed: () async {
+                try {
+                  if (existing == null) {
+                    await widget.api.post('/api/v1/laundry/staff/machines', {
+                      'kind': kind,
+                      'label': labelCtrl.text.trim(),
+                      'isOutOfOrder': isOut,
+                    });
+                  } else {
+                    await widget.api.patch('/api/v1/laundry/staff/machines/${existing['id']}', {
+                      'kind': kind,
+                      'label': labelCtrl.text.trim(),
+                    });
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _load();
+                } catch (e) {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleMachineStatus(Map<String, dynamic> m) async {
+    final currentlyOut = m['isOutOfOrder'] == true || m['is_out_of_order'] == 1;
+    final nextOut = !currentlyOut;
+    try {
+      await widget.api.patch('/api/v1/laundry/staff/machines/${m['id']}', {
+        'isOutOfOrder': nextOut,
+        'force': false,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(nextOut ? '${m['label']} bakıma alındı.' : '${m['label']} aktife alındı.')));
+      }
+      _load();
+    } on SalyaApiException catch (e) {
+      if (e.statusCode == 409 && mounted) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Aktif Randevu Uyarısı'),
+            content: Text(e.message),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+              SalyaButton(label: 'Bakıma Al & Hakları İade Et', onPressed: () => Navigator.pop(ctx, true)),
+            ],
+          ),
+        );
+        if (ok == true) {
+          final res = await widget.api.patch('/api/v1/laundry/staff/machines/${m['id']}', {
+            'isOutOfOrder': nextOut,
+            'force': true,
+          });
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${m['label']} bakıma alındı (${res['refundedCount'] ?? 0} öğrencinin hakkı iade edildi).')));
+          }
+          _load();
+        }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _deleteMachine(Map<String, dynamic> m) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Makineyi Çıkar'),
+        content: Text('${m['label']} makinesini sistemden çıkarmak istediğinize emin misiniz?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          SalyaButton(label: 'Çıkar', onPressed: () => Navigator.pop(ctx, true)),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await widget.api.delete('/api/v1/laundry/staff/machines/${m['id']}');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${m['label']} listeden çıkarıldı.')));
+      _load();
+    } on SalyaApiException catch (e) {
+      if (e.statusCode == 409 && mounted) {
+        final forceOk = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Aktif Öğrenci Randevusu Var'),
+            content: Text(e.message),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+              SalyaButton(label: 'Onayla & Hakları İade Et', onPressed: () => Navigator.pop(ctx, true)),
+            ],
+          ),
+        );
+        if (forceOk == true) {
+          final res = await widget.api.delete('/api/v1/laundry/staff/machines/${m['id']}?force=true');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${m['label']} çıkarıldı (${res['refundedCount'] ?? 0} öğrencinin haftalık hakkı iade edildi).')));
+          }
+          _load();
+        }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
@@ -282,7 +445,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
   }
 
   Future<void> _addLostItemDialog() async {
-    final machCtrl = TextEditingController();
+    String? selectedMachineId = _machines.isNotEmpty ? _machines.first['id']?.toString() : null;
     final typeCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     File? pickedPhoto;
@@ -295,7 +458,14 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: machCtrl, decoration: const InputDecoration(labelText: 'Makine (örn: Yıkama 2)')),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedMachineId,
+                  decoration: const InputDecoration(labelText: 'Makine Seçin'),
+                  items: _machines
+                      .map((m) => DropdownMenuItem(value: '${m['id']}', child: Text('${m['label']}')))
+                      .toList(),
+                  onChanged: (v) => setSt(() => selectedMachineId = v),
+                ),
                 const SizedBox(height: 8),
                 TextField(controller: typeCtrl, decoration: const InputDecoration(labelText: 'Eşya Türü (örn: Siyah Tişört)')),
                 const SizedBox(height: 8),
@@ -325,9 +495,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                   ],
                 ),
                 if (pickedPhoto != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('Fotoğraf seçildi', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text('Fotoğraf seçildi', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
               ],
             ),
@@ -339,7 +509,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
               onPressed: () async {
                 try {
                   final fields = {
-                    'machineLabel': machCtrl.text.trim(),
+                    if (selectedMachineId != null) 'machineId': selectedMachineId!,
                     'itemType': typeCtrl.text.trim(),
                     'description': descCtrl.text.trim(),
                     'targetMode': 'AUTO',
@@ -365,6 +535,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Çamaşırhane Görevlisi'),
@@ -376,59 +547,189 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
         ],
         bottom: TabBar(
           controller: _tab,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: const [
+            Tab(icon: Icon(Icons.qr_code_scanner, size: 18), text: 'QR Onay'),
             Tab(icon: Icon(Icons.calendar_today_outlined, size: 18), text: 'Takvim'),
+            Tab(icon: Icon(Icons.local_laundry_service_outlined, size: 18), text: 'Makineler'),
             Tab(icon: Icon(Icons.schedule_outlined, size: 18), text: 'Periyotlar'),
             Tab(icon: Icon(Icons.checkroom_outlined, size: 18), text: 'Unutulan'),
           ],
         ),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tab,
-              children: [
-                // Takvim & Nöbet
-                ListView(
-                  padding: const EdgeInsets.all(12),
-                  children: [
-                    SalyaCard(
-                      child: SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Nöbet Durumu', style: TextStyle(fontWeight: FontWeight.w800)),
-                        subtitle: Text(_onDuty ? 'Aktif nöbettesin (öğrencilerde görünür)' : 'Nöbet dışısın'),
-                        value: _onDuty,
-                        onChanged: (_) => _toggleShift(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text('Makineler (${_machines.length})', style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurface)),
-                    const SizedBox(height: 6),
-                    ..._machines.map((raw) {
-                      final m = raw as Map<String, dynamic>;
-                      final isFault = m['status'] == 'OUT_OF_ORDER';
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: SalyaCard(
-                          child: Row(
-                            children: [
-                              const Icon(Icons.local_laundry_service_outlined),
-                              const SizedBox(width: 10),
-                              Expanded(child: Text('${m['label']} (${m['kind'] == 'DRYER' ? 'Kurutma' : 'Yıkama'})', style: const TextStyle(fontWeight: FontWeight.w700))),
-                              SalyaBadge(isFault ? 'ARIZALI' : 'AKTİF', inverted: isFault),
-                            ],
-                          ),
+      body: SafeArea(
+        top: false,
+        bottom: true,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : TabBarView(
+                controller: _tab,
+                children: [
+                  // 0. Canlı QR & 6 Haneli Onay Kodu
+                  QrCheckinTab(api: widget.api, onConfirmed: _load),
+
+                  // 1. Takvim & Nöbet
+                  ListView(
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
+                    children: [
+                      SalyaCard(
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Nöbet Durumu', style: TextStyle(fontWeight: FontWeight.w800)),
+                          subtitle: Text(_onDuty ? 'Aktif nöbettesin (öğrencilerde görünür)' : 'Nöbet dışısın'),
+                          value: _onDuty,
+                          onChanged: (_) => _toggleShift(),
                         ),
-                      );
-                    }),
-                    const SizedBox(height: 12),
-                    Text('Bugünkü Randevular (${_bookings.length})', style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurface)),
-                    const SizedBox(height: 6),
-                    if (_bookings.isEmpty)
-                      const SalyaEmptyState(icon: Icons.event_busy_outlined, title: 'Bugün randevu yok', subtitle: 'Öğrenciler randevu aldığında burada listelenir.')
-                    else
-                      ..._bookings.map((raw) {
-                        final b = raw as Map<String, dynamic>;
+                      ),
+                      const SizedBox(height: 12),
+                      Text('Bugünkü Randevular (${_bookings.length})', style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurface)),
+                      const SizedBox(height: 6),
+                      if (_bookings.isEmpty)
+                        const SalyaEmptyState(icon: Icons.event_busy_outlined, title: 'Bugün randevu yok', subtitle: 'Öğrenciler randevu aldığında burada listelenir.')
+                      else
+                        ..._bookings.map((raw) {
+                          final b = raw as Map<String, dynamic>;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: SalyaCard(
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('${b['start_time']} · ${b['machine_label']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                        Text('Oda ${b['room_no'] ?? '-'} · @${b['username'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                                      ],
+                                    ),
+                                  ),
+                                  SalyaBadge('${b['status']}'),
+                                  if (b['user_id'] != null)
+                                    IconButton(
+                                      icon: const Icon(Icons.restart_alt, size: 20),
+                                      tooltip: 'Haftalık Hakkı Sıfırla',
+                                      onPressed: () => _resetStudentQuota('${b['user_id']}', '${b['username'] ?? ''}'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+
+                  // 2. Makine Yönetimi (Ekle / Düzenle / Bakıma Al / Güvenli Silme)
+                  ListView(
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
+                    children: [
+                      SalyaButton(label: '+ Yeni Makine Ekle', icon: Icons.add, onPressed: () => _addOrEditMachineDialog()),
+                      const SizedBox(height: 10),
+                      if (_machines.isEmpty)
+                        const SalyaEmptyState(icon: Icons.local_laundry_service_outlined, title: 'Makine yok', subtitle: 'Çamaşır veya kurutma makinesi ekleyin.')
+                      else
+                        ..._machines.map((raw) {
+                          final m = raw as Map<String, dynamic>;
+                          final isOut = m['isOutOfOrder'] == true || m['is_out_of_order'] == 1;
+                          final activeCount = (m['activeBookingsCount'] as num?)?.toInt() ?? 0;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: SalyaCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(m['kind'] == 'DRYER' ? Icons.air_outlined : Icons.local_laundry_service_outlined),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text('${m['label']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                                            Text(
+                                              '${m['kind'] == 'DRYER' ? 'Kurutma Makinesi' : 'Çamaşır Makinesi'}${activeCount > 0 ? ' · $activeCount aktif randevu' : ''}',
+                                              style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      SalyaBadge(isOut ? 'BAKIMDA' : 'AKTİF', inverted: isOut),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      OutlinedButton(
+                                        onPressed: () => _toggleMachineStatus(m),
+                                        child: Text(isOut ? 'Aktife Al' : 'Bakıma Al'),
+                                      ),
+                                      OutlinedButton(
+                                        onPressed: () => _addOrEditMachineDialog(existing: m),
+                                        child: const Text('Düzenle'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => _deleteMachine(m),
+                                        child: Text('Makineyi Çıkar', style: TextStyle(color: cs.error)),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+
+                  // 3. Haftalık Periyotlar
+                  ListView(
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _days.map((d) {
+                            final v = d['v'] as int;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                label: Text(d['l'] as String),
+                                selected: _selectedDay == v,
+                                showCheckmark: false,
+                                onSelected: (_) {
+                                  setState(() => _selectedDay = v);
+                                  _load();
+                                },
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(child: SalyaButton(label: '+ Periyot Ekle', onPressed: _addPeriodDialog)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SalyaButton(
+                              label: 'Haftaya Kopyala',
+                              outlined: true,
+                              onPressed: () async {
+                                await widget.api.post('/api/v1/laundry/staff/periods/copy-day', {
+                                  'fromDayOfWeek': _selectedDay,
+                                  'toDayOfWeeks': [0, 1, 2, 3, 4, 5, 6],
+                                });
+                                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tüm haftaya kopyalandı.')));
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      ..._periods.map((raw) {
+                        final p = raw as Map<String, dynamic>;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: SalyaCard(
@@ -438,144 +739,69 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text('${b['start_time']} · ${b['machine_label']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                                      Text('Oda ${b['room_no'] ?? '-'} · @${b['username'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                                      Text('${p['label']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                      Text('${p['start_time']} - ${p['end_time']}', style: const TextStyle(fontSize: 12)),
                                     ],
                                   ),
                                 ),
-                                SalyaBadge('${b['status']}'),
-                                if (b['user_id'] != null)
-                                  IconButton(
-                                    icon: const Icon(Icons.restart_alt, size: 20),
-                                    tooltip: 'Haftalık Hakkı Sıfırla',
-                                    onPressed: () => _resetStudentQuota('${b['user_id']}', '${b['username'] ?? ''}'),
-                                  ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () async {
+                                    await widget.api.delete('/api/v1/laundry/staff/periods/${p['id']}');
+                                    _load();
+                                  },
+                                ),
                               ],
                             ),
                           ),
                         );
                       }),
-                  ],
-                ),
+                    ],
+                  ),
 
-                // Haftalık Periyotlar
-                ListView(
-                  padding: const EdgeInsets.all(12),
-                  children: [
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: _days.map((d) {
-                          final v = d['v'] as int;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              label: Text(d['l'] as String),
-                              selected: _selectedDay == v,
-                              showCheckmark: false,
-                              onSelected: (_) {
-                                setState(() => _selectedDay = v);
-                                _load();
-                              },
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(child: SalyaButton(label: '+ Periyot Ekle', onPressed: _addPeriodDialog)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: SalyaButton(
-                            label: 'Haftaya Kopyala',
-                            outlined: true,
-                            onPressed: () async {
-                              await widget.api.post('/api/v1/laundry/staff/periods/copy-day', {
-                                'sourceDay': _selectedDay,
-                                'targetDays': [0, 1, 2, 3, 4, 5, 6],
-                              });
-                              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tüm haftaya kopyalandı.')));
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ..._periods.map((raw) {
-                      final p = raw as Map<String, dynamic>;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: SalyaCard(
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                  // 4. Unutulan Eşyalar
+                  ListView(
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
+                    children: [
+                      SalyaButton(label: '+ Unutulan Eşya Bildir', icon: Icons.add, onPressed: _addLostItemDialog),
+                      const SizedBox(height: 10),
+                      ..._lostItems.map((raw) {
+                        final it = raw as Map<String, dynamic>;
+                        final isOpen = it['status'] == 'OPEN';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: SalyaCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
                                   children: [
-                                    Text('${p['label']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                                    Text('${p['start_time']} - ${p['end_time']}', style: const TextStyle(fontSize: 12)),
+                                    Expanded(child: Text('${it['machine_label']} · ${it['item_type']}', style: const TextStyle(fontWeight: FontWeight.w800))),
+                                    SalyaBadge(isOpen ? 'AÇIK' : 'TESLİM', inverted: isOpen),
                                   ],
                                 ),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: () async {
-                                  await widget.api.delete('/api/v1/laundry/staff/periods/${p['id']}');
-                                  _load();
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-
-                // Unutulan Eşyalar
-                ListView(
-                  padding: const EdgeInsets.all(12),
-                  children: [
-                    SalyaButton(label: '+ Unutulan Eşya Bildir', icon: Icons.add, onPressed: _addLostItemDialog),
-                    const SizedBox(height: 10),
-                    ..._lostItems.map((raw) {
-                      final it = raw as Map<String, dynamic>;
-                      final isOpen = it['status'] == 'OPEN';
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: SalyaCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(child: Text('${it['machine_label']} · ${it['item_type']}', style: const TextStyle(fontWeight: FontWeight.w800))),
-                                  SalyaBadge(isOpen ? 'AÇIK' : 'TESLİM', inverted: isOpen),
+                                if ((it['description'] as String?)?.isNotEmpty == true) Text('${it['description']}'),
+                                if (isOpen) ...[
+                                  const SizedBox(height: 8),
+                                  SalyaButton(
+                                    label: 'Teslim Edildi',
+                                    outlined: true,
+                                    onPressed: () async {
+                                      await widget.api.patch('/api/v1/laundry/staff/lost-items/${it['id']}/deliver', {});
+                                      _load();
+                                    },
+                                  ),
                                 ],
-                              ),
-                              if ((it['description'] as String?)?.isNotEmpty == true) Text('${it['description']}'),
-                              if (isOpen) ...[
-                                const SizedBox(height: 8),
-                                SalyaButton(
-                                  label: 'Teslim Edildi',
-                                  outlined: true,
-                                  onPressed: () async {
-                                    await widget.api.patch('/api/v1/laundry/staff/lost-items/${it['id']}/deliver', {});
-                                    _load();
-                                  },
-                                ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ],
-            ),
+                        );
+                      }),
+                    ],
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

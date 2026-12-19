@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'settings_screen.dart';
 
 class StudioScreen extends StatefulWidget {
   final SalyaApiClient api;
@@ -24,6 +23,13 @@ class StudioScreen extends StatefulWidget {
 
 class _StudioScreenState extends State<StudioScreen> {
   static const _fallbackProducts = [
+    {
+      'slug': 'odakcpt',
+      'name': 'Odak-CPT',
+      'tagline': 'Dikkat, Zamanlama & Dürtüsellik Ölçümü',
+      'description': 'Görsel ve işitsel çeldiricilerle sürekli performans (CPT) odak testi, 20 hedef uyaran şekli, renk körü dostu mod, detaylı PDF raporlama ve %100 cihaz içi KVKK uyumlu çalışma.',
+      'asset': 'assets/logos/odakcpt.jpg',
+    },
     {
       'slug': 'vara',
       'name': 'Vara',
@@ -93,6 +99,8 @@ class _StudioScreenState extends State<StudioScreen> {
         return 'assets/logos/salyadpi.jpg';
       case 'salyabelge':
         return 'assets/logos/salyabelge.jpg';
+      case 'odakcpt':
+        return 'assets/logos/odakcpt.jpg';
       default:
         return null;
     }
@@ -111,24 +119,7 @@ class _StudioScreenState extends State<StudioScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Studio'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Ayarlar',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => SettingsScreen(
-                  api: widget.api,
-                  themeMode: widget.themeMode,
-                  onThemeChanged: widget.onThemeChanged,
-                  onLoggedOut: widget.onLoggedOut,
-                ),
-              ),
-            ),
-          ),
-        ],
+        title: const Text('Salyasümükoğulları Studio'),
       ),
       body: RefreshIndicator(
         onRefresh: _loadDynamicProducts,

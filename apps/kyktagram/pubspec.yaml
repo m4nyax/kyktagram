@@ -1,6 +1,6 @@
 name: kyktagram
 description: KYKTagram v2.0.0 — Ahmet Bican Erkek KYK Öğrenci Sosyal, İlan, Etkinlik, Menü ve Yurt Merkezi Uygulaması
-version: 3.0.0+11
+version: 3.2.0+13
 publish_to: none
 
 environment:
@@ -20,6 +20,10 @@ dependencies:
   url_launcher: ^6.3.1
   flutter_local_notifications: ^17.2.3
   open_filex: ^4.5.0
+  qr_flutter: ^4.1.0
+  timezone: ^0.9.4
+  crypto: ^3.0.3
+  shared_preferences: ^2.3.2
 
 dev_dependencies:
   flutter_test:

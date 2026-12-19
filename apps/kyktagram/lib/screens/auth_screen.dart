@@ -30,6 +30,8 @@ class _AuthScreenState extends State<AuthScreen> {
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController(text: '+90');
   final _emailOtpCtrl = TextEditingController();
+  final _roomCodeCtrl = TextEditingController();
+  String _bedNo = '1';
   String? _tgSessionToken;
   bool _tgVerified = false;
   bool _acceptKvkk = false;
@@ -58,6 +60,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _emailOtpCtrl.dispose();
+    _roomCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -167,6 +170,14 @@ class _AuthScreenState extends State<AuthScreen> {
     });
     try {
       if (_isRegister) {
+        final cleanRoom = _roomCodeCtrl.text.trim().toUpperCase();
+        if (cleanRoom.isEmpty || !['1', '2', '3', '4'].contains(_bedNo)) {
+          setState(() {
+            _loading = false;
+            _error = 'Oda numarası (örn: A-415) ve yatak numarası (1-4 arası) zorunludur.';
+          });
+          return;
+        }
         if (!_acceptKvkk || !_acceptTerms) {
           setState(() {
             _loading = false;
@@ -177,6 +188,9 @@ class _AuthScreenState extends State<AuthScreen> {
         final res = await widget.api.post('/api/v1/auth/register', {
           'username': _usernameCtrl.text.trim(),
           'displayName': _nameCtrl.text.trim(),
+          'roomCode': cleanRoom,
+          'bedNo': _bedNo,
+          'blockRoom': '$cleanRoom $_bedNo',
           'email': _emailCtrl.text.trim(),
           'phoneE164': _phoneCtrl.text.trim(),
           'password': _passCtrl.text,
@@ -238,6 +252,37 @@ class _AuthScreenState extends State<AuthScreen> {
               TextField(controller: _usernameCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı (örn: ahmet.kyk)')),
               const SizedBox(height: 10),
               TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Ad Soyad')),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _roomCodeCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Oda No * (örn: A-415)',
+                        hintText: 'A-415',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 1,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _bedNo,
+                      decoration: const InputDecoration(labelText: 'Yatak No *'),
+                      items: const [
+                        DropdownMenuItem(value: '1', child: Text('1')),
+                        DropdownMenuItem(value: '2', child: Text('2')),
+                        DropdownMenuItem(value: '3', child: Text('3')),
+                        DropdownMenuItem(value: '4', child: Text('4')),
+                      ],
+                      onChanged: (v) => setState(() => _bedNo = v ?? '1'),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 10),
               TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta (Gizli tutulur)')),
               const SizedBox(height: 8),
