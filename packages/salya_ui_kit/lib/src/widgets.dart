@@ -204,12 +204,14 @@ class SalyaEmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
+  final Widget? action;
 
   const SalyaEmptyState({
     super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.action,
   });
 
   @override
@@ -230,13 +232,16 @@ class SalyaEmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: cs.onSurface.withValues(alpha: 0.65)),
             ),
+            if (action != null) ...[
+              const SizedBox(height: 16),
+              action!,
+            ],
           ],
         ),
       ),
     );
   }
 }
-
 
 class SalyaMiniBarChart extends StatelessWidget {
   final String title;
