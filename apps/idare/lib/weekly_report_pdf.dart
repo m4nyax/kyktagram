@@ -133,7 +133,7 @@ Future<void> exportIdareWeeklyReportPdf({
               border: pw.Border.all(color: PdfColors.grey400),
               borderRadius: pw.BorderRadius.circular(4),
             ),
-            child: const pw.Text('Son günlerde kayıtlı usulsüzlük bulunmamaktadır.', style: pw.TextStyle(fontSize: 9.5)),
+            child: pw.Text('Son günlerde kayıtlı usulsüzlük bulunmamaktadır.', style: const pw.TextStyle(fontSize: 9.5)),
           )
         else
           pw.TableHelper.fromTextArray(
