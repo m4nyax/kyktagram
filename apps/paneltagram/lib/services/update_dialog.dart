@@ -130,3 +130,16 @@ Future<void> showSalyaUpdateDialog(
     ),
   );
 }
+Future<void> showPanelUpdateDialog(
+  BuildContext context, {
+  required SalyaApiClient api,
+  required String currentVersion,
+  bool silentIfUpToDate = false,
+}) =>
+    showSalyaUpdateDialog(
+      context,
+      api: api,
+      currentVersion: currentVersion,
+      appKeyword: 'paneltagram',
+      silentIfUpToDate: silentIfUpToDate,
+    );
