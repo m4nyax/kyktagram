@@ -12,10 +12,11 @@ function generateCheckinSecret() {
   return crypto.randomBytes(16).toString('hex');
 }
 
+const configRef = require('../config');
 function computeTotpQrPayload(bookingId, secret, windowOffset = 0) {
   const slot30s = Math.floor(Date.now() / 30000) + windowOffset;
   const sig = crypto
-    .createHmac('sha256', String(secret || 'kyk-fallback'))
+    .createHmac('sha256', String(secret || configRef.qrHmacSecret))
     .update(`${bookingId}:${slot30s}`)
     .digest('hex')
     .slice(0, 12)
@@ -235,10 +236,19 @@ async function verifyLaundryStaffOrAdmin(request, reply) {
     const payload = jwt.verify(token, config.jwtAccessSecret);
     const db = getDb();
     if ((payload.typ || payload.type) === 'LAUNDRY_STAFF') {
-      const st = db.prepare('SELECT id, username, display_name, is_active, is_on_duty FROM laundry_staff WHERE id = ?').get(payload.sub);
-      if (!st || st.is_active !== 1) return reply.code(403).send({ error: 'Görevli hesabı pasif.' });
-      request.staff = { ...st, isAdmin: false };
-      return;
+      let st = db.prepare('SELECT id, username, display_name, is_active, is_on_duty FROM laundry_staff WHERE id = ?').get(payload.sub);
+      if (!st && payload.username) {
+        st = db.prepare('SELECT id, username, display_name, is_active, is_on_duty FROM laundry_staff WHERE LOWER(username) = LOWER(?)').get(String(payload.username));
+      }
+      if (st) {
+        if (Number(st.is_active) !== 1) {
+          return reply.code(403).send({ error: 'Görevli hesabı yönetici tarafından pasife alınmış.' });
+        }
+        request.staff = { ...st, isAdmin: false };
+        return;
+      }
+      // Eski/yenilenmiş görevli oturumu ise 401 dönerek yeniden girişe yönlendir
+      return reply.code(401).send({ error: 'Görevli oturumu güncellenmiş. Lütfen Çıkış Yap deyip tekrar giriş yapın.' });
     }
     const u = db.prepare("SELECT id, username, display_name, role, staff_role, status FROM users WHERE id = ? AND status = 'ACTIVE'").get(payload.sub);
     if (!u || (u.role === 'STUDENT' && u.staff_role !== 'LAUNDRY_STAFF' && u.staff_role !== 'DORM_OFFICER')) {
@@ -1093,15 +1103,17 @@ async function laundryMgmtRoutes(fastify) {
       const token = jwt.sign({ sub: st.id, typ: 'LAUNDRY_STAFF', type: 'LAUNDRY_STAFF', username: st.username }, config.jwtAccessSecret, { expiresIn: '7d' });
       return reply.send({
         token,
+        accessToken: token,
         staff: { id: st.id, username: st.username, displayName: st.display_name, isOnDuty: st.is_on_duty === 1 },
       });
     }
 
-    const u = db.prepare("SELECT * FROM users WHERE LOWER(username) = LOWER(?) AND status = 'ACTIVE'").get(String(username).trim());
+    const u = db.prepare("SELECT id, username, display_name, password_hash, role, staff_role, status FROM users WHERE LOWER(username) = LOWER(?) AND status = 'ACTIVE'").get(String(username).trim());
     if (u && (u.role !== 'STUDENT' || u.staff_role === 'LAUNDRY_STAFF' || u.staff_role === 'DORM_OFFICER') && verifyPassword(password, u.password_hash)) {
       const token = jwt.sign({ sub: u.id, role: u.role, username: u.username }, config.jwtAccessSecret, { expiresIn: '7d' });
       return reply.send({
         token,
+        accessToken: token,
         staff: { id: u.id, username: u.username, displayName: u.display_name, isOnDuty: true, isAdmin: true },
       });
     }
@@ -1276,9 +1288,15 @@ async function laundryMgmtRoutes(fastify) {
     const db = getDb();
     const { kind = 'WASHER', label = '', machineNo, isOutOfOrder = false } = request.body || {};
     const cleanKind = String(kind).toUpperCase() === 'DRYER' ? 'DRYER' : 'WASHER';
-    const maxNo = db.prepare('SELECT COALESCE(MAX(machine_no), 0) AS m FROM laundry_machines WHERE kind = ?').get(cleanKind)?.m || 0;
+    const existingRows = db.prepare('SELECT machine_no, label FROM laundry_machines WHERE kind = ?').all(cleanKind);
+    let maxNo = 0;
+    for (const r of existingRows) {
+      if (Number(r.machine_no) > maxNo) maxNo = Number(r.machine_no);
+      const m = String(r.label || '').match(/(\d+)\s*$/);
+      if (m && Number(m[1]) > maxNo) maxNo = Number(m[1]);
+    }
     const finalNo = Number.isInteger(Number(machineNo)) && Number(machineNo) > 0 ? Number(machineNo) : maxNo + 1;
-    const defaultLabel = cleanKind === 'DRYER' ? `Kurutma #${finalNo}` : `Çamaşır #${finalNo}`;
+    const defaultLabel = cleanKind === 'DRYER' ? `Kurutma Makinesi ${finalNo}` : `Çamaşır Makinesi ${finalNo}`;
     const cleanLabel = String(label || '').trim().slice(0, 60) || defaultLabel;
     const id = generateId(cleanKind === 'DRYER' ? 'dry' : 'wsh');
     const now = nowIso();
@@ -1784,6 +1802,26 @@ async function laundryMgmtRoutes(fastify) {
     return reply.code(201).send({ ok: true, id, username: cleanUser, displayName: String(displayName).trim() });
   });
 
+  fastify.patch('/api/v1/admin/laundry/staff/:staffId', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT id, username, display_name, is_active, is_on_duty FROM laundry_staff WHERE id = ?').get(request.params.staffId);
+    if (!existing) return reply.code(404).send({ error: 'Çamaşırhane görevlisi bulunamadı.' });
+    const body = request.body || {};
+    const nextActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : existing.is_active;
+    const nextName = body.displayName ? String(body.displayName).trim().slice(0, 60) : existing.display_name;
+    if (body.password !== undefined && String(body.password).trim().length > 0) {
+      if (String(body.password).trim().length < 6) {
+        return reply.code(400).send({ error: 'Yeni şifre en az 6 karakter olmalıdır.' });
+      }
+      db.prepare('UPDATE laundry_staff SET display_name = ?, is_active = ?, password_hash = ? WHERE id = ?')
+        .run(nextName, nextActive, hashPassword(String(body.password).trim()), existing.id);
+    } else {
+      db.prepare('UPDATE laundry_staff SET display_name = ?, is_active = ? WHERE id = ?')
+        .run(nextName, nextActive, existing.id);
+    }
+    return reply.send({ ok: true, id: existing.id, displayName: nextName, isActive: Boolean(nextActive) });
+  });
+
   fastify.delete('/api/v1/admin/laundry/staff/:staffId', { preHandler: [requireAdmin] }, async (request, reply) => {
     const db = getDb();
     db.prepare('DELETE FROM laundry_staff WHERE id = ?').run(request.params.staffId);
@@ -1869,22 +1907,70 @@ async function laundryMgmtRoutes(fastify) {
       }
     }
 
+    const { parseBlockAndFloor, resolveFloorRepsForLocation } = require('../services/rolesAndBuilding');
+    const loc = parseBlockAndFloor(roomNo, fields.blockCode || fields.block || '', fields.floorNumber ?? fields.floor ?? null);
+    const matchedReps = resolveFloorRepsForLocation(db, loc);
+    const repIds = matchedReps.map((r) => r.userId);
+
     const id = generateId('tkt');
     const now = nowIso();
     db.prepare(`
-      INSERT INTO maintenance_tickets (id, user_id, room_no, category, title, description, photo_url, photo_path, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
-    `).run(id, request.user.id, roomNo, category, title, description, photoUrl, photoPath, now, now);
+      INSERT INTO maintenance_tickets (
+        id, user_id, room_no, block_code, floor_number, assigned_rep_ids_json,
+        category, title, description, photo_url, photo_path, status, created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', ?, ?)
+    `).run(
+      id, request.user.id, roomNo, loc.blockCode || '', loc.floorNumber,
+      JSON.stringify(repIds), category, title, description, photoUrl, photoPath, now, now
+    );
 
+    const locLabel = [loc.blockCode ? `${loc.blockCode} Blok` : '', loc.floorNumber !== null ? `${loc.floorNumber}. Kat` : '', `Oda ${roomNo}`].filter(Boolean).join(' · ');
     emitToAdmins({ type: 'ADMIN_QUEUE_UPDATED', entityType: 'TICKET', entityId: id });
     await notifyAdmins(db, {
-      title: `Yeni Arıza Bildirimi (Oda ${roomNo})`,
+      title: `Yeni Arıza (${locLabel})`,
       body: `${category}: ${title}`,
       entityType: 'TICKET',
       entityId: id,
     }).catch(() => {});
 
-    return reply.code(201).send({ ok: true, id, photoUrl });
+    // 1) İlgili Kat & Blok Sorumlularına otomatik yönlendir
+    for (const rep of matchedReps) {
+      await notifyUser(db, {
+        userId: rep.userId,
+        type: 'FLOOR_TICKET_NEW',
+        groupKey: `ftkt:${id}`,
+        title: `Bölgenizde Yeni Arıza (${locLabel})`,
+        body: `${category}: ${title}`,
+        entityType: 'TICKET',
+        entityId: id,
+      }).catch(() => {});
+    }
+
+    // 2) Aktif Teknik Bakım Ekibine otomatik yönlendir
+    const techUsers = db.prepare("SELECT id FROM users WHERE status = 'ACTIVE' AND staff_role IN ('technical_staff', 'TECH_STAFF')").all();
+    for (const tu of techUsers) {
+      await notifyUser(db, {
+        userId: tu.id,
+        type: 'TECH_TICKET_NEW',
+        groupKey: `ttkt:${id}`,
+        title: `Yeni Teknik Bakım Kaydı (${locLabel})`,
+        body: `${category}: ${title}`,
+        entityType: 'TICKET',
+        entityId: id,
+      }).catch(() => {});
+    }
+
+    return reply.code(201).send({
+      ok: true,
+      id,
+      photoUrl,
+      status: 'NEW',
+      blockCode: loc.blockCode,
+      floorNumber: loc.floorNumber,
+      routedFloorReps: matchedReps,
+      routedTechCount: techUsers.length,
+    });
   });
 
   fastify.get('/api/v1/admin/tickets', { preHandler: [verifyDormManagement] }, async (request, reply) => {
@@ -1905,8 +1991,9 @@ async function laundryMgmtRoutes(fastify) {
   });
 
   fastify.patch('/api/v1/admin/tickets/:ticketId', { preHandler: [verifyDormManagement] }, async (request, reply) => {
+    const { VALID_TICKET_STATUSES, TICKET_STATUS_LABELS } = require('../services/rolesAndBuilding');
     const { status, adminNote = '' } = request.body || {};
-    if (!['OPEN', 'IN_PROGRESS', 'RESOLVED', 'REJECTED'].includes(status)) {
+    if (!VALID_TICKET_STATUSES.includes(status)) {
       return reply.code(400).send({ error: 'Geçersiz arıza durumu.' });
     }
     const db = getDb();
@@ -1916,7 +2003,13 @@ async function laundryMgmtRoutes(fastify) {
     db.prepare('UPDATE maintenance_tickets SET status = ?, admin_note = ?, handled_by = ?, updated_at = ? WHERE id = ?')
       .run(status, String(adminNote).slice(0, 300), request.user.display_name || request.user.username, nowIso(), t.id);
 
-    const statusTr = { OPEN: 'Açık', IN_PROGRESS: 'İncelemede', RESOLVED: 'Çözüldü', REJECTED: 'Reddedildi' }[status];
+    const statusTr = TICKET_STATUS_LABELS[status] || status;
+    await notifyAdmins(db, {
+      title: `Arıza Güncellendi (${statusTr})`,
+      body: `Oda ${t.room_no} — ${t.title}${adminNote ? ` (${adminNote})` : ''}`,
+      entityType: 'TICKET',
+      entityId: t.id,
+    }).catch(() => {});
     await notifyUser(db, {
       userId: t.user_id,
       type: 'TICKET_UPDATED',

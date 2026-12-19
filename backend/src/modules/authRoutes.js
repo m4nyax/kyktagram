@@ -426,7 +426,14 @@ async function authRoutes(fastify) {
     const db = getDb();
     const idTrim = String(identifier).trim();
     const user = db
-      .prepare('SELECT * FROM users WHERE username = ? OR email = ? OR phone_e164 = ?')
+      .prepare(`
+        SELECT id, username, display_name, email, phone_e164, password_hash, role, staff_role, status,
+               ban_until, ban_reason, restricted_until, dorm_name, block_room, room_code, bed_no,
+               bio, avatar_url, custom_badge, email_verified, phone_verified, approval_status,
+               theme_mode, notif_prefs_json, temp_login_code_hash, temp_login_code_expires,
+               warning_count, terms_accepted_at, terms_version, kvkk_accepted_at, kvkk_version, created_at
+        FROM users WHERE username = ? OR email = ? OR phone_e164 = ?
+      `)
       .get(idTrim, idTrim.toLowerCase(), idTrim);
 
     if (!user) {

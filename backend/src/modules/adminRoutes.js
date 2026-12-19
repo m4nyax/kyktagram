@@ -1289,6 +1289,49 @@ async function adminRoutes(fastify) {
     return reply.send(getFcmDiagnostics(db, request.params.userId));
   });
 
+  fastify.get('/api/v1/admin/audit-logs', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const limit = Math.min(500, Math.max(10, Number(request.query.limit || 150)));
+    const items = db.prepare(`
+      SELECT a.id, a.admin_id, u.username AS admin_username, a.action, a.target_type, a.target_id, a.details_json, a.created_at
+      FROM admin_audit_logs a
+      LEFT JOIN users u ON u.id = a.admin_id
+      ORDER BY a.created_at DESC
+      LIMIT ?
+    `).all(limit);
+    return reply.send({ items });
+  });
+
+  fastify.get('/api/v1/admin/audit-logs/export', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const limit = Math.min(2000, Math.max(10, Number(request.query.limit || 1000)));
+    const rows = db.prepare(`
+      SELECT a.id, a.created_at, COALESCE(u.username, a.admin_id) AS admin_user, a.action, a.target_type, a.target_id, a.details_json
+      FROM admin_audit_logs a
+      LEFT JOIN users u ON u.id = a.admin_id
+      ORDER BY a.created_at DESC
+      LIMIT ?
+    `).all(limit);
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['ID', 'Tarih', 'Yönetici', 'İşlem', 'Hedef Türü', 'Hedef ID', 'Detay'].join(',');
+    const lines = rows.map((r) => [r.id, r.created_at, r.admin_user, r.action, r.target_type, r.target_id, r.details_json].map(esc).join(','));
+    const csv = '\uFEFF' + [header, ...lines].join('\r\n');
+    return reply
+      .header('Content-Type', 'text/csv; charset=utf-8')
+      .header('Content-Disposition', 'attachment; filename="kyktagram-denetim-gunlugu.csv"')
+      .send(csv);
+  });
+
+  fastify.get('/api/v1/admin/client-errors', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const limit = Math.min(200, Math.max(10, Number(request.query.limit || 80)));
+    const items = db.prepare(`
+      SELECT id, user_id, app_name, app_version, platform, screen, error_message, stack_trace, created_at
+      FROM client_error_logs ORDER BY created_at DESC LIMIT ?
+    `).all(limit);
+    return reply.send({ items });
+  });
+
 }
 
 module.exports = adminRoutes;

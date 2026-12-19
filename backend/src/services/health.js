@@ -41,46 +41,6 @@ function getServerHealth(db) {
   const mem = process.memoryUsage();
   const totalMemMb = Math.round(os.totalmem() / (1024 * 1024));
   const freeMemMb = Math.round(os.freemem() / (1024 * 1024));
-  // Yetim medya (orphan file) disk taraması: 24 saatten eski ve DB'de referansı olmayan dosyaları sil (AUD-012)
-  report.purgedOrphanFiles = 0;
-  try {
-    const mediaDir = config.paths.mediaDir;
-    if (mediaDir && fs.existsSync(mediaDir)) {
-      const referenced = new Set();
-      const addRef = (p) => { if (p) referenced.add(path.resolve(String(p))); };
-      const safeCollect = (sql) => {
-        try {
-          for (const row of db.prepare(sql).all()) {
-            for (const v of Object.values(row)) addRef(v);
-          }
-        } catch (_) {}
-      };
-      safeCollect('SELECT file_path, thumb_path FROM post_media');
-      safeCollect('SELECT file_path, thumb_path FROM listing_media');
-      safeCollect('SELECT file_path FROM stories');
-      safeCollect('SELECT avatar_path FROM users WHERE avatar_path IS NOT NULL');
-      safeCollect('SELECT photo_path FROM lost_found WHERE photo_path IS NOT NULL');
-      safeCollect('SELECT photo_path FROM laundry_lost_items WHERE photo_path IS NOT NULL');
-      const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
-      const walk = (dir) => {
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-          const full = path.join(dir, entry.name);
-          if (entry.isDirectory()) walk(full);
-          else if (entry.isFile()) {
-            const st = fs.statSync(full);
-            if (st.mtimeMs < cutoffMs && !referenced.has(path.resolve(full))) {
-              safeUnlink(full);
-              report.purgedOrphanFiles += 1;
-            }
-          }
-        }
-      };
-      walk(mediaDir);
-    }
-    db.pragma('wal_checkpoint(TRUNCATE)');
-  } catch (err) {
-    console.warn('[HEALTH] Yetim medya / WAL temizlik uyarısı:', err.message);
-  }
 
   const storage = getStorageStats();
   const battery = getTermuxBatteryInfo();
@@ -146,7 +106,8 @@ async function sendBackupFileToTelegram(db) {
 
   const row = db.prepare("SELECT value FROM server_settings WHERE key = 'admin_telegram_chat_id'").get();
   const chatId = row && row.value ? row.value.trim() : '';
-  if (!config.telegram || !config.telegram.botToken) {
+  const botToken = (config.auth && config.auth.telegramBotToken) || '';
+  if (!botToken) {
     return { sent: false, reason: 'telegram_bot_token_missing', ...backupInfo, sizeKb };
   }
   if (!chatId) {
@@ -160,7 +121,7 @@ async function sendBackupFileToTelegram(db) {
     form.append('caption', `KYKTagram SQLite Yedeği (${backupInfo.backupFile} · ${sizeKb} KB)`);
     form.append('document', new Blob([fileBuf], { type: 'application/x-sqlite3' }), backupInfo.backupFile);
 
-    const res = await fetch(`https://api.telegram.org/bot${config.telegram.botToken}/sendDocument`, {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, {
       method: 'POST',
       body: form,
     });
@@ -240,6 +201,60 @@ async function runMaintenanceCleanup(db) {
   const cutoff1d = addDaysIso(-1);
   const spmRes = db.prepare('DELETE FROM spam_strikes WHERE created_at < ?').run(cutoff1d);
   report.cleanedSpam = spmRes.changes;
+
+  // 90 günlük KVKK & disk koruma temizliği
+  const cutoff90d = addDaysIso(-90);
+  report.kvkkCleanedNotifications = 0;
+  report.kvkkCleanedSessions = 0;
+  report.kvkkCleanedClientErrors = 0;
+  report.kvkkCleanedDeadTokens = 0;
+  try {
+    report.kvkkCleanedNotifications = db.prepare('DELETE FROM notifications WHERE is_read = 1 AND created_at < ?').run(cutoff90d).changes;
+    report.kvkkCleanedSessions = db.prepare('DELETE FROM user_sessions WHERE revoked = 1 AND created_at < ?').run(cutoff90d).changes;
+    report.kvkkCleanedClientErrors = db.prepare('DELETE FROM client_error_logs WHERE created_at < ?').run(cutoff90d).changes;
+    report.kvkkCleanedDeadTokens = db.prepare('DELETE FROM device_tokens WHERE last_error IS NOT NULL AND updated_at < ?').run(cutoff90d).changes;
+  } catch (_) {}
+
+  // Yetim medya (orphan file) disk taraması: 24 saatten eski ve DB'de referansı olmayan dosyaları sil (AUD-012)
+  report.purgedOrphanFiles = 0;
+  try {
+    const mediaDir = config.paths.mediaDir;
+    if (mediaDir && fs.existsSync(mediaDir)) {
+      const referenced = new Set();
+      const addRef = (p) => { if (p) referenced.add(path.resolve(String(p))); };
+      const safeCollect = (sql) => {
+        try {
+          for (const row of db.prepare(sql).all()) {
+            for (const v of Object.values(row)) addRef(v);
+          }
+        } catch (_) {}
+      };
+      safeCollect('SELECT file_path, thumb_path FROM post_media');
+      safeCollect('SELECT file_path, thumb_path FROM listing_media');
+      safeCollect('SELECT file_path FROM stories');
+      safeCollect('SELECT avatar_path FROM users WHERE avatar_path IS NOT NULL');
+      safeCollect('SELECT photo_path FROM lost_found WHERE photo_path IS NOT NULL');
+      safeCollect('SELECT photo_path FROM laundry_lost_items WHERE photo_path IS NOT NULL');
+      const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+      const walk = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) walk(full);
+          else if (entry.isFile()) {
+            const st = fs.statSync(full);
+            if (st.mtimeMs < cutoffMs && !referenced.has(path.resolve(full))) {
+              safeUnlink(full);
+              report.purgedOrphanFiles += 1;
+            }
+          }
+        }
+      };
+      walk(mediaDir);
+    }
+    db.pragma('wal_checkpoint(TRUNCATE)');
+  } catch (err) {
+    console.warn('[HEALTH] Yetim medya / WAL temizlik uyarısı:', err.message);
+  }
 
   const storage = getStorageStats();
   if (storage.level === 'CRITICAL') {

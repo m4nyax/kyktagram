@@ -826,6 +826,10 @@ async function campusRoutes(fastify) {
   });
 
   fastify.delete('/api/v1/menu/comments/:commentId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const { isKitchenStaff } = require('../services/rolesAndBuilding');
+    if (isKitchenStaff(request.user)) {
+      return reply.code(403).send({ error: 'Yemekhane / Aşçıbaşı hesabı yalnızca salt-okunur yetkiye sahiptir.' });
+    }
     const db = getDb();
     const mc = db.prepare('SELECT id, user_id, menu_date FROM menu_comments WHERE id = ?').get(request.params.commentId);
     if (!mc) return reply.code(404).send({ error: 'Menü yorumu bulunamadı.' });

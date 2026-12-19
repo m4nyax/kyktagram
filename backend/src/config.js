@@ -21,6 +21,12 @@ module.exports = {
     phone: process.env.BOOTSTRAP_ADMIN_PHONE || '+905000000000',
     password: process.env.BOOTSTRAP_ADMIN_PASSWORD || 'Degistir!Admin2026',
   },
+  bootstrapLaundryStaff: {
+    username: process.env.BOOTSTRAP_LAUNDRY_STAFF_USERNAME || 'camasir1',
+    displayName: process.env.BOOTSTRAP_LAUNDRY_STAFF_NAME || 'Çamaşırhane Görevlisi',
+    password: process.env.BOOTSTRAP_LAUNDRY_STAFF_PASSWORD || 'SalyaCamasir2026!',
+  },
+  qrHmacSecret: process.env.QR_HMAC_SECRET || process.env.JWT_ACCESS_SECRET || 'dev_kyktagram_qr_secret_change_in_prod',
   paths: {
     dataDir: DATA_DIR,
     dbPath: path.join(DATA_DIR, 'kyktagram.db'),
@@ -60,8 +66,12 @@ if (
 ) {
   if (
     module.exports.jwtAccessSecret.includes('dev_kyktagram') ||
-    module.exports.jwtRefreshSecret.includes('dev_kyktagram')
+    module.exports.jwtRefreshSecret.includes('dev_kyktagram') ||
+    module.exports.qrHmacSecret.includes('dev_kyktagram')
   ) {
-    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan JWT gizli anahtarı kullanılıyor! .env içinde JWT_ACCESS_SECRET ve JWT_REFRESH_SECRET tanımlayın.');
+    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan JWT/QR gizli anahtarı kullanılıyor! .env içinde JWT_ACCESS_SECRET, JWT_REFRESH_SECRET ve QR_HMAC_SECRET tanımlayın.');
+  }
+  if (module.exports.bootstrapLaundryStaff.password === 'SalyaCamasir2026!') {
+    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan çamaşırhane görevli şifresi kullanılıyor! .env içinde BOOTSTRAP_LAUNDRY_STAFF_PASSWORD tanımlayın.');
   }
 }

@@ -31,9 +31,11 @@ const adminRoutes = require('./modules/adminRoutes');
 const { laundryMgmtRoutes, checkLaundryBookingNotifications } = require('./modules/laundryMgmtRoutes');
 const { v26Routes, checkFavoriteMealNotifications } = require('./modules/v26Routes');
 const { dormAdminRoutes } = require('./modules/dormAdminRoutes');
+const { v4FeaturesRoutes } = require('./modules/v4FeaturesRoutes');
 
 const LAUNDRY_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'laundryStaffPanel.html'), 'utf8');
 const DORM_MGMT_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'dormManagementPanel.html'), 'utf8');
+const MERCHANT_VERIFY_HTML = fs.readFileSync(path.join(__dirname, 'views', 'merchantVerifyPanel.html'), 'utf8');
 
 function handleRealtimeSocket(socket, req) {
   try {
@@ -54,6 +56,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 
   const fastify = Fastify({
     logger,
+    trustProxy: true,
     bodyLimit: 10 * 1024 * 1024,
   });
 
@@ -75,6 +78,16 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
   await fastify.register(rateLimit, {
     max: 240,
     timeWindow: '1 minute',
+    keyGenerator: (request) => {
+      const authHeader = request.headers && request.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        try {
+          const decoded = jwt.verify(authHeader.slice(7).trim(), config.jwtAccessSecret);
+          if (decoded && decoded.sub) return `u:${decoded.sub}`;
+        } catch (_) {}
+      }
+      return `ip:${request.ip}`;
+    },
   });
   await fastify.register(multipart, {
     limits: {
@@ -98,6 +111,17 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 
   fastify.addHook('onRequest', async () => {
     incrementRequestCounter();
+  });
+
+  // HTTP Güvenlik Başlıkları
+  fastify.addHook('onSend', async (request, reply, payload) => {
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    reply.header('Content-Security-Policy', "default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'none';");
+    return payload;
   });
 
   fastify.addHook('onResponse', async (request, reply) => {
@@ -130,12 +154,47 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     dorm: config.defaultDorm,
   }));
 
+  // İstemci Hata Telemetrisi (0 TL, hafif SQLite kayıt)
+  fastify.post('/api/v1/client-errors', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const body = request.body || {};
+    const msg = String(body.errorMessage || body.message || '').trim().slice(0, 600);
+    if (!msg) return reply.code(400).send({ error: 'errorMessage zorunludur.' });
+    let userId = null;
+    const authHeader = request.headers && request.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.slice(7).trim(), config.jwtAccessSecret);
+        userId = decoded.sub || null;
+      } catch (_) {}
+    }
+    const { generateId } = require('./utils/crypto');
+    getDb().prepare(`
+      INSERT INTO client_error_logs (id, user_id, app_name, app_version, platform, screen, error_message, stack_trace, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      generateId('cerr'),
+      userId,
+      String(body.appName || 'kyktagram').slice(0, 40),
+      String(body.appVersion || '').slice(0, 30),
+      String(body.platform || 'android').slice(0, 30),
+      String(body.screen || '').slice(0, 80),
+      msg,
+      String(body.stackTrace || '').slice(0, 2000),
+      nowIso()
+    );
+    return reply.code(201).send({ ok: true });
+  });
+
   fastify.get('/camasirhane-ekrani', async (request, reply) => {
     reply.type('text/html; charset=utf-8').send(LAUNDRY_PANEL_HTML);
   });
 
   fastify.get('/yurt-yonetimi', async (request, reply) => {
     reply.type('text/html; charset=utf-8').send(DORM_MGMT_PANEL_HTML);
+  });
+
+  fastify.get('/esnaf-dogrulama', async (request, reply) => {
+    reply.type('text/html; charset=utf-8').send(MERCHANT_VERIFY_HTML);
   });
 
   fastify.get('/local-status', async (request, reply) => {
@@ -168,6 +227,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
   await fastify.register(laundryMgmtRoutes);
   await fastify.register(v26Routes);
   await fastify.register(dormAdminRoutes);
+  await fastify.register(v4FeaturesRoutes);
 
   return fastify;
 }
@@ -180,11 +240,14 @@ function checkNightly0400Schedule(db) {
   const last = db.prepare("SELECT value FROM server_settings WHERE key = 'last_nightly_summary_date'").get();
   if (last && last.value === todayKey) return;
 
-  sendBackupFileToTelegram(db)
-    .then((bk) => sendNightlyTelegramSummary(db, bk))
-    .catch(() => sendNightlyTelegramSummary(db).catch(() => {}));
   db.prepare('INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)')
     .run('last_nightly_summary_date', todayKey, nowIso());
+  sendBackupFileToTelegram(db)
+    .then((bk) => sendNightlyTelegramSummary(db, bk))
+    .catch(() => {
+      try { const { runBackup } = require('./services/health'); runBackup(db); } catch (_) {}
+      sendNightlyTelegramSummary(db).catch(() => {});
+    });
 }
 
 function checkAutoMenuSyncSchedule(db) {

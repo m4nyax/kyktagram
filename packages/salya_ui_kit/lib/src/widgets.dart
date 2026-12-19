@@ -153,6 +153,8 @@ class SalyaAvatar extends StatelessWidget {
             ? Image.network(
                 imageUrl!,
                 fit: BoxFit.cover,
+                cacheWidth: (radius * 4).round(),
+                gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => Center(
                   child: Text(initial, style: TextStyle(fontWeight: FontWeight.w800, fontSize: radius * 0.8)),
                 ),
@@ -378,5 +380,109 @@ class _SalyaPhotoCarouselState extends State<SalyaPhotoCarousel> {
         ],
       ),
     );
+  }
+}
+
+
+/// Standart monokrom hata bannerı ve tekrar dene bileşeni
+class SalyaErrorBanner extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+
+  const SalyaErrorBanner({
+    super.key,
+    required this.message,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.outline, width: 1.2),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 20, color: cs.onSurface),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.onSurface),
+            ),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: onRetry,
+              child: const Text('Tekrar Dene', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Düşük RAM bellek optimizasyonlu ağ görseli (cacheWidth + gaplessPlayback)
+class SalyaNetworkImage extends StatelessWidget {
+  final String url;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final int cacheWidth;
+  final BorderRadius? borderRadius;
+
+  const SalyaNetworkImage({
+    super.key,
+    required this.url,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.cacheWidth = 720,
+    this.borderRadius,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final img = Image.network(
+      url,
+      width: width,
+      height: height,
+      fit: fit,
+      cacheWidth: cacheWidth,
+      gaplessPlayback: true,
+      loadingBuilder: (context, child, progress) {
+        if (progress == null) return child;
+        return Container(
+          width: width,
+          height: height,
+          color: cs.surface,
+          alignment: Alignment.center,
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2, color: cs.onSurface.withValues(alpha: 0.4)),
+          ),
+        );
+      },
+      errorBuilder: (_, __, ___) => Container(
+        width: width,
+        height: height,
+        color: cs.surface,
+        alignment: Alignment.center,
+        child: Icon(Icons.broken_image_outlined, color: cs.onSurface.withValues(alpha: 0.45)),
+      ),
+    );
+    if (borderRadius != null) {
+      return ClipRRect(borderRadius: borderRadius!, child: img);
+    }
+    return img;
   }
 }

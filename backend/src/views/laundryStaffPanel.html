@@ -239,7 +239,7 @@
                 </select>
               </div>
               <div class="field"><label>Makine Adı / Numarası</label>
-                <input type="text" id="mLabel" required placeholder="Örn: Çamaşır #4 veya Kurutma #2">
+                <input type="text" id="mLabel" placeholder="Otomatik numara verilir, isterseniz değiştirebilirsiniz">
               </div>
               <div class="field"><label>Başlangıç Durumu</label>
                 <select id="mStatus">
@@ -345,6 +345,7 @@
 const TOKEN_KEY = 'kyk_laundry_token_v31';
 const THEME_KEY = 'kyk_laundry_theme_v31';
 let token = localStorage.getItem(TOKEN_KEY) || '';
+if (token === 'undefined' || token === 'null') { token = ''; localStorage.removeItem(TOKEN_KEY); }
 let bookingsCache = [];
 let machinesCache = [];
 let lastUsersByMachine = {};
@@ -388,7 +389,7 @@ async function api(path, opts = {}) {
   if (token) headers.Authorization = 'Bearer ' + token;
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) { logout(); throw new Error(data.error || 'Oturum süresi doldu.'); }
+  if (res.status === 401) { logout(); const le = document.getElementById('loginErr'); if (le) le.textContent = 'Oturum süreniz doldu, lütfen tekrar giriş yapın.'; throw new Error(data.error || 'Oturum süresi doldu.'); }
   if (!res.ok) {
     const err = new Error(data.error || ('Hata: ' + res.status));
     err.status = res.status;
@@ -418,7 +419,8 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
         password: document.getElementById('loginPass').value,
       }),
     });
-    token = data.accessToken;
+    token = data.accessToken || data.token || '';
+    if (!token) throw new Error('Sunucudan oturum anahtarı alınamadı.');
     localStorage.setItem(TOKEN_KEY, token);
     enterApp(data.staff);
   } catch (err) { errEl.textContent = err.message; }
@@ -567,9 +569,34 @@ async function loadMachines() {
         </div>
       </div>
     `).join('') : '<div class="muted">Kayıtlı makine yok.</div>';
+    suggestNextMachineLabel(false);
     renderKpis();
   } catch (err) { toast(err.message); }
 }
+
+let mLabelCustomEdited = false;
+function getNextMachineLabel(kind) {
+  let maxNo = 0;
+  for (const m of machinesCache) {
+    if ((m.kind || 'WASHER') !== kind) continue;
+    if (Number(m.machine_no) > maxNo) maxNo = Number(m.machine_no);
+    const match = String(m.label || '').match(/(\d+)\s*$/);
+    if (match && Number(match[1]) > maxNo) maxNo = Number(match[1]);
+  }
+  const nextNo = maxNo + 1;
+  return kind === 'DRYER' ? `Kurutma Makinesi ${nextNo}` : `Çamaşır Makinesi ${nextNo}`;
+}
+function suggestNextMachineLabel(force = false) {
+  const inp = document.getElementById('mLabel');
+  const kindEl = document.getElementById('mKind');
+  if (!inp || !kindEl) return;
+  if (force || !mLabelCustomEdited || !inp.value.trim()) {
+    inp.value = getNextMachineLabel(kindEl.value);
+    mLabelCustomEdited = false;
+  }
+}
+document.getElementById('mKind').addEventListener('change', () => suggestNextMachineLabel(false));
+document.getElementById('mLabel').addEventListener('input', () => { mLabelCustomEdited = true; });
 
 document.getElementById('machineAddForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -582,9 +609,13 @@ document.getElementById('machineAddForm').addEventListener('submit', async (e) =
         isOutOfOrder: document.getElementById('mStatus').value === 'true',
       }),
     });
+    const prevKind = document.getElementById('mKind').value;
     e.target.reset();
+    document.getElementById('mKind').value = prevKind;
+    mLabelCustomEdited = false;
     toast('Yeni makine eklendi ve KYKTagram\'a yansıtıldı');
-    loadMachines();
+    await loadMachines();
+    suggestNextMachineLabel(true);
     loadLostItems();
   } catch (err) { toast(err.message); }
 });

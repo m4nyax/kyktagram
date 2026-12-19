@@ -648,7 +648,7 @@ CREATE TABLE IF NOT EXISTS maintenance_tickets (
   description TEXT NOT NULL,
   photo_url TEXT,
   photo_path TEXT,
-  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'REJECTED')),
+  status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('OPEN', 'NEW', 'REVIEWING', 'IN_PROGRESS', 'WAITING_PARTS', 'RESOLVED', 'REJECTED')),
   admin_note TEXT DEFAULT '',
   handled_by TEXT,
   created_at TEXT NOT NULL,
@@ -712,6 +712,15 @@ CREATE INDEX IF NOT EXISTS idx_laundry_lost_status ON laundry_lost_items(status,
 
 
 const INITIAL_STUDIO_PRODUCTS = [
+  {
+    slug: 'odakcpt',
+    name: 'Odak-CPT',
+    tagline: 'Dikkat, Zamanlama & Dürtüsellik Ölçümü',
+    description:
+      'Görsel ve işitsel çeldiricilerle sürekli performans (CPT) odak testi, 20 hedef uyaran şekli, renk körü dostu mod, detaylı PDF raporlama ve %100 cihaz içi KVKK uyumlu çalışma.',
+    icon_url: '/static/studio/odakcpt.jpg',
+    sort_order: 0,
+  },
   {
     slug: 'vara',
     name: 'Vara',
@@ -1083,6 +1092,48 @@ function seedInitialData(db) {
       refunded INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_daily_post_usage_user_date ON daily_post_usage(user_id, date_key, refunded);
+    CREATE INDEX IF NOT EXISTS idx_dm_thread_unread ON dm_messages(thread_id, is_read, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_lnd_book_machine_date ON laundry_bookings(booking_date, machine_id, status);
+    CREATE INDEX IF NOT EXISTS idx_story_views_lookup ON story_views(story_id, viewer_id);
+    CREATE TABLE IF NOT EXISTS client_error_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      app_name TEXT NOT NULL DEFAULT 'kyktagram',
+      app_version TEXT,
+      platform TEXT,
+      screen TEXT,
+      error_message TEXT NOT NULL,
+      stack_trace TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_errors_created ON client_error_logs(created_at DESC);
+    CREATE TABLE IF NOT EXISTS dorm_blocks (
+      id TEXT PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      label TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS dorm_floors (
+      id TEXT PRIMARY KEY,
+      floor_number INTEGER UNIQUE NOT NULL,
+      label TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS floor_rep_assignments (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      floor_numbers_json TEXT NOT NULL DEFAULT '[]',
+      block_codes_json TEXT NOT NULL DEFAULT '[]',
+      label TEXT DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_floor_rep_user ON floor_rep_assignments(user_id, is_active);
     CREATE TABLE IF NOT EXISTS laundry_waitlist (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1100,13 +1151,219 @@ function seedInitialData(db) {
   safeAlter(db, "ALTER TABLE events_gel ADD COLUMN decided_by_name TEXT DEFAULT ''");
   safeAlter(db, "ALTER TABLE events_gel ADD COLUMN decided_by_username TEXT DEFAULT ''");
   safeAlter(db, 'ALTER TABLE event_participants ADD COLUMN decided_by_username TEXT');
+  safeAlter(db, "ALTER TABLE maintenance_tickets ADD COLUMN block_code TEXT DEFAULT ''");
+  safeAlter(db, 'ALTER TABLE maintenance_tickets ADD COLUMN floor_number INTEGER');
+  safeAlter(db, "ALTER TABLE maintenance_tickets ADD COLUMN assigned_rep_ids_json TEXT DEFAULT '[]'");
+  safeAlter(db, "ALTER TABLE maintenance_tickets ADD COLUMN assigned_tech_id TEXT DEFAULT ''");
+  // Eski SQLite veritabanlarında maintenance_tickets CHECK kısıtını sıfır veri kaybıyla yükselt
+  try {
+    const tblSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='maintenance_tickets'").get()?.sql || '';
+    if (tblSql && !tblSql.includes('WAITING_PARTS')) {
+      db.exec(`
+        PRAGMA foreign_keys = OFF;
+        BEGIN TRANSACTION;
+        CREATE TABLE maintenance_tickets_v4 (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          room_no TEXT NOT NULL,
+          category TEXT NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL,
+          photo_url TEXT,
+          photo_path TEXT,
+          status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('OPEN', 'NEW', 'REVIEWING', 'IN_PROGRESS', 'WAITING_PARTS', 'RESOLVED', 'REJECTED')),
+          admin_note TEXT DEFAULT '',
+          handled_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          block_code TEXT DEFAULT '',
+          floor_number INTEGER,
+          assigned_rep_ids_json TEXT DEFAULT '[]',
+          assigned_tech_id TEXT DEFAULT ''
+        );
+        INSERT INTO maintenance_tickets_v4 (id, user_id, room_no, category, title, description, photo_url, photo_path, status, admin_note, handled_by, created_at, updated_at, block_code, floor_number, assigned_rep_ids_json, assigned_tech_id)
+        SELECT id, user_id, room_no, category, title, description, photo_url, photo_path, status, admin_note, handled_by, created_at, updated_at, COALESCE(block_code, ''), floor_number, COALESCE(assigned_rep_ids_json, '[]'), COALESCE(assigned_tech_id, '')
+        FROM maintenance_tickets;
+        DROP TABLE maintenance_tickets;
+        ALTER TABLE maintenance_tickets_v4 RENAME TO maintenance_tickets;
+        CREATE INDEX IF NOT EXISTS idx_tickets_status ON maintenance_tickets(status, created_at DESC);
+        COMMIT;
+        PRAGMA foreign_keys = ON;
+      `);
+    }
+  } catch (err) {
+    console.warn('[DB] maintenance_tickets migrasyon uyarısı:', err.message);
+  }
+  const { ensureBuildingDefaults } = require('../services/rolesAndBuilding');
+  ensureBuildingDefaults(db);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS meal_attendance_votes (
+      id TEXT PRIMARY KEY,
+      menu_date TEXT NOT NULL,
+      meal_type TEXT NOT NULL CHECK (meal_type IN ('BREAKFAST', 'DINNER')),
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      will_eat INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(menu_date, meal_type, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_meal_att_date ON meal_attendance_votes(menu_date, meal_type);
+
+    CREATE TABLE IF NOT EXISTS emergency_broadcasts (
+      id TEXT PRIMARY KEY,
+      alert_type TEXT NOT NULL DEFAULT 'GENERAL',
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'HIGH',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_emerg_active ON emergency_broadcasts(is_active, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS academic_notes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      department TEXT NOT NULL,
+      course_name TEXT NOT NULL,
+      term_type TEXT NOT NULL DEFAULT 'DERS_NOTU',
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      file_url TEXT DEFAULT '',
+      upvotes_count INTEGER NOT NULL DEFAULT 0,
+      moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_acad_notes_dept ON academic_notes(department, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS academic_note_votes (
+      note_id TEXT NOT NULL REFERENCES academic_notes(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (note_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS dorm_tournaments (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      sport_type TEXT NOT NULL DEFAULT 'Satranç',
+      description TEXT DEFAULT '',
+      max_participants INTEGER NOT NULL DEFAULT 16,
+      start_date TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'OPEN',
+      created_by TEXT DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tournament_participants (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT NOT NULL REFERENCES dorm_tournaments(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      team_name TEXT NOT NULL,
+      points INTEGER NOT NULL DEFAULT 0,
+      played INTEGER NOT NULL DEFAULT 0,
+      won INTEGER NOT NULL DEFAULT 0,
+      drawn INTEGER NOT NULL DEFAULT 0,
+      lost INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE(tournament_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS tournament_matches (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT NOT NULL REFERENCES dorm_tournaments(id) ON DELETE CASCADE,
+      player_a_id TEXT NOT NULL,
+      player_b_id TEXT NOT NULL,
+      score_a INTEGER NOT NULL DEFAULT 0,
+      score_b INTEGER NOT NULL DEFAULT 0,
+      round_label TEXT DEFAULT '1. Tur',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bican_ai_faq (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL DEFAULT 'Genel',
+      question TEXT NOT NULL,
+      keywords_json TEXT NOT NULL DEFAULT '[]',
+      answer TEXT NOT NULL,
+      action_route TEXT DEFAULT '',
+      action_label TEXT DEFAULT '',
+      priority INTEGER NOT NULL DEFAULT 5,
+      hit_count INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bican_ai_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      query_text TEXT NOT NULL,
+      intent TEXT NOT NULL DEFAULT 'UNANSWERED',
+      matched_faq_id TEXT,
+      response_text TEXT NOT NULL,
+      confidence REAL NOT NULL DEFAULT 0,
+      helpful INTEGER,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bican_logs_intent ON bican_ai_logs(intent, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS home_leave_statuses (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      is_on_leave INTEGER NOT NULL DEFAULT 0,
+      return_date TEXT DEFAULT '',
+      note TEXT DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS merchant_partners (
+      id TEXT PRIMARY KEY,
+      username TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Kafe / Yeme-İçme',
+      address TEXT DEFAULT 'Biga Merkez',
+      phone TEXT DEFAULT '',
+      discount_title TEXT NOT NULL,
+      discount_detail TEXT DEFAULT '',
+      terms TEXT DEFAULT '',
+      pin_hash TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      total_redemptions INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS merchant_coupons (
+      id TEXT PRIMARY KEY,
+      merchant_id TEXT NOT NULL REFERENCES merchant_partners(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_6digit TEXT NOT NULL,
+      hmac_secret TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REDEEMED', 'EXPIRED')),
+      expires_at TEXT NOT NULL,
+      redeemed_at TEXT,
+      redeemed_by_merchant_id TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_merchant_coupons_lookup ON merchant_coupons(merchant_id, code_6digit, status);
+  `);
+  const { ensureDefaultBicanFaqs } = require('../modules/bicanAiService');
+  ensureDefaultBicanFaqs(db);
 
   const existingStaff = db.prepare('SELECT id FROM laundry_staff LIMIT 1').get();
   if (!existingStaff) {
+    const stf = config.bootstrapLaundryStaff || {};
     db.prepare(`
       INSERT INTO laundry_staff (id, username, display_name, password_hash, is_active, is_on_duty, created_at)
-      VALUES (?, 'camasir1', 'Çamaşırhane Görevlisi', ?, 1, 1, ?)
-    `).run(generateId('lstf'), hashPassword('SalyaCamasir2026!'), now);
+      VALUES (?, ?, ?, ?, 1, 1, ?)
+    `).run(
+      generateId('lstf'),
+      stf.username || 'camasir1',
+      stf.displayName || 'Çamaşırhane Görevlisi',
+      hashPassword(stf.password || 'SalyaCamasir2026!'),
+      now
+    );
   }
 
   const today = getTurkeyDateKey();

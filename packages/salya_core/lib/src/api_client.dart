@@ -165,6 +165,55 @@ class SalyaApiClient {
     return _handle(res);
   }
 
+  /// Çevrimdışı önbellekli GET: canlı veriyi alır ve SharedPreferences'a kaydeder;
+  /// internet yoksa son önbelleği '_fromCache: true' etiketiyle döner.
+  Future<Map<String, dynamic>> getCached(String path, [Map<String, String>? query]) async {
+    final qKey = query == null || query.isEmpty
+        ? ''
+        : '?${query.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    final cacheKey = 'salya_cache:$path$qKey';
+    try {
+      final fresh = await get(path, query);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(cacheKey, jsonEncode(fresh));
+      } catch (_) {}
+      return fresh;
+    } catch (e) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(cacheKey);
+        if (raw != null && raw.isNotEmpty) {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map<String, dynamic>) {
+            return {...decoded, '_fromCache': true};
+          }
+        }
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  /// Sessiz istemci hata telemetrisi (0 TL sunucu logu)
+  Future<void> reportClientError({
+    required String appName,
+    required String errorMessage,
+    String? screen,
+    String? stackTrace,
+    String? appVersion,
+  }) async {
+    try {
+      await post('/api/v1/client-errors', {
+        'appName': appName,
+        'appVersion': appVersion ?? '3.2.0',
+        'platform': Platform.operatingSystem,
+        'screen': screen ?? '',
+        'errorMessage': errorMessage,
+        'stackTrace': stackTrace ?? '',
+      });
+    } catch (_) {}
+  }
+
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
     final uri = Uri.parse('$baseUrl$path');
     final res = await http

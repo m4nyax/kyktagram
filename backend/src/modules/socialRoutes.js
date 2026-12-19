@@ -57,23 +57,41 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const limit = Math.min(50, Number(request.query.limit || 20));
     const offset = Math.max(0, Number(request.query.offset || 0));
+    const before = request.query.before ? String(request.query.before).trim() : null;
     const uid = request.user.id;
 
-    const rows = db.prepare(`
-      SELECT p.*, u.username, u.display_name, u.avatar_url, u.custom_badge, u.dorm_name, u.block_room,
-        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
-        EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me,
-        EXISTS(SELECT 1 FROM user_follows uf WHERE uf.follower_id = ? AND uf.following_id = p.user_id) AS following_by_me
-      FROM posts p
-      JOIN users u ON u.id = p.user_id
-      WHERE p.moderation_status IN ('PUBLISHED', 'APPROVED')
-        AND u.status = 'ACTIVE'
-        AND p.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
-        AND p.user_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
-        AND p.user_id NOT IN (SELECT muted_id FROM user_mutes WHERE muter_id = ?)
-      ORDER BY p.created_at DESC
-      LIMIT ? OFFSET ?
-    `).all(uid, uid, uid, uid, uid, uid, limit, offset);
+    const rows = before
+      ? db.prepare(`
+          SELECT p.*, u.username, u.display_name, u.avatar_url, u.custom_badge, u.dorm_name, u.block_room,
+            EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
+            EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me,
+            EXISTS(SELECT 1 FROM user_follows uf WHERE uf.follower_id = ? AND uf.following_id = p.user_id) AS following_by_me
+          FROM posts p
+          JOIN users u ON u.id = p.user_id
+          WHERE p.moderation_status IN ('PUBLISHED', 'APPROVED')
+            AND u.status = 'ACTIVE'
+            AND p.created_at < ?
+            AND p.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+            AND p.user_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
+            AND p.user_id NOT IN (SELECT muted_id FROM user_mutes WHERE muter_id = ?)
+          ORDER BY p.created_at DESC
+          LIMIT ?
+        `).all(uid, uid, uid, before, uid, uid, uid, limit)
+      : db.prepare(`
+          SELECT p.*, u.username, u.display_name, u.avatar_url, u.custom_badge, u.dorm_name, u.block_room,
+            EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
+            EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me,
+            EXISTS(SELECT 1 FROM user_follows uf WHERE uf.follower_id = ? AND uf.following_id = p.user_id) AS following_by_me
+          FROM posts p
+          JOIN users u ON u.id = p.user_id
+          WHERE p.moderation_status IN ('PUBLISHED', 'APPROVED')
+            AND u.status = 'ACTIVE'
+            AND p.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+            AND p.user_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
+            AND p.user_id NOT IN (SELECT muted_id FROM user_mutes WHERE muter_id = ?)
+          ORDER BY p.created_at DESC
+          LIMIT ? OFFSET ?
+        `).all(uid, uid, uid, uid, uid, uid, limit, offset);
 
     const mediaStmt = db.prepare('SELECT id, url, thumb_url, sort_order FROM post_media WHERE post_id = ? ORDER BY sort_order ASC');
     const items = rows.map((r) => ({
@@ -85,7 +103,8 @@ async function socialRoutes(fastify) {
       poll: buildPostPoll(db, r, uid),
     }));
 
-    return reply.send({ items });
+    const nextCursor = items.length > 0 ? items[items.length - 1].created_at : null;
+    return reply.send({ items, nextCursor });
   });
 
   // === POST OLUŞTURMA (GÜNLÜK 1 POST SINIRI + MAX 3 FOTO + ANTI-SPAM + MODERASYON) ===
@@ -386,6 +405,17 @@ async function socialRoutes(fastify) {
     const body = String((request.body && request.body.body) || '').trim();
     if (!body) return reply.code(400).send({ error: 'Yorum boş olamaz.' });
 
+    const slowOn = db.prepare("SELECT value FROM server_settings WHERE key = 'slow_mode_enabled'").get()?.value === 'true';
+    if (slowOn && !['SUPER_ADMIN', 'MODERATOR'].includes(request.user.role)) {
+      const cd = Number(db.prepare("SELECT value FROM server_settings WHERE key = 'slow_mode_cooldown_sec'").get()?.value || 30);
+      const lastCmt = db.prepare('SELECT created_at FROM post_comments WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').get(request.user.id);
+      if (lastCmt && lastCmt.created_at) {
+        const diffSec = Math.floor((Date.now() - Date.parse(lastCmt.created_at)) / 1000);
+        if (diffSec < cd) {
+          return reply.code(429).send({ error: `Yavaş Mod aktif: Yeni yorum için ${cd - diffSec} sn beklemelisiniz.`, retryAfterSeconds: cd - diffSec });
+        }
+      }
+    }
     const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'COMMENT', contentText: body });
     if (!spam.allowed) {
       return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
@@ -469,7 +499,8 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const uid = request.user.id;
     const items = db.prepare(`
-      SELECT s.id, s.user_id, s.caption, s.url, s.expires_at, s.created_at, u.username, u.display_name, u.avatar_url, u.custom_badge
+      SELECT s.id, s.user_id, s.caption, s.url, s.expires_at, s.created_at, u.username, u.display_name, u.avatar_url, u.custom_badge,
+             EXISTS(SELECT 1 FROM story_views sv WHERE sv.story_id = s.id AND sv.viewer_id = ?) AS viewed_by_me
       FROM stories s
       JOIN users u ON u.id = s.user_id
       WHERE s.moderation_status IN ('PUBLISHED', 'APPROVED')
@@ -478,9 +509,9 @@ async function socialRoutes(fastify) {
         AND s.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
         AND s.user_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
         AND s.user_id NOT IN (SELECT muted_id FROM user_mutes WHERE muter_id = ?)
-      ORDER BY s.created_at DESC
+      ORDER BY viewed_by_me ASC, s.created_at DESC
       LIMIT 60
-    `).all(nowIso(), uid, uid, uid);
+    `).all(uid, nowIso(), uid, uid, uid);
     return reply.send({ items });
   });
 
@@ -641,11 +672,9 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const st = db.prepare("SELECT id, user_id FROM stories WHERE id = ? AND moderation_status != 'DELETED_BY_USER'").get(request.params.storyId);
     if (!st) return reply.code(404).send({ error: 'Hikaye bulunamadı.' });
-    if (st.user_id !== request.user.id) {
-      db.prepare('INSERT OR IGNORE INTO story_views (story_id, viewer_id, viewed_at) VALUES (?, ?, ?)')
-        .run(st.id, request.user.id, nowIso());
-    }
-    const cnt = db.prepare('SELECT COUNT(*) AS c FROM story_views WHERE story_id = ?').get(st.id).c;
+    db.prepare('INSERT OR IGNORE INTO story_views (story_id, viewer_id, viewed_at) VALUES (?, ?, ?)')
+      .run(st.id, request.user.id, nowIso());
+    const cnt = db.prepare('SELECT COUNT(*) AS c FROM story_views WHERE story_id = ? AND viewer_id != ?').get(st.id, st.user_id).c;
     return reply.send({ ok: true, viewCount: cnt });
   });
 
@@ -661,9 +690,9 @@ async function socialRoutes(fastify) {
       SELECT sv.viewer_id AS id, sv.viewed_at AS viewedAt, u.username, u.display_name AS displayName, u.avatar_url AS avatarUrl
       FROM story_views sv
       JOIN users u ON u.id = sv.viewer_id
-      WHERE sv.story_id = ?
+      WHERE sv.story_id = ? AND sv.viewer_id != ?
       ORDER BY sv.viewed_at DESC
-    `).all(st.id);
+    `).all(st.id, st.user_id);
     return reply.send({ viewCount: viewers.length, viewers });
   });
 
@@ -785,7 +814,14 @@ async function socialRoutes(fastify) {
   fastify.get('/api/v1/me/unread-counts', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const uid = request.user.id;
-    const notifRow = db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0').get(uid);
+    const notifRow = db.prepare(`
+      SELECT COUNT(*) AS c
+      FROM notifications
+      WHERE user_id = ?
+        AND is_read = 0
+        AND type NOT IN ('ADMIN_ALERT', 'REPORT', 'ADMIN_REPORT_NEW', 'ADMIN_MODERATION')
+        AND COALESCE(entity_type, '') NOT IN ('REPORT', 'MODERATION')
+    `).get(uid);
     let dmUnread = 0;
     try {
       const dmRow = db.prepare(`
@@ -808,16 +844,30 @@ async function socialRoutes(fastify) {
 
   fastify.get('/api/v1/notifications', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
-    const rows = db.prepare(`
-      SELECT n.*, u.username AS actor_username
-      FROM notifications n
-      LEFT JOIN users u ON u.id = n.actor_id
-      WHERE n.user_id = ?
-        AND n.type NOT IN ('ADMIN_ALERT', 'REPORT', 'ADMIN_REPORT_NEW', 'ADMIN_MODERATION')
-        AND COALESCE(n.entity_type, '') NOT IN ('REPORT', 'MODERATION')
-      ORDER BY n.created_at DESC
-      LIMIT 80
-    `).all(request.user.id);
+    const limit = Math.min(100, Math.max(10, Number(request.query.limit || 80)));
+    const before = request.query.before ? String(request.query.before).trim() : null;
+    const rows = before
+      ? db.prepare(`
+          SELECT n.*, u.username AS actor_username
+          FROM notifications n
+          LEFT JOIN users u ON u.id = n.actor_id
+          WHERE n.user_id = ?
+            AND n.created_at < ?
+            AND n.type NOT IN ('ADMIN_ALERT', 'REPORT', 'ADMIN_REPORT_NEW', 'ADMIN_MODERATION')
+            AND COALESCE(n.entity_type, '') NOT IN ('REPORT', 'MODERATION')
+          ORDER BY n.created_at DESC
+          LIMIT ?
+        `).all(request.user.id, before, limit)
+      : db.prepare(`
+          SELECT n.*, u.username AS actor_username
+          FROM notifications n
+          LEFT JOIN users u ON u.id = n.actor_id
+          WHERE n.user_id = ?
+            AND n.type NOT IN ('ADMIN_ALERT', 'REPORT', 'ADMIN_REPORT_NEW', 'ADMIN_MODERATION')
+            AND COALESCE(n.entity_type, '') NOT IN ('REPORT', 'MODERATION')
+          ORDER BY n.created_at DESC
+          LIMIT ?
+        `).all(request.user.id, limit);
 
     const grouped = new Map();
     for (const r of rows) {
@@ -844,7 +894,9 @@ async function socialRoutes(fastify) {
         }
       }
     }
-    return reply.send({ items: [...grouped.values()] });
+    const outItems = [...grouped.values()];
+    const nextCursor = rows.length > 0 ? rows[rows.length - 1].created_at : null;
+    return reply.send({ items: outItems, nextCursor });
   });
 
   fastify.post('/api/v1/notifications/read-all', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -976,24 +1028,38 @@ async function socialRoutes(fastify) {
       return reply.code(404).send({ error: 'Sohbet bulunamadı.' });
     }
     const since = request.query.since ? String(request.query.since) : null;
-    const items = since
-      ? db.prepare(`
-          SELECT m.*, u.username AS sender_username
-          FROM dm_messages m JOIN users u ON u.id = m.sender_id
-          WHERE m.thread_id = ? AND m.created_at > ?
-          ORDER BY m.created_at ASC
-          LIMIT 150
-        `).all(thread.id, since)
-      : db.prepare(`
-          SELECT m.*, u.username AS sender_username
-          FROM dm_messages m JOIN users u ON u.id = m.sender_id
-          WHERE m.thread_id = ?
-          ORDER BY m.created_at ASC
-          LIMIT 150
-        `).all(thread.id);
+    const before = request.query.before ? String(request.query.before) : null;
+    const limit = Math.min(150, Math.max(10, Number(request.query.limit || 150)));
+    let items;
+    if (since) {
+      items = db.prepare(`
+        SELECT m.*, u.username AS sender_username
+        FROM dm_messages m JOIN users u ON u.id = m.sender_id
+        WHERE m.thread_id = ? AND m.created_at > ?
+        ORDER BY m.created_at ASC
+        LIMIT ?
+      `).all(thread.id, since, limit);
+    } else if (before) {
+      items = db.prepare(`
+        SELECT m.*, u.username AS sender_username
+        FROM dm_messages m JOIN users u ON u.id = m.sender_id
+        WHERE m.thread_id = ? AND m.created_at < ?
+        ORDER BY m.created_at DESC
+        LIMIT ?
+      `).all(thread.id, before, limit).reverse();
+    } else {
+      items = db.prepare(`
+        SELECT m.*, u.username AS sender_username
+        FROM dm_messages m JOIN users u ON u.id = m.sender_id
+        WHERE m.thread_id = ?
+        ORDER BY m.created_at ASC
+        LIMIT ?
+      `).all(thread.id, limit);
+    }
 
     db.prepare('UPDATE dm_messages SET is_read = 1 WHERE thread_id = ? AND sender_id != ?').run(thread.id, request.user.id);
-    return reply.send({ items });
+    const nextCursor = items.length > 0 ? items[0].created_at : null;
+    return reply.send({ items, nextCursor });
   });
 }
 

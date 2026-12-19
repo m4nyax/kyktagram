@@ -190,6 +190,9 @@
       <button class="nav-btn" data-tab="tickets"><span>Arıza &amp; Talepler</span><span class="pill" id="navTicketCount">0</span></button>
       <button class="nav-btn" data-tab="laundry"><span>Çamaşırhane &amp; Kayıp</span></button>
       <button class="nav-btn" data-tab="notify"><span>Toplu Bildirim</span></button>
+      <button class="nav-btn" data-tab="building"><span>Bina / Kat / Blok &amp; Görevli</span></button>
+      <button class="nav-btn" data-tab="kitchen"><span>Yemekhane (Salt-Okunur)</span></button>
+      <button class="nav-btn" data-tab="v4modules"><span>V4: Acil · Bican AI · Esnaf</span></button>
     </nav>
     <div class="sidebar-foot">
       <div id="staffInfo" style="font-weight:700;color:var(--text)">Yurt İdaresi</div>
@@ -448,6 +451,150 @@
       </section>
 
       <!-- 9. NOTIFY -->
+      <section id="tab-building" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Dinamik Bloklar</h3>
+            <div class="row" style="margin-bottom:10px">
+              <input id="newBlockCode" placeholder="Blok Kodu (örn: E)" style="max-width:140px">
+              <input id="newBlockLabel" placeholder="Ad (örn: E Blok)" class="grow">
+              <button class="btn btn-sm btn-primary" onclick="addBuildingBlock()">+ Blok Ekle</button>
+            </div>
+            <div id="buildingBlocksList" class="row" style="flex-wrap:wrap;gap:8px"></div>
+          </div>
+          <div class="card">
+            <h3>Dinamik Katlar</h3>
+            <div class="row" style="margin-bottom:10px">
+              <input id="newFloorNum" type="number" placeholder="Kat No (örn: 4)" style="max-width:140px">
+              <input id="newFloorLabel" placeholder="Ad (örn: 4. Kat)" class="grow">
+              <button class="btn btn-sm btn-primary" onclick="addBuildingFloor()">+ Kat Ekle</button>
+            </div>
+            <div id="buildingFloorsList" class="row" style="flex-wrap:wrap;gap:8px"></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <h3>Yeni Personel / Görevli Hesabı Oluştur</h3>
+          <div class="row" style="flex-wrap:wrap;gap:8px">
+            <input id="stfUser" placeholder="Kullanıcı adı" style="min-width:140px">
+            <input id="stfName" placeholder="Ad Soyad" class="grow" style="min-width:160px">
+            <input id="stfPass" type="password" placeholder="Şifre (min 6)" style="min-width:140px">
+            <select id="stfRole" style="min-width:180px">
+              <option value="FLOOR_REP">Kat &amp; Blok Sorumlusu</option>
+              <option value="technical_staff">Teknik Bakım Ekibi</option>
+              <option value="kitchen_staff">Yemekhane / Aşçıbaşı (Salt-Okunur)</option>
+              <option value="DORM_OFFICER">Yurt İdaresi Memuru</option>
+            </select>
+            <button class="btn btn-sm btn-primary" onclick="createStaffAccount()">Hesap Oluştur</button>
+          </div>
+          <div id="buildingStaffList" style="margin-top:12px"></div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <h3>Dinamik Kat &amp; Blok Sorumlu Atamaları</h3>
+          <div class="muted" style="margin-bottom:10px">Varsayılan öneri: Her katta 2 sorumlu (A+B ve C+D). İstediğiniz kat/blok kombinasyonunu serbestçe atayabilirsiniz.</div>
+          <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <select id="assignUser" style="min-width:180px"></select>
+            <input id="assignFloors" placeholder="Katlar (örn: 0,1 veya 2)" style="min-width:160px">
+            <input id="assignBlocks" placeholder="Bloklar (örn: A,B veya C,D)" style="min-width:160px">
+            <input id="assignLabel" placeholder="Etiket (örn: 2. Kat A+B)" class="grow">
+            <button class="btn btn-sm btn-primary" onclick="createFloorAssignment()">+ Atama Ekle</button>
+          </div>
+          <div id="buildingAssignmentsList"></div>
+        </div>
+      </section>
+
+      <section id="tab-kitchen" class="panel">
+        <div class="card" style="margin-bottom:14px">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <div>
+              <h3 style="margin:0">Yemekhane &amp; Aşçıbaşı Kalite Takibi (Salt-Okunur)</h3>
+              <div class="muted">Menü ekleme, düzenleme veya silme bu rol için kapalıdır. Yalnızca günlük/haftalık menü, yıldız puanları ve öğrenci yorumları görüntülenir.</div>
+            </div>
+            <span class="tag">SALT-OKUNUR</span>
+          </div>
+          <div id="kitchenSummary" class="row" style="gap:16px;margin-top:12px"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Günlük &amp; Haftalık Yemek Menüsü</h3>
+            <div id="kitchenMenusList"></div>
+          </div>
+          <div class="card">
+            <h3>Öğrenci Yorumları &amp; Puanlar</h3>
+            <div id="kitchenCommentsList"></div>
+          </div>
+        </div>
+      </section>
+
+      
+      <section id="tab-v4modules" class="panel">
+        <div class="grid2">
+          <div class="card">
+            <h3>Acil Durum &amp; Kesinti Tek Tık Yayın</h3>
+            <div class="form-row">
+              <select id="emgType">
+                <option value="WATER">Su Kesintisi</option>
+                <option value="POWER">Elektrik Kesintisi</option>
+                <option value="INTERNET">İnternet / Wi-Fi Kesintisi</option>
+                <option value="HEATING">Isıtma / Kalorifer</option>
+                <option value="GENERAL">Genel Acil Duyuru</option>
+              </select>
+              <select id="emgSev">
+                <option value="HIGH">Yüksek Öncelik</option>
+                <option value="CRITICAL">Kritik (Kırmızı)</option>
+              </select>
+            </div>
+            <input id="emgTitle" placeholder="Başlık (örn: B Blok Planlı Su Kesintisi)" />
+            <textarea id="emgBody" rows="2" placeholder="Detay ve tahmini düzelme saati..."></textarea>
+            <button class="btn" onclick="sendEmergency()">Acil Duyuru Yayınla</button>
+            <div id="emgList" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <h3>Yavaş Mod (Slow Mode) &amp; Turnuva</h3>
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+              <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="slowEnabled" /> Yorum Yavaş Modu Aktif</label>
+              <input id="slowSec" type="number" value="30" min="5" max="600" style="width:90px;" />
+              <button class="btn" onclick="saveSlowMode()">Kaydet</button>
+            </div>
+            <hr style="border-color:#262626;margin:12px 0;" />
+            <h4>Yeni Yurt Turnuvası Aç</h4>
+            <input id="trnTitle" placeholder="Turnuva Adı (örn: Bican Satranç Ligi)" />
+            <div class="form-row">
+              <input id="trnSport" placeholder="Branş (Satranç, Masa Tenisi, FIFA)" value="Satranç" />
+              <input id="trnMax" type="number" value="16" min="4" max="64" />
+            </div>
+            <button class="btn" onclick="createTournament()">Turnuva Oluştur</button>
+          </div>
+        </div>
+
+        <div class="grid2" style="margin-top:14px;">
+          <div class="card">
+            <h3>Bican AI Bilgi Tabanı &amp; Cevapsız Sorular</h3>
+            <input id="faqCat" placeholder="Kategori (örn: Yemekhane, Yurt Kuralları)" value="Yurt Kuralları" />
+            <input id="faqQ" placeholder="Sık Sorulan Soru" />
+            <input id="faqKw" placeholder="Anahtar kelimeler (virgülle ayırın)" />
+            <textarea id="faqA" rows="2" placeholder="Bican AI cevabı..."></textarea>
+            <button class="btn" onclick="addBicanFaq()">Bilgi Tabanına Ekle</button>
+            <div id="faqUnanswered" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <h3>Biga Esnaf İndirim Ortakları (/esnaf-dogrulama)</h3>
+            <div class="form-row">
+              <input id="mrcUser" placeholder="Kullanıcı adı (örn: bigakahve)" />
+              <input id="mrcPin" placeholder="Giriş PIN/Şifre (en az 4 hane)" />
+            </div>
+            <input id="mrcName" placeholder="İşletme Adı (örn: Biga Meydan Kahve)" />
+            <div class="form-row">
+              <input id="mrcCat" placeholder="Kategori" value="Kafe / Yeme-İçme" />
+              <input id="mrcDisc" placeholder="İndirim (örn: %20 Öğrenci İndirimi)" />
+            </div>
+            <button class="btn" onclick="addMerchant()">Esnaf Ortağı Ekle</button>
+            <div id="mrcList" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-notify" class="panel">
         <div class="card" style="max-width:600px">
           <div class="card-head"><h3 class="card-title">Tüm Öğrencilere Anlık Bildirim</h3></div>
@@ -529,6 +676,8 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     logout();
+    const le = document.getElementById('loginErr');
+    if (le) le.textContent = 'Oturum süreniz doldu, lütfen tekrar giriş yapın.';
     throw new Error(data.error || 'Oturum süresi doldu.');
   }
   if (!res.ok) throw new Error(data.error || ('Hata: ' + res.status));
@@ -563,17 +712,51 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   }
 });
 
+let currentStaffRole = 'DORM_OFFICER';
+function applyRoleVisibility(role) {
+  currentStaffRole = role || 'DORM_OFFICER';
+  const roleLabels = {
+    kitchen_staff: 'Yemekhane · Salt-Okunur',
+    technical_staff: 'Teknik Bakım Ekibi',
+    TECH_STAFF: 'Teknik Bakım Ekibi',
+    FLOOR_REP: 'Kat & Blok Sorumlusu',
+    DORM_OFFICER: 'Yurt İdaresi',
+    DORM_ADMIN: 'Yurt İdaresi',
+    SUPER_ADMIN: 'Süper Yönetici',
+    MODERATOR: 'Moderatör',
+  };
+  const allowedByRole = {
+    kitchen_staff: ['kitchen'],
+    technical_staff: ['tickets'],
+    TECH_STAFF: ['tickets'],
+    FLOOR_REP: ['tickets'],
+  };
+  const allowed = allowedByRole[currentStaffRole] || null;
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    b.style.display = !allowed || allowed.includes(b.dataset.tab) ? '' : 'none';
+  });
+  return roleLabels[currentStaffRole] || 'Yurt İdaresi';
+}
+
 function enterApp(user) {
   document.getElementById('loginView').style.display = 'none';
   document.getElementById('appView').style.display = 'flex';
+  const role = (user && (user.staffRole || user.staff_role || user.role)) || 'DORM_OFFICER';
+  const roleLabel = applyRoleVisibility(role);
   if (user) {
-    document.getElementById('staffInfo').textContent = (user.displayName || user.display_name || user.username) + ' · İdare';
+    document.getElementById('staffInfo').textContent = (user.displayName || user.display_name || user.username) + ' · ' + roleLabel;
   }
   const today = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
   const md = document.getElementById('menuDate');
   if (md && !md.value) md.value = today;
   connectWs();
-  refreshAll();
+  if (role === 'kitchen_staff') {
+    switchTab('kitchen');
+  } else if (role === 'technical_staff' || role === 'TECH_STAFF' || role === 'FLOOR_REP') {
+    switchTab('tickets');
+  } else {
+    refreshAll();
+  }
 }
 
 function connectWs() {
@@ -617,6 +800,8 @@ const TAB_TITLES = {
   tickets: 'Arıza & Öğrenci Talepleri',
   laundry: 'Çamaşırhane & Unutulan Eşya',
   notify: 'Toplu Bildirim',
+  building: 'Bina / Kat / Blok & Görevli Atama',
+  kitchen: 'Yemekhane · Salt-Okunur',
 };
 
 function switchTab(tab) {
@@ -632,6 +817,9 @@ function switchTab(tab) {
   if (tab === 'menu') { loadMenu(); loadRatings(); }
   if (tab === 'tickets') { loadTickets(); loadFeedback(); }
   if (tab === 'laundry') loadLaundry();
+  if (tab === 'building') loadBuildingConfig();
+  if (tab === 'kitchen') loadKitchenOverview();
+  if (tab === 'v4modules') loadV4Modules();
 }
 
 async function refreshAll() {
@@ -1065,23 +1253,144 @@ async function loadTickets() {
       <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
         <div class="row" style="justify-content:space-between">
           <strong>${esc(t.title)}</strong>
-          <span class="tag">${esc(t.status)}</span>
+          <span class="tag">${esc(t.statusLabel || t.status)}</span>
         </div>
-        <div class="muted" style="margin:4px 0">Oda: ${esc(t.room_no || '—')} · ${esc(t.category || '')}</div>
+        <div class="muted" style="margin:4px 0">${t.block_code ? esc(t.block_code) + ' Blok · ' : ''}${t.floor_number !== null && t.floor_number !== undefined ? esc(t.floor_number) + '. Kat · ' : ''}Oda: ${esc(t.room_no || '—')} · ${esc(t.category || '')}</div>
         <div style="margin-bottom:8px">${esc(t.description)}</div>
+        ${t.photo_url ? `<div style="margin-bottom:8px"><img src="${esc(t.photo_url)}" style="max-height:140px;border-radius:8px;border:1px solid var(--border)"></div>` : ''}
         <div class="row">
-          <select id="ts-${esc(t.id)}" style="width:140px">
-            <option value="OPEN" ${t.status === 'OPEN' ? 'selected' : ''}>Açık</option>
+          <select id="ts-${esc(t.id)}" style="width:165px">
+            <option value="NEW" ${t.status === 'NEW' || t.status === 'OPEN' ? 'selected' : ''}>Yeni</option>
+            <option value="REVIEWING" ${t.status === 'REVIEWING' ? 'selected' : ''}>İnceleniyor</option>
             <option value="IN_PROGRESS" ${t.status === 'IN_PROGRESS' ? 'selected' : ''}>İşlemde</option>
+            <option value="WAITING_PARTS" ${t.status === 'WAITING_PARTS' ? 'selected' : ''}>Parça Bekliyor</option>
             <option value="RESOLVED" ${t.status === 'RESOLVED' ? 'selected' : ''}>Çözüldü</option>
             <option value="REJECTED" ${t.status === 'REJECTED' ? 'selected' : ''}>Reddedildi</option>
           </select>
-          <input type="text" id="tn-${esc(t.id)}" class="grow" value="${esc(t.admin_note || '')}" placeholder="İdare notu...">
+          <input type="text" id="tn-${esc(t.id)}" class="grow" value="${esc(t.admin_note || '')}" placeholder="Teknisyen / İdare notu...">
           <button class="btn btn-sm btn-primary" onclick="updateTicket('${esc(t.id)}')">Güncelle</button>
         </div>
       </div>
     `).join('') : '<div class="muted">Arıza bildirimi yok.</div>';
   } catch (_) {}
+}
+
+async function loadBuildingConfig() {
+  try {
+    const d = await api('/api/v1/idare/building/config');
+    document.getElementById('buildingBlocksList').innerHTML = (d.blocks || []).map((b) => `
+      <span class="tag">${esc(b.label)} (${esc(b.code)}) <button style="background:none;border:none;color:inherit;cursor:pointer;margin-left:4px" onclick="deleteBuildingBlock('${esc(b.id)}')">×</button></span>
+    `).join('');
+    document.getElementById('buildingFloorsList').innerHTML = (d.floors || []).map((f) => `
+      <span class="tag">${esc(f.label)} <button style="background:none;border:none;color:inherit;cursor:pointer;margin-left:4px" onclick="deleteBuildingFloor('${esc(f.id)}')">×</button></span>
+    `).join('');
+    document.getElementById('buildingStaffList').innerHTML = (d.staff || []).map((s) => `
+      <div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span><strong>${esc(s.display_name)}</strong> (@${esc(s.username)})</span>
+        <span class="tag">${esc(s.effectiveRole || s.staff_role)}</span>
+      </div>
+    `).join('');
+    document.getElementById('assignUser').innerHTML = (d.staff || []).map((s) => `<option value="${esc(s.id)}">${esc(s.display_name)} (@${esc(s.username)})</option>`).join('');
+    document.getElementById('buildingAssignmentsList').innerHTML = (d.assignments || []).length ? d.assignments.map((a) => `
+      <div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
+        <div><strong>${esc(a.displayName)}</strong> (@${esc(a.username)}) · <span class="muted">Katlar: ${esc((a.floors || []).join(', ') || 'Tümü')} | Bloklar: ${esc((a.blocks || []).join('+') || 'Tümü')} ${a.label ? '— ' + esc(a.label) : ''}</span></div>
+        <button class="btn btn-sm" onclick="deleteFloorAssignment('${esc(a.id)}')">Kaldır</button>
+      </div>
+    `).join('') : '<div class="muted">Henüz kat/blok sorumlusu ataması yok.</div>';
+  } catch (err) { toast(err.message); }
+}
+
+async function addBuildingBlock() {
+  try {
+    const code = document.getElementById('newBlockCode').value.trim().toUpperCase();
+    const label = document.getElementById('newBlockLabel').value.trim();
+    await api('/api/v1/idare/building/blocks', { method: 'POST', body: JSON.stringify({ code, label }) });
+    document.getElementById('newBlockCode').value = '';
+    document.getElementById('newBlockLabel').value = '';
+    toast('Blok eklendi');
+    loadBuildingConfig();
+  } catch (err) { toast(err.message); }
+}
+async function deleteBuildingBlock(id) {
+  try { await api('/api/v1/idare/building/blocks/' + encodeURIComponent(id), { method: 'DELETE' }); loadBuildingConfig(); } catch (err) { toast(err.message); }
+}
+async function addBuildingFloor() {
+  try {
+    const floorNumber = Number(document.getElementById('newFloorNum').value);
+    const label = document.getElementById('newFloorLabel').value.trim();
+    await api('/api/v1/idare/building/floors', { method: 'POST', body: JSON.stringify({ floorNumber, label }) });
+    document.getElementById('newFloorNum').value = '';
+    document.getElementById('newFloorLabel').value = '';
+    toast('Kat eklendi');
+    loadBuildingConfig();
+  } catch (err) { toast(err.message); }
+}
+async function deleteBuildingFloor(id) {
+  try { await api('/api/v1/idare/building/floors/' + encodeURIComponent(id), { method: 'DELETE' }); loadBuildingConfig(); } catch (err) { toast(err.message); }
+}
+async function createStaffAccount() {
+  try {
+    await api('/api/v1/idare/staff-accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: document.getElementById('stfUser').value.trim(),
+        displayName: document.getElementById('stfName').value.trim(),
+        password: document.getElementById('stfPass').value,
+        staffRole: document.getElementById('stfRole').value,
+      }),
+    });
+    document.getElementById('stfUser').value = '';
+    document.getElementById('stfName').value = '';
+    document.getElementById('stfPass').value = '';
+    toast('Personel hesabı oluşturuldu');
+    loadBuildingConfig();
+  } catch (err) { toast(err.message); }
+}
+async function createFloorAssignment() {
+  try {
+    const floors = document.getElementById('assignFloors').value.split(',').map((s) => s.trim()).filter(Boolean).map(Number).filter((n) => !Number.isNaN(n));
+    const blocks = document.getElementById('assignBlocks').value.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+    await api('/api/v1/idare/building/assignments', {
+      method: 'POST',
+      body: JSON.stringify({
+        userId: document.getElementById('assignUser').value,
+        floors,
+        blocks,
+        label: document.getElementById('assignLabel').value.trim(),
+      }),
+    });
+    document.getElementById('assignFloors').value = '';
+    document.getElementById('assignBlocks').value = '';
+    document.getElementById('assignLabel').value = '';
+    toast('Kat/Blok ataması kaydedildi');
+    loadBuildingConfig();
+  } catch (err) { toast(err.message); }
+}
+async function deleteFloorAssignment(id) {
+  try { await api('/api/v1/idare/building/assignments/' + encodeURIComponent(id), { method: 'DELETE' }); loadBuildingConfig(); } catch (err) { toast(err.message); }
+}
+
+async function loadKitchenOverview() {
+  try {
+    const d = await api('/api/v1/idare/kitchen/overview');
+    document.getElementById('kitchenSummary').innerHTML = `
+      <div class="tag">Bugün: ★ ${esc(d.todaySummary?.avgStars ?? 0)} (${esc(d.todaySummary?.votes ?? 0)} oy)</div>
+      <div class="tag">Son 7 Gün: ★ ${esc(d.weekSummary?.avgStars ?? 0)} (${esc(d.weekSummary?.votes ?? 0)} oy)</div>
+    `;
+    document.getElementById('kitchenMenusList').innerHTML = (d.menus || []).length ? d.menus.map((m) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">
+        <strong>${esc(m.menuDate)} ${m.menuDate === d.today ? '(BUGÜN)' : ''}</strong>
+        <div class="muted" style="margin-top:4px"><strong>Kahvaltı:</strong> ${esc((m.breakfast || []).join(' · ') || '—')}</div>
+        <div class="muted" style="margin-top:2px"><strong>Akşam:</strong> ${esc((m.dinner || []).join(' · ') || '—')}</div>
+      </div>
+    `).join('') : '<div class="muted">Menü kaydı bulunmuyor.</div>';
+    document.getElementById('kitchenCommentsList').innerHTML = (d.comments || []).length ? d.comments.map((c) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">
+        <div class="row" style="justify-content:space-between"><strong>${esc(c.display_name || c.username || 'Öğrenci')}</strong><span class="tag">${c.user_stars ? '★ ' + esc(c.user_stars) : esc(c.menu_date)}</span></div>
+        <div style="margin-top:4px">${esc(c.body)}</div>
+      </div>
+    `).join('') : '<div class="muted">Henüz yemek yorumu yok.</div>';
+  } catch (err) { toast(err.message); }
 }
 
 async function updateTicket(id) {
@@ -1295,6 +1604,107 @@ async function loadIdareAbuseLogs() {
     if (!items.length) { box.innerHTML = '<div class="muted">Son günlerde usulsüzlük kaydı yok.</div>'; return; }
     box.innerHTML = items.map((x) => `<div style="padding:8px 0;border-bottom:1px solid var(--border)"><b>${esc(x.display_name || x.username || 'Öğrenci')}</b> (Oda ${esc(x.block_room || '-')}) · <span>${esc(x.staff_name || 'Sistem')}</span><br><span class="muted" style="font-size:12px">${esc(x.reason)} · ${esc((x.created_at||'').slice(0,16).replace('T',' '))}</span></div>`).join('');
   } catch (_) {}
+}
+
+
+async function loadV4Modules() {
+  try {
+    const [emg, slow, faqs, mrcs] = await Promise.all([
+      api('/api/v1/v4/emergencies?all=true'),
+      api('/api/v1/v4/slow-mode'),
+      api('/api/v1/idare/bican-ai/faqs'),
+      api('/api/v1/idare/merchants'),
+    ]);
+    document.getElementById('slowEnabled').checked = !!slow.enabled;
+    document.getElementById('slowSec').value = slow.cooldownSec || 30;
+
+    document.getElementById('emgList').innerHTML = (emg.items || []).slice(0, 6).map((e) =>
+      `<div class="item"><div><strong>${esc(e.title)}</strong><div class="muted">${esc(e.body)}</div></div>` +
+      (e.is_active ? `<button class="btn ghost" onclick="resolveEmergency('${e.id}')">Kapat</button>` : '<span class="pill">Kapandı</span>') +
+      '</div>'
+    ).join('') || '<div class="muted">Aktif acil duyuru yok.</div>';
+
+    document.getElementById('faqUnanswered').innerHTML =
+      '<h4>Cevapsız Kalan Öğrenci Soruları (' + ((faqs.unanswered || []).length) + ')</h4>' +
+      ((faqs.unanswered || []).slice(0, 8).map((u) => `<div class="muted">• ${esc(u.query_text)}</div>`).join('') || '<div class="muted">Henüz cevapsız soru yok.</div>');
+
+    document.getElementById('mrcList').innerHTML = (mrcs.items || []).map((m) =>
+      `<div class="item"><div><strong>${esc(m.name)}</strong> (${esc(m.username)})<div class="muted">${esc(m.discount_title)} · ${m.total_redemptions || 0} kullanım</div></div>` +
+      `<button class="btn ghost" onclick="deleteMerchant('${m.id}')">Sil</button></div>`
+    ).join('') || '<div class="muted">Henüz anlaşmalı esnaf yok.</div>';
+  } catch (e) { toast(e.message); }
+}
+async function sendEmergency() {
+  try {
+    await api('/api/v1/idare/emergencies', { method: 'POST', body: JSON.stringify({
+      alertType: document.getElementById('emgType').value,
+      severity: document.getElementById('emgSev').value,
+      title: document.getElementById('emgTitle').value.trim(),
+      body: document.getElementById('emgBody').value.trim(),
+    })});
+    document.getElementById('emgTitle').value = '';
+    document.getElementById('emgBody').value = '';
+    toast('Acil durum duyurusu yayınlandı!');
+    loadV4Modules();
+  } catch (e) { toast(e.message); }
+}
+async function resolveEmergency(id) {
+  try { await api('/api/v1/idare/emergencies/' + id + '/resolve', { method: 'PATCH', body: '{}' }); loadV4Modules(); } catch (e) { toast(e.message); }
+}
+async function saveSlowMode() {
+  try {
+    await api('/api/v1/idare/slow-mode', { method: 'PATCH', body: JSON.stringify({
+      enabled: document.getElementById('slowEnabled').checked,
+      cooldownSec: Number(document.getElementById('slowSec').value || 30),
+    })});
+    toast('Yavaş mod ayarlandı.');
+  } catch (e) { toast(e.message); }
+}
+async function createTournament() {
+  try {
+    await api('/api/v1/idare/tournaments', { method: 'POST', body: JSON.stringify({
+      title: document.getElementById('trnTitle').value.trim(),
+      sportType: document.getElementById('trnSport').value.trim(),
+      maxParticipants: Number(document.getElementById('trnMax').value || 16),
+    })});
+    document.getElementById('trnTitle').value = '';
+    toast('Turnuva oluşturuldu!');
+  } catch (e) { toast(e.message); }
+}
+async function addBicanFaq() {
+  try {
+    await api('/api/v1/idare/bican-ai/faqs', { method: 'POST', body: JSON.stringify({
+      category: document.getElementById('faqCat').value.trim(),
+      question: document.getElementById('faqQ').value.trim(),
+      keywords: document.getElementById('faqKw').value.trim(),
+      answer: document.getElementById('faqA').value.trim(),
+    })});
+    document.getElementById('faqQ').value = '';
+    document.getElementById('faqKw').value = '';
+    document.getElementById('faqA').value = '';
+    toast('Bican AI bilgi tabanına eklendi!');
+    loadV4Modules();
+  } catch (e) { toast(e.message); }
+}
+async function addMerchant() {
+  try {
+    await api('/api/v1/idare/merchants', { method: 'POST', body: JSON.stringify({
+      username: document.getElementById('mrcUser').value.trim(),
+      pin: document.getElementById('mrcPin').value.trim(),
+      name: document.getElementById('mrcName').value.trim(),
+      category: document.getElementById('mrcCat').value.trim(),
+      discountTitle: document.getElementById('mrcDisc').value.trim(),
+    })});
+    document.getElementById('mrcUser').value = '';
+    document.getElementById('mrcPin').value = '';
+    document.getElementById('mrcName').value = '';
+    document.getElementById('mrcDisc').value = '';
+    toast('Biga esnaf ortağı eklendi!');
+    loadV4Modules();
+  } catch (e) { toast(e.message); }
+}
+async function deleteMerchant(id) {
+  try { await api('/api/v1/idare/merchants/' + id, { method: 'DELETE' }); loadV4Modules(); } catch (e) { toast(e.message); }
 }
 
 </script>

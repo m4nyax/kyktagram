@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'api_client.dart';
 
@@ -14,6 +15,7 @@ class SalyaRealtimeClient {
   bool _disposed = false;
   bool _connected = false;
   int _retryCount = 0;
+  final _rng = Random();
 
   SalyaRealtimeClient(this.api);
 
@@ -57,10 +59,11 @@ class SalyaRealtimeClient {
     _connected = false;
     _cleanupSocket();
     if (_disposed || api.accessToken == null || api.accessToken!.isEmpty) return;
-    _retryCount = (_retryCount + 1).clamp(1, 5);
-    final delaySec = [2, 4, 8, 12, 15][_retryCount - 1];
+    _retryCount = (_retryCount + 1).clamp(1, 6);
+    final baseMs = [1000, 2000, 3500, 5000, 6500, 8000][_retryCount - 1];
+    final jitterMs = _rng.nextInt(1200);
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(Duration(seconds: delaySec), connect);
+    _reconnectTimer = Timer(Duration(milliseconds: baseMs + jitterMs), connect);
   }
 
   void _cleanupSocket() {

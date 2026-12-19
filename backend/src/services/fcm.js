@@ -305,15 +305,17 @@ async function notifyUser(db, { userId, actorId = null, type, groupKey, title, b
       tokenPreview: `${String(row.token).slice(0, 12)}...${String(row.token).slice(-6)}`,
       ...fcmRes,
     });
+    const isDeadToken = fcmRes.errorCode === 'UNREGISTERED' || fcmRes.errorCode === 'INVALID_ARGUMENT' || fcmRes.status === 404;
     if (fcmRes.delivered) {
       fcmDelivered = true;
       if (row.id) db.prepare('UPDATE device_tokens SET last_error = NULL, updated_at = ? WHERE id = ?').run(nowIso(), row.id);
+    } else if (isDeadToken) {
+      if (row.id) db.prepare('DELETE FROM device_tokens WHERE id = ?').run(row.id);
+      try {
+        db.prepare('UPDATE users SET fcm_token = NULL WHERE id = ? AND fcm_token = ?').run(userId, row.token);
+      } catch (_) {}
     } else if (row.id) {
-      if (fcmRes.errorCode === 'UNREGISTERED' || fcmRes.status === 404) {
-        db.prepare('DELETE FROM device_tokens WHERE id = ?').run(row.id);
-      } else {
-        db.prepare('UPDATE device_tokens SET last_error = ?, updated_at = ? WHERE id = ?').run(String(fcmRes.error || 'unknown').slice(0, 240), nowIso(), row.id);
-      }
+      db.prepare('UPDATE device_tokens SET last_error = ?, updated_at = ? WHERE id = ?').run(String(fcmRes.error || 'unknown').slice(0, 240), nowIso(), row.id);
     }
   }
 
@@ -338,12 +340,15 @@ async function notifyAdmins(db, { title, body, entityType = 'MODERATION', entity
   // Yönetici cihaz tokenlarına da FCM push gönder (PanelTagram kapalıyken düşmesi için)
   const adminTokens = db.prepare("SELECT id, token FROM device_tokens WHERE role IN ('SUPER_ADMIN', 'MODERATOR', 'ADMIN')").all();
   for (const row of adminTokens) {
-    await sendFcmPush({
+    const res = await sendFcmPush({
       token: row.token,
       title,
       body,
       data: { id, notification_id: id, type: 'ADMIN_ALERT_NEW', entityType, entityId },
     });
+    if (!res.delivered && (res.errorCode === 'UNREGISTERED' || res.errorCode === 'INVALID_ARGUMENT' || res.status === 404)) {
+      db.prepare('DELETE FROM device_tokens WHERE id = ?').run(row.id);
+    }
   }
 }
 
