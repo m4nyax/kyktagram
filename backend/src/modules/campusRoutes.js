@@ -691,6 +691,50 @@ async function campusRoutes(fastify) {
     });
   });
 
+  fastify.post('/api/v1/menu/:menuDate/review', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const menuDate = request.params.menuDate;
+    const rating = Math.round(Number((request.body && request.body.rating) || 0));
+    const body = String((request.body && request.body.body) || '').trim();
+    if (rating < 1 || rating > 5) {
+      return reply.code(400).send({ error: 'Lütfen 1 ile 5 arasında yıldız puanı seçin.' });
+    }
+    const now = nowIso();
+    const existingRating = db.prepare('SELECT id FROM menu_ratings WHERE menu_date = ? AND user_id = ?').get(menuDate, request.user.id);
+    if (existingRating) {
+      db.prepare('UPDATE menu_ratings SET rating = ?, updated_at = ? WHERE id = ?').run(rating, now, existingRating.id);
+    } else {
+      db.prepare('INSERT INTO menu_ratings (id, menu_date, user_id, rating, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(generateId('mrt'), menuDate, request.user.id, rating, now, now);
+    }
+
+    let quarantined = false;
+    if (body) {
+      if (body.length > 400) return reply.code(400).send({ error: 'Yorum en fazla 400 karakter olabilir.' });
+      const mod = moderateText({ text: body, userId: request.user.id });
+      const status = mod.riskScore >= 0.6 ? 'PENDING_MODERATION' : 'PUBLISHED';
+      quarantined = status === 'PENDING_MODERATION';
+      const existingComment = db.prepare('SELECT id FROM menu_comments WHERE menu_date = ? AND user_id = ? LIMIT 1').get(menuDate, request.user.id);
+      if (existingComment) {
+        db.prepare('UPDATE menu_comments SET body = ?, moderation_status = ?, risk_score = ? WHERE id = ?')
+          .run(body, status, mod.riskScore, existingComment.id);
+      } else {
+        db.prepare('INSERT INTO menu_comments (id, menu_date, user_id, body, moderation_status, risk_score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(generateId('mcm'), menuDate, request.user.id, body, status, mod.riskScore, now);
+      }
+    }
+
+    const stats = db.prepare('SELECT COUNT(*) AS cnt, AVG(rating) AS avg FROM menu_ratings WHERE menu_date = ?').get(menuDate);
+    emitToAll({ type: 'MENU_UPDATED', date: menuDate });
+    return reply.send({
+      ok: true,
+      myRating: rating,
+      avgRating: stats && stats.avg ? Number(Number(stats.avg).toFixed(2)) : rating,
+      ratingCount: stats ? Number(stats.cnt) : 1,
+      quarantined,
+    });
+  });
+
   fastify.post('/api/v1/menu/:menuDate/comments', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const body = String((request.body && request.body.body) || '').trim();
     if (!body) return reply.code(400).send({ error: 'Yorum boş olamaz.' });

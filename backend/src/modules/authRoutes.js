@@ -39,6 +39,32 @@ function issueSessionTokens(db, user, deviceId, deviceName = 'Android') {
   return { accessToken, refreshToken: refreshRaw, sessionId: sid };
 }
 
+
+function normalizeEmailCanonical(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  const at = s.indexOf('@');
+  if (at === -1) return s;
+  let local = s.slice(0, at);
+  let domain = s.slice(at + 1);
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') {
+    const plus = local.indexOf('+');
+    if (plus !== -1) local = local.slice(0, plus);
+    local = local.replace(/\./g, '');
+  }
+  return `${local}@${domain}`;
+}
+
+function normalizePhoneCanonical(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0090') && digits.length >= 14) return '+' + digits.slice(2, 14);
+  if (digits.startsWith('90') && digits.length === 12) return '+' + digits;
+  if (digits.startsWith('0') && digits.length === 11) return '+90' + digits.slice(1);
+  if (digits.length === 10 && digits.startsWith('5')) return '+90' + digits;
+  return '+' + digits;
+}
+
 function checkDeviceOrContactBanned(db, { phoneE164, email, deviceId }) {
   const checks = [
     ['PHONE', phoneE164 ? sha256(phoneE164.trim()) : null],
@@ -56,6 +82,24 @@ function checkDeviceOrContactBanned(db, { phoneE164, email, deviceId }) {
     }
   }
   return null;
+}
+
+
+function normalizeRoomAndBed({ roomCode, bedNo, blockRoom }) {
+  let cleanRoom = String(roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9ÇĞİÖŞÜ\-\/]/g, '').slice(0, 16);
+  let cleanBed = String(bedNo || '').trim().replace(/[^1-4]/g, '').slice(0, 1);
+  if (!cleanRoom && blockRoom) {
+    const raw = String(blockRoom).trim().toUpperCase().replace(/[^A-Z0-9ÇĞİÖŞÜ\s\-\/]/g, '').slice(0, 24);
+    const m = raw.match(/^(.+?)\s+([1-4])$/);
+    if (m) {
+      cleanRoom = m[1].trim().slice(0, 16);
+      cleanBed = m[2];
+    } else {
+      cleanRoom = raw.slice(0, 16);
+    }
+  }
+  const combined = cleanRoom ? (cleanBed ? `${cleanRoom} ${cleanBed}` : cleanRoom) : '';
+  return { roomCode: cleanRoom, bedNo: cleanBed, blockRoom: combined };
 }
 
 async function authRoutes(fastify) {
@@ -158,6 +202,11 @@ async function authRoutes(fastify) {
     }
     const db = getDb();
     const normalized = email.trim().toLowerCase();
+    const canonEmailOtp = normalizeEmailCanonical(normalized);
+    const existingEmailUser = getDb().prepare("SELECT id FROM users WHERE LOWER(email) = LOWER(?) OR (canonical_email != '' AND canonical_email = ?) LIMIT 1").get(normalized, canonEmailOtp);
+    if (existingEmailUser) {
+      return reply.code(409).send({ error: 'Bu e-posta adresiyle zaten kayıtlı bir hesap var. İkinci hesap açılamaz.' });
+    }
 
     // Anti-spam kontrolü
     const spam = await checkAntiSpam(db, {
@@ -218,6 +267,8 @@ async function authRoutes(fastify) {
       deviceId,
       deviceName,
       blockRoom = '',
+      roomCode = '',
+      bedNo = '',
       termsAccepted = false,
       kvkkAccepted = false,
       legalVersion = '2026-12-18-v1',
@@ -235,7 +286,9 @@ async function authRoutes(fastify) {
 
     const db = getDb();
     const normEmail = email.trim().toLowerCase();
-    const normPhone = phoneE164.trim();
+    const canonEmail = normalizeEmailCanonical(normEmail);
+    const normPhone = normalizePhoneCanonical(phoneE164) || phoneE164.trim();
+    const canonPhone = normalizePhoneCanonical(phoneE164);
 
     const banReason = checkDeviceOrContactBanned(db, { phoneE164: normPhone, email: normEmail, deviceId });
     if (banReason) {
@@ -279,16 +332,35 @@ async function authRoutes(fastify) {
     }
 
     const exists = db
-      .prepare('SELECT id FROM users WHERE username = ? OR email = ? OR phone_e164 = ?')
-      .get(username.trim(), normEmail, normPhone);
+      .prepare(`
+        SELECT id, username, email, phone_e164, canonical_email, canonical_phone
+        FROM users
+        WHERE LOWER(username) = LOWER(?)
+           OR LOWER(email) = LOWER(?)
+           OR (canonical_email != '' AND canonical_email = ?)
+           OR phone_e164 = ?
+           OR (canonical_phone != '' AND canonical_phone = ?)
+        LIMIT 1
+      `)
+      .get(username.trim(), normEmail, canonEmail, normPhone, canonPhone);
     if (exists) {
-      return reply.code(409).send({ error: 'Bu kullanıcı adı, e-posta veya telefon numarası zaten kayıtlı.' });
+      let msg = 'Bu kullanıcı adı, e-posta veya telefon numarası zaten kayıtlı. İkinci hesap açılamaz.';
+      if (exists.email && (exists.email.toLowerCase() === normEmail || exists.canonical_email === canonEmail)) {
+        msg = 'Bu e-posta adresiyle zaten kayıtlı bir hesap var. Aynı e-posta ile ikinci hesap açılamaz.';
+      } else if (exists.phone_e164 === normPhone || exists.canonical_phone === canonPhone) {
+        msg = 'Bu telefon numarasıyla zaten kayıtlı bir hesap var. Aynı numara ile ikinci hesap açılamaz.';
+      }
+      return reply.code(409).send({ error: msg, code: 'DUPLICATE_ACCOUNT' });
     }
 
     const reqApprovalRow = db.prepare("SELECT value FROM server_settings WHERE key = 'require_admin_approval_for_signup'").get();
     const requireApproval = Boolean(reqApprovalRow && reqApprovalRow.value === 'true');
     const approvalStatus = requireApproval ? 'PENDING' : 'APPROVED';
-    const cleanBlockRoom = String(blockRoom || '').trim().replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ\s\-\/]/g, '').slice(0, 24);
+    const rb = normalizeRoomAndBed({ roomCode, bedNo, blockRoom });
+    if (!rb.roomCode || !rb.bedNo) {
+      return reply.code(400).send({ error: 'Oda numarası (örn: A-415) ve yatak numarası (1-4 arası) zorunludur.' });
+    }
+    const cleanBlockRoom = rb.blockRoom;
 
     const now = nowIso();
     const userId = generateId('usr');
@@ -319,8 +391,10 @@ async function authRoutes(fastify) {
       now
     );
 
+    db.prepare('UPDATE users SET canonical_email = ?, canonical_phone = ?, room_code = ?, bed_no = ? WHERE id = ?').run(canonEmail, canonPhone, rb.roomCode, rb.bedNo, userId);
+
     const user = db
-      .prepare('SELECT id, username, display_name, role, custom_badge, staff_role, dorm_name, block_room, approval_status, avatar_url, theme_mode FROM users WHERE id = ?')
+      .prepare('SELECT id, username, display_name, role, custom_badge, staff_role, dorm_name, block_room, room_code, bed_no, approval_status, avatar_url, theme_mode FROM users WHERE id = ?')
       .get(userId);
 
     if (requireApproval) {
@@ -486,7 +560,7 @@ async function authRoutes(fastify) {
   });
 
   fastify.patch('/api/v1/users/me/settings', { preHandler: [verifyRequestUser] }, async (request, reply) => {
-    const { displayName, bio, blockRoom, themeMode, notifPrefs, fcmToken, newPassword, currentPassword } = request.body || {};
+    const { displayName, bio, blockRoom, roomCode, bedNo, themeMode, notifPrefs, fcmToken, newPassword, currentPassword } = request.body || {};
     const db = getDb();
     const now = nowIso();
 
@@ -501,14 +575,18 @@ async function authRoutes(fastify) {
       db.prepare('UPDATE users SET bio = ?, updated_at = ? WHERE id = ?').run(String(bio).slice(0, 180), now, request.user.id);
     }
 
-    if (blockRoom !== undefined) {
-      const cleanBr = String(blockRoom || '').trim().replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ\s\-\/]/g, '').slice(0, 24);
-      db.prepare('UPDATE users SET block_room = ?, updated_at = ? WHERE id = ?').run(cleanBr, now, request.user.id);
+    if (roomCode !== undefined || bedNo !== undefined || blockRoom !== undefined) {
+      const rb = normalizeRoomAndBed({ roomCode, bedNo, blockRoom });
+      if (!rb.roomCode || !rb.bedNo) {
+        return reply.code(400).send({ error: 'Oda numarası (örn: A-415) ve yatak numarası (1-4) zorunludur.' });
+      }
+      db.prepare('UPDATE users SET block_room = ?, room_code = ?, bed_no = ?, updated_at = ? WHERE id = ?')
+        .run(rb.blockRoom, rb.roomCode, rb.bedNo, now, request.user.id);
     }
     if (displayName) {
       db.prepare('UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?').run(String(displayName).slice(0, 50), now, request.user.id);
     }
-    if (themeMode && ['light', 'dark'].includes(themeMode)) {
+    if (themeMode && ['light', 'dark', 'system'].includes(themeMode)) {
       db.prepare('UPDATE users SET theme_mode = ?, updated_at = ? WHERE id = ?').run(themeMode, now, request.user.id);
     }
     if (notifPrefs && typeof notifPrefs === 'object') {

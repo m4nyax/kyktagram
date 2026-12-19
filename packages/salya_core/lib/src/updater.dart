@@ -5,7 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
 /// Ekosistem tek sürüm sabiti (4 APK + güncelleyici tam senkron)
-const String kSalyaAppVersion = '3.0.0';
+const String kSalyaAppVersion = '3.2.0';
 
 class SalyaUpdateInfo {
   final bool hasUpdate;

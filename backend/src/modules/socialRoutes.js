@@ -62,7 +62,8 @@ async function socialRoutes(fastify) {
     const rows = db.prepare(`
       SELECT p.*, u.username, u.display_name, u.avatar_url, u.custom_badge, u.dorm_name, u.block_room,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked_by_me,
-        EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me
+        EXISTS(SELECT 1 FROM post_saves ps WHERE ps.post_id = p.id AND ps.user_id = ?) AS saved_by_me,
+        EXISTS(SELECT 1 FROM user_follows uf WHERE uf.follower_id = ? AND uf.following_id = p.user_id) AS following_by_me
       FROM posts p
       JOIN users u ON u.id = p.user_id
       WHERE p.moderation_status IN ('PUBLISHED', 'APPROVED')
@@ -72,13 +73,14 @@ async function socialRoutes(fastify) {
         AND p.user_id NOT IN (SELECT muted_id FROM user_mutes WHERE muter_id = ?)
       ORDER BY p.created_at DESC
       LIMIT ? OFFSET ?
-    `).all(uid, uid, uid, uid, uid, limit, offset);
+    `).all(uid, uid, uid, uid, uid, uid, limit, offset);
 
     const mediaStmt = db.prepare('SELECT id, url, thumb_url, sort_order FROM post_media WHERE post_id = ? ORDER BY sort_order ASC');
     const items = rows.map((r) => ({
       ...r,
       liked_by_me: Boolean(r.liked_by_me),
       saved_by_me: Boolean(r.saved_by_me),
+      following_by_me: Boolean(r.following_by_me),
       media: mediaStmt.all(r.id),
       poll: buildPostPoll(db, r, uid),
     }));
@@ -740,6 +742,21 @@ async function socialRoutes(fastify) {
     return reply.send({ blocked: true });
   });
 
+  fastify.post('/api/v1/users/:targetId/follow', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const targetId = request.params.targetId;
+    if (targetId === request.user.id) return reply.code(400).send({ error: 'Kendinizi takip edemezsiniz.' });
+    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    if (!target) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+    const ex = db.prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?').get(request.user.id, targetId);
+    if (ex) {
+      db.prepare('DELETE FROM user_follows WHERE follower_id = ? AND following_id = ?').run(request.user.id, targetId);
+      return reply.send({ following: false });
+    }
+    db.prepare('INSERT INTO user_follows (follower_id, following_id, created_at) VALUES (?, ?, ?)').run(request.user.id, targetId, nowIso());
+    return reply.send({ following: true });
+  });
+
   fastify.post('/api/v1/users/:targetId/mute', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const { targetId } = request.params;
@@ -765,6 +782,30 @@ async function socialRoutes(fastify) {
   });
 
   // === GRUPLANMIŞ BİLDİRİMLER ===
+  fastify.get('/api/v1/me/unread-counts', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const uid = request.user.id;
+    const notifRow = db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0').get(uid);
+    let dmUnread = 0;
+    try {
+      const dmRow = db.prepare(`
+        SELECT COUNT(*) AS c
+        FROM dm_messages m
+        JOIN dm_threads t ON t.id = m.thread_id
+        WHERE (t.user_a_id = ? OR t.user_b_id = ?)
+          AND m.sender_id != ?
+          AND m.is_read = 0
+      `).get(uid, uid, uid);
+      dmUnread = dmRow ? Number(dmRow.c) : 0;
+    } catch {
+      dmUnread = 0;
+    }
+    return reply.send({
+      unreadNotifications: notifRow ? Number(notifRow.c) : 0,
+      unreadDmMessages: dmUnread,
+    });
+  });
+
   fastify.get('/api/v1/notifications', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`

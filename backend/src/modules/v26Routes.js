@@ -199,22 +199,38 @@ async function v26Routes(fastify) {
 
   fastify.post('/api/v1/admin/shuttle/schedules', { preHandler: [requireAdmin] }, async (request, reply) => {
     const db = getDb();
-    const { routeName, direction = '', times = [], note = '', sortOrder = 10, isActive = true } = request.body || {};
+    const { id: existingId, routeName, direction = '', times = [], note = '', sortOrder = 10, isActive = true } = request.body || {};
     const name = String(routeName || '').trim().slice(0, 80);
     if (!name) return reply.code(400).send({ error: 'Hat adı zorunludur.' });
-    const cleanTimes = (Array.isArray(times) ? times : String(times).split(','))
+    const cleanTimes = (Array.isArray(times) ? times : String(times || '').split(','))
       .map((t) => String(t).trim())
       .filter((t) => /^\d{2}:\d{2}$/.test(t))
       .sort();
+    const now = nowIso();
+    if (existingId) {
+      const existing = db.prepare('SELECT * FROM shuttle_routes WHERE id = ?').get(existingId);
+      if (existing) {
+        const finalTimesJson = cleanTimes.length ? JSON.stringify(cleanTimes) : existing.departure_times_json;
+        db.prepare(`
+          UPDATE shuttle_routes
+          SET route_name = ?, direction = ?, departure_times_json = ?, note = ?, is_active = ?, updated_at = ?
+          WHERE id = ?
+        `).run(name, String(direction || '').trim().slice(0, 120), finalTimesJson, String(note || '').trim().slice(0, 200), isActive ? 1 : 0, now, existing.id);
+        emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id: existing.id });
+        emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id: existing.id });
+        return reply.send({ ok: true, id: existing.id, times: cleanTimes });
+      }
+    }
     if (!cleanTimes.length) return reply.code(400).send({ error: 'En az bir geçerli HH:MM saati girin.' });
     const id = generateId('sht');
-    const now = nowIso();
+    const initSchedule = normalizeSchedule(null, cleanTimes);
     db.prepare(`
-      INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, note, is_active, sort_order, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, name, String(direction || '').trim().slice(0, 120), JSON.stringify(cleanTimes), String(note || '').trim().slice(0, 200), isActive ? 1 : 0, Number(sortOrder) || 10, now);
-    emitToAll('SHUTTLE_UPDATED', { section: 'SHUTTLE' });
-    return reply.code(201).send({ ok: true, id, times: cleanTimes });
+      INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, schedule_json, note, is_active, sort_order, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, name, String(direction || '').trim().slice(0, 120), JSON.stringify(cleanTimes), JSON.stringify(initSchedule), String(note || '').trim().slice(0, 200), isActive ? 1 : 0, Number(sortOrder) || 10, now);
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id });
+    return reply.code(201).send({ ok: true, id, times: cleanTimes, schedule: initSchedule });
   });
 
   fastify.patch('/api/v1/admin/shuttle/schedules/:id', { preHandler: [requireAdmin] }, async (request, reply) => {
@@ -240,7 +256,8 @@ async function v26Routes(fastify) {
       SET route_name = ?, direction = ?, departure_times_json = ?, note = ?, is_active = ?, updated_at = ?
       WHERE id = ?
     `).run(name, direction, timesJson, note, isActive, nowIso(), existing.id);
-    emitToAll('SHUTTLE_UPDATED', { section: 'SHUTTLE' });
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE' });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE' });
     return reply.send({ ok: true });
   });
 
@@ -249,7 +266,8 @@ async function v26Routes(fastify) {
     const existing = db.prepare('SELECT id FROM shuttle_routes WHERE id = ?').get(request.params.id);
     if (!existing) return reply.code(404).send({ error: 'Hat bulunamadı.' });
     db.prepare('DELETE FROM shuttle_routes WHERE id = ?').run(existing.id);
-    emitToAll('SHUTTLE_UPDATED', { section: 'SHUTTLE' });
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE' });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE' });
     return reply.send({ ok: true });
   });
 
@@ -301,22 +319,45 @@ async function v26Routes(fastify) {
     const db = getDb();
     const row = db.prepare('SELECT * FROM shuttle_routes WHERE id = ?').get(request.params.id);
     if (!row) return reply.code(404).send({ error: 'Hat bulunamadı.' });
-    const { schedule } = request.body || {};
+    const body = request.body || {};
     let fallbackTimes = [];
     try { fallbackTimes = JSON.parse(row.departure_times_json || '[]'); } catch {}
-    const norm = normalizeSchedule(schedule, fallbackTimes);
+    let norm;
+    if (body.dayType && Array.isArray(body.trips)) {
+      const validDay = ['WEEKDAY', 'SATURDAY', 'SUNDAY'].includes(String(body.dayType).toUpperCase())
+        ? String(body.dayType).toUpperCase()
+        : 'WEEKDAY';
+      norm = normalizeSchedule(row.schedule_json, fallbackTimes);
+      const seen = new Set();
+      const cleaned = [];
+      for (const item of body.trips) {
+        const t = String(typeof item === 'string' ? item : (item && item.time) || '').trim();
+        if (!/^\d{2}:\d{2}$/.test(t) || seen.has(t)) continue;
+        seen.add(t);
+        cleaned.push({
+          time: t,
+          active: typeof item === 'object' && item !== null && item.active !== undefined ? Boolean(item.active) : true,
+          note: typeof item === 'object' && item !== null ? String(item.note || '').trim().slice(0, 60) : '',
+        });
+      }
+      cleaned.sort((a, b) => a.time.localeCompare(b.time));
+      norm[validDay] = cleaned;
+    } else {
+      norm = normalizeSchedule(body.schedule, fallbackTimes);
+    }
     const flatTimes = norm.WEEKDAY.filter((x) => x.active).map((x) => x.time);
     db.prepare('UPDATE shuttle_routes SET schedule_json = ?, departure_times_json = ?, updated_at = ? WHERE id = ?')
       .run(JSON.stringify(norm), JSON.stringify(flatTimes.length ? flatTimes : fallbackTimes), nowIso(), row.id);
-    emitToAll('SHUTTLE_UPDATED', { id: row.id });
-    return reply.send({ ok: true, id: row.id, schedule: norm });
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id: row.id });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id: row.id });
+    return reply.send({ ok: true, id: row.id, schedule: norm, times: flatTimes });
   });
 
   fastify.post('/api/v1/admin/shuttle/schedules/:id/generate', { preHandler: [requireAdmin] }, async (request, reply) => {
     const db = getDb();
     const row = db.prepare('SELECT * FROM shuttle_routes WHERE id = ?').get(request.params.id);
     if (!row) return reply.code(404).send({ error: 'Hat bulunamadı.' });
-    const { dayType = 'WEEKDAY', startTime = '08:00', endTime = '22:00', intervalMin = 30, note = '', replace = false } = request.body || {};
+    const { dayType = 'WEEKDAY', startTime = '08:00', endTime = '22:00', intervalMin, intervalMinutes, note = '', replace = false } = request.body || {};
     const validDay = ['WEEKDAY', 'SATURDAY', 'SUNDAY'].includes(String(dayType).toUpperCase()) ? String(dayType).toUpperCase() : 'WEEKDAY';
     const parseMin = (hhmm) => {
       const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
@@ -327,7 +368,7 @@ async function v26Routes(fastify) {
     };
     const sMin = parseMin(startTime);
     const eMin = parseMin(endTime);
-    const step = Math.max(5, Math.min(240, Number(intervalMin) || 30));
+    const step = Math.max(5, Math.min(240, Number(intervalMinutes ?? intervalMin) || 30));
     if (sMin === null || eMin === null || eMin < sMin) {
       return reply.code(400).send({ error: 'Geçerli başlangıç ve bitiş saati (HH:MM) girin.' });
     }
@@ -351,7 +392,8 @@ async function v26Routes(fastify) {
     const flatTimes = norm.WEEKDAY.filter((x) => x.active).map((x) => x.time);
     db.prepare('UPDATE shuttle_routes SET schedule_json = ?, departure_times_json = ?, updated_at = ? WHERE id = ?')
       .run(JSON.stringify(norm), JSON.stringify(flatTimes.length ? flatTimes : fallbackTimes), nowIso(), row.id);
-    emitToAll('SHUTTLE_UPDATED', { id: row.id });
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id: row.id });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id: row.id });
     return reply.send({ ok: true, id: row.id, dayType: validDay, count: generated.length, schedule: norm });
   });
 

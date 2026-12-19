@@ -1,3 +1,10 @@
+function ensureColumn(db, table, col, ddl) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+  }
+}
+
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
@@ -350,6 +357,13 @@ CREATE TABLE IF NOT EXISTS user_blocks (
   blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
   PRIMARY KEY (blocker_id, blocked_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_follows (
+  follower_id TEXT NOT NULL,
+  following_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (follower_id, following_id)
 );
 
 CREATE TABLE IF NOT EXISTS user_mutes (
@@ -839,6 +853,70 @@ function initDatabase(customDbPath = null) {
   runMigrations(db);
   seedInitialData(db);
   dbInstance = db;
+
+  // === v3.2.0 MIGRATIONS: Çamaşırhane QR/Kod + Yedek Yarışı + Anti-Suistimal + Duyuru Öncelik + Tekil E-posta/Telefon ===
+  ensureColumn(db, 'laundry_bookings', 'checkin_code', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'laundry_bookings', 'checkin_secret', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'laundry_bookings', 'checked_in_at', 'TEXT');
+  ensureColumn(db, 'laundry_bookings', 'checked_in_by', 'TEXT');
+  ensureColumn(db, 'laundry_bookings', 'checkin_method', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'laundry_bookings', 'started_at', 'TEXT');
+  ensureColumn(db, 'laundry_bookings', 'ends_at', 'TEXT');
+  ensureColumn(db, 'laundry_bookings', 'from_waitlist', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'laundry_bookings', 'claimed_at', 'TEXT');
+  ensureColumn(db, 'laundry_bookings', 'device_fingerprint', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'laundry_bookings', 'notified_10m_before', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'laundry_bookings', 'notified_5m_before', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'laundry_bookings', 'rejection_reason', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'dorm_announcements', 'priority', "TEXT NOT NULL DEFAULT 'NORMAL'");
+  ensureColumn(db, 'users', 'canonical_email', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'users', 'room_code', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'users', 'bed_no', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'users', 'canonical_phone', "TEXT NOT NULL DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS laundry_weekly_penalties (
+      week_key TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      mode TEXT NOT NULL CHECK (mode IN ('WAITLIST_ONLY', 'BLOCKED_WEEK')),
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (week_key, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS laundry_waitlist_offers (
+      id TEXT PRIMARY KEY,
+      machine_id TEXT NOT NULL,
+      machine_label TEXT NOT NULL DEFAULT '',
+      booking_date TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'WASH',
+      status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLAIMED', 'EXPIRED')),
+      claimed_by_user_id TEXT,
+      claimed_booking_id TEXT,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS laundry_abuse_logs (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT,
+      user_id TEXT,
+      staff_id TEXT,
+      staff_name TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL,
+      device_fingerprint TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_lnd_bookings_code ON laundry_bookings(checkin_code);
+    CREATE INDEX IF NOT EXISTS idx_lnd_offers_status ON laundry_waitlist_offers(status, booking_date);
+    CREATE INDEX IF NOT EXISTS idx_users_canonical_email ON users(canonical_email);
+    CREATE INDEX IF NOT EXISTS idx_users_canonical_phone ON users(canonical_phone);
+  `);
+
   return db;
 }
 
@@ -1015,6 +1093,8 @@ function seedInitialData(db) {
     );
   `);
   safeAlter(db, 'ALTER TABLE posts ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0');
+  safeAlter(db, "ALTER TABLE dorm_announcements ADD COLUMN expires_at TEXT DEFAULT ''");
+  safeAlter(db, "ALTER TABLE dorm_polls ADD COLUMN expires_at TEXT DEFAULT ''");
   safeAlter(db, 'ALTER TABLE event_participants ADD COLUMN decided_by TEXT');
   safeAlter(db, 'ALTER TABLE event_participants ADD COLUMN decided_by_name TEXT');
   safeAlter(db, "ALTER TABLE events_gel ADD COLUMN decided_by_name TEXT DEFAULT ''");

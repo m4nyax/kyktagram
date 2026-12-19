@@ -6,6 +6,55 @@ const { getTurkeyDateKey, nowIso } = require('../utils/time');
 const { notifyUser } = require('../services/fcm');
 const { emitToAll } = require('../services/realtime');
 
+function normalizeShuttleSchedule(rawJson, fallbackTimesJson = '[]') {
+  let fallbackTimes = [];
+  try {
+    const parsed = JSON.parse(fallbackTimesJson || '[]');
+    if (Array.isArray(parsed)) fallbackTimes = parsed.map((t) => String(t).trim()).filter(Boolean);
+  } catch (_) {}
+
+  const makeEntry = (item) => {
+    if (typeof item === 'string') return { time: item.trim(), active: true, note: '' };
+    if (item && typeof item === 'object' && item.time) {
+      return { time: String(item.time).trim(), active: item.active !== false, note: String(item.note || '').trim() };
+    }
+    return null;
+  };
+
+  let parsed = {};
+  try {
+    parsed = JSON.parse(rawJson || '{}') || {};
+  } catch (_) {
+    parsed = {};
+  }
+
+  const pick = (up, low) => {
+    const arr = Array.isArray(parsed[up]) ? parsed[up] : (Array.isArray(parsed[low]) ? parsed[low] : null);
+    if (!arr) return null;
+    return arr.map(makeEntry).filter((x) => x && /^\d{2}:\d{2}$/.test(x.time)).sort((a, b) => a.time.localeCompare(b.time));
+  };
+
+  const weekday = pick('WEEKDAY', 'weekday') || fallbackTimes.map((t) => ({ time: t, active: true, note: '' }));
+  const saturday = pick('SATURDAY', 'saturday') || [...weekday];
+  const sunday = pick('SUNDAY', 'sunday') || [...weekday];
+  return { WEEKDAY: weekday, SATURDAY: saturday, SUNDAY: sunday };
+}
+
+function generateIntervalTrips(startTime, endTime, intervalMin, note = '') {
+  const [sh, sm] = String(startTime || '07:30').split(':').map(Number);
+  const [eh, em] = String(endTime || '23:00').split(':').map(Number);
+  const step = Math.max(5, Math.min(240, Number(intervalMin) || 30));
+  const start = (Number.isFinite(sh) ? sh : 7) * 60 + (Number.isFinite(sm) ? sm : 30);
+  const end = (Number.isFinite(eh) ? eh : 23) * 60 + (Number.isFinite(em) ? em : 0);
+  const list = [];
+  for (let m = start; m <= end; m += step) {
+    const hh = String(Math.floor(m / 60) % 24).padStart(2, '0');
+    const mm = String(m % 60).padStart(2, '0');
+    list.push({ time: `${hh}:${mm}`, active: true, note: String(note || '').trim() });
+  }
+  return list;
+}
+
 async function verifyDormAdmin(request, reply) {
   const auth = request.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
@@ -74,6 +123,82 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ user: request.user });
   });
 
+  // 0. Üye Listesi ve Detay Erişimi (PanelTagram ile birebir tam görünüm)
+  fastify.get('/api/v1/idare/users', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const q = String(request.query?.q || '').trim().toLowerCase();
+    const status = String(request.query?.status || '').trim().toUpperCase();
+    const role = String(request.query?.role || '').trim().toUpperCase();
+    const limit = Math.min(500, Math.max(10, Number(request.query?.limit) || 200));
+
+    const where = ['1=1'];
+    const params = [];
+    if (q) {
+      where.push("(LOWER(u.username) LIKE ? OR LOWER(u.display_name) LIKE ? OR LOWER(COALESCE(u.email, '')) LIKE ? OR LOWER(COALESCE(u.phone_e164, '')) LIKE ? OR LOWER(COALESCE(u.block_room, '')) LIKE ?)");
+      const like = `%${q}%`;
+      params.push(like, like, like, like, like);
+    }
+    if (status && ['ACTIVE', 'BANNED', 'SUSPENDED', 'PENDING'].includes(status)) {
+      where.push('u.status = ?');
+      params.push(status);
+    }
+    if (role && ['STUDENT', 'MODERATOR', 'SUPER_ADMIN'].includes(role)) {
+      where.push('u.role = ?');
+      params.push(role);
+    }
+
+    const items = db.prepare(`
+      SELECT
+        u.id, u.username, u.display_name, u.email, u.phone_e164 AS phone, u.block_room,
+        u.dorm_name AS department, u.bio, u.avatar_url, u.role, u.staff_role, u.custom_badge,
+        u.status, u.ban_reason, u.warning_count, u.created_at, u.updated_at,
+        (SELECT COUNT(*) FROM posts p WHERE p.user_id = u.id) AS post_count,
+        (SELECT COUNT(*) FROM maintenance_tickets t WHERE t.user_id = u.id) AS ticket_count,
+        (SELECT COUNT(*) FROM laundry_bookings lb WHERE lb.user_id = u.id) AS laundry_count
+      FROM users u
+      WHERE ${where.join(' AND ')}
+      ORDER BY u.created_at DESC
+      LIMIT ?
+    `).all(...params, limit);
+
+    const total = db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0;
+    const activeCount = db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'ACTIVE'").get()?.c || 0;
+    return reply.send({ items, total, activeCount });
+  });
+
+  fastify.get('/api/v1/idare/users/:userId', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const u = db.prepare(`
+      SELECT
+        u.id, u.username, u.display_name, u.email, u.phone_e164 AS phone, u.block_room,
+        u.dorm_name AS department, u.bio, u.avatar_url, u.role, u.staff_role, u.custom_badge,
+        u.status, u.ban_reason, u.warning_count, u.created_at, u.updated_at
+      FROM users u
+      WHERE u.id = ?
+    `).get(request.params.userId);
+    if (!u) return reply.code(404).send({ error: 'Üye bulunamadı.' });
+
+    const stats = {
+      posts: db.prepare('SELECT COUNT(*) AS c FROM posts WHERE user_id = ?').get(u.id)?.c || 0,
+      comments: db.prepare('SELECT COUNT(*) AS c FROM post_comments WHERE user_id = ?').get(u.id)?.c || 0,
+      tickets: db.prepare('SELECT COUNT(*) AS c FROM maintenance_tickets WHERE user_id = ?').get(u.id)?.c || 0,
+      laundryBookings: db.prepare('SELECT COUNT(*) AS c FROM laundry_bookings WHERE user_id = ?').get(u.id)?.c || 0,
+      pollVotes: db.prepare('SELECT COUNT(*) AS c FROM dorm_poll_votes WHERE user_id = ?').get(u.id)?.c || 0,
+    };
+    const recentTickets = db.prepare(`
+      SELECT id, room_no, category, title, status, created_at
+      FROM maintenance_tickets WHERE user_id = ? ORDER BY created_at DESC LIMIT 5
+    `).all(u.id);
+    const recentLaundry = db.prepare(`
+      SELECT lb.id, lb.booking_date, lb.start_time, lb.kind, lb.status, m.label AS machine_label
+      FROM laundry_bookings lb
+      LEFT JOIN laundry_machines m ON m.id = lb.machine_id
+      WHERE lb.user_id = ? ORDER BY lb.booking_date DESC, lb.start_time DESC LIMIT 5
+    `).all(u.id);
+
+    return reply.send({ user: u, stats, recentTickets, recentLaundry });
+  });
+
   // 1. Günlük Yemek Menüsü Yönetimi
   fastify.get('/api/v1/idare/menu', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
@@ -108,11 +233,11 @@ async function dormAdminRoutes(fastify) {
         updated_by = excluded.updated_by,
         updated_at = excluded.updated_at
     `).run(date, JSON.stringify(bf), JSON.stringify(dn), String(breakfastKcal), String(dinnerKcal), request.user.id, now);
-    emitToAll('MENU_UPDATED', { menuDate: date });
+    emitToAll({ type: 'MENU_UPDATED', menuDate: date });
     return reply.send({ ok: true, menuDate: date, breakfast: bf, dinner: dn });
   });
 
-  // 2. Yemekhane Memnuniyet & Puan Raporu (anonim özet)
+  // 2. Yemekhane Memnuniyet & Puan Raporu + Son Yorumlar
   fastify.get('/api/v1/idare/menu/ratings', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`
@@ -122,41 +247,156 @@ async function dormAdminRoutes(fastify) {
       ORDER BY menu_date DESC
       LIMIT 14
     `).all();
-    return reply.send({ items: rows });
+    let comments = [];
+    try {
+      comments = db.prepare(`
+        SELECT mc.id, mc.menu_date, mc.body, mc.created_at, u.username, u.display_name
+        FROM menu_comments mc
+        LEFT JOIN users u ON u.id = mc.user_id
+        ORDER BY mc.created_at DESC
+        LIMIT 30
+      `).all();
+    } catch (_) {}
+    return reply.send({ items: rows, comments });
   });
 
-  // 3. Resmi Yurt Duyuruları
+  // 3. Resmi Yurt Duyuruları (Sabitleme, Bitiş Tarihi, Anlık Push, Düzenleme, Silme)
   fastify.get('/api/v1/idare/announcements', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
+    const now = nowIso();
     const rows = db.prepare(`
       SELECT a.*, (SELECT COUNT(*) FROM announcement_reads r WHERE r.announcement_id = a.id) AS read_count
       FROM dorm_announcements a
       ORDER BY a.is_pinned DESC, a.created_at DESC
-      LIMIT 50
+      LIMIT 60
     `).all();
-    return reply.send({ items: rows });
+    return reply.send({
+      items: rows.map((r) => ({
+        ...r,
+        isExpired: Boolean(r.expires_at && r.expires_at <= now),
+      })),
+    });
   });
 
   fastify.post('/api/v1/idare/announcements', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
-    const { title, body, isPinned = true, priority = 'NORMAL' } = request.body || {};
+    const { title, body, isPinned = true, priority = 'NORMAL', expiresAt = '', sendPush = false } = request.body || {};
     if (!title || !body) return reply.code(400).send({ error: 'Başlık ve içerik zorunludur.' });
-    const cleanPriority = String(priority || 'NORMAL').toUpperCase() === 'URGENT' ? 'URGENT' : 'NORMAL';
+    const rawPri = String(priority || 'NORMAL').toUpperCase();
+    const cleanPriority = ['URGENT', 'IMPORTANT', 'NORMAL'].includes(rawPri) ? rawPri : 'NORMAL';
+    const cleanExpires = String(expiresAt || '').trim();
     const id = generateId('ann');
     const now = nowIso();
     db.prepare(`
-      INSERT INTO dorm_announcements (id, title, body, priority, is_pinned, is_active, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-    `).run(id, String(title).trim(), String(body).trim(), cleanPriority, isPinned ? 1 : 0, request.user.id, now);
-    emitToAll('ANNOUNCEMENT_UPDATED', { id });
-    return reply.code(201).send({ ok: true, id });
+      INSERT INTO dorm_announcements (id, title, body, priority, is_pinned, is_active, expires_at, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+    `).run(id, String(title).trim(), String(body).trim(), cleanPriority, isPinned ? 1 : 0, cleanExpires, request.user.id, now);
+
+    let pushSent = 0;
+    if (sendPush) {
+      const students = db.prepare("SELECT id FROM users WHERE role = 'STUDENT' AND status = 'ACTIVE'").all();
+      for (const s of students) {
+        try {
+          await notifyUser(db, {
+            userId: s.id,
+            type: 'DORM_ANNOUNCEMENT',
+            groupKey: `ann:${id}`,
+            title: isPinned ? `Sabit Duyuru: ${String(title).trim()}` : String(title).trim(),
+            body: String(body).trim().slice(0, 160),
+            entityType: 'ANNOUNCEMENT',
+            entityId: id,
+          });
+          pushSent += 1;
+        } catch (_) {}
+      }
+    }
+
+    emitToAll({ type: 'ANNOUNCEMENT_UPDATED', id });
+    emitToAll({ type: 'V3_UPDATED', section: 'ANNOUNCEMENTS', id });
+    return reply.code(201).send({ ok: true, id, pushSent });
+  });
+
+  fastify.patch('/api/v1/idare/announcements/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM dorm_announcements WHERE id = ?').get(request.params.id);
+    if (!existing) return reply.code(404).send({ error: 'Duyuru bulunamadı.' });
+    const b = request.body || {};
+    const title = b.title !== undefined ? String(b.title).trim() : existing.title;
+    const body = b.body !== undefined ? String(b.body).trim() : existing.body;
+    const rawPri = String(b.priority || 'NORMAL').toUpperCase();
+    const priority = b.priority !== undefined ? (['URGENT', 'IMPORTANT', 'NORMAL'].includes(rawPri) ? rawPri : 'NORMAL') : existing.priority;
+    const isPinned = b.isPinned !== undefined ? (b.isPinned ? 1 : 0) : existing.is_pinned;
+    const isActive = b.isActive !== undefined ? (b.isActive ? 1 : 0) : existing.is_active;
+    const expiresAt = b.expiresAt !== undefined ? String(b.expiresAt || '').trim() : (existing.expires_at || '');
+    if (!title || !body) return reply.code(400).send({ error: 'Başlık ve içerik boş bırakılamaz.' });
+    db.prepare(`
+      UPDATE dorm_announcements
+      SET title = ?, body = ?, priority = ?, is_pinned = ?, is_active = ?, expires_at = ?
+      WHERE id = ?
+    `).run(title, body, priority, isPinned, isActive, expiresAt, existing.id);
+    emitToAll({ type: 'ANNOUNCEMENT_UPDATED', id: existing.id });
+    emitToAll({ type: 'V3_UPDATED', section: 'ANNOUNCEMENTS', id: existing.id });
+    return reply.send({ ok: true, id: existing.id, isPinned: Boolean(isPinned), isActive: Boolean(isActive) });
   });
 
   fastify.delete('/api/v1/idare/announcements/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     db.prepare('DELETE FROM dorm_announcements WHERE id = ?').run(request.params.id);
-    emitToAll('ANNOUNCEMENT_UPDATED', { id: request.params.id });
+    emitToAll({ type: 'ANNOUNCEMENT_UPDATED', id: request.params.id });
+    emitToAll({ type: 'V3_UPDATED', section: 'ANNOUNCEMENTS', id: request.params.id });
     return reply.send({ ok: true });
+  });
+
+  // 3B. Haftalık Yurt Özet Raporu & Çamaşırhane Usulsüzlük Kayıtları
+  fastify.get('/api/v1/idare/weekly-report', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const sinceIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const menuStats = db.prepare(`
+      SELECT COUNT(*) AS rating_count, COALESCE(AVG(rating), 0) AS avg_rating
+      FROM menu_ratings
+      WHERE created_at >= ?
+    `).get(sinceIso);
+    const menuCommentsCount = db.prepare('SELECT COUNT(*) AS c FROM menu_comments WHERE created_at >= ?').get(sinceIso);
+    const ticketRows = db.prepare(`
+      SELECT status, COUNT(*) AS c FROM maintenance_tickets WHERE created_at >= ? GROUP BY status
+    `).all(sinceIso);
+    const tickets = { OPEN: 0, IN_PROGRESS: 0, RESOLVED: 0 };
+    for (const r of ticketRows) tickets[r.status] = Number(r.c);
+
+    const laundryTotal = db.prepare('SELECT COUNT(*) AS c FROM laundry_bookings WHERE created_at >= ?').get(sinceIso);
+    const laundryNoShow = db.prepare("SELECT COUNT(*) AS c FROM laundry_bookings WHERE status = 'NO_SHOW' AND created_at >= ?").get(sinceIso);
+    const abuseCount = db.prepare('SELECT COUNT(*) AS c FROM laundry_abuse_logs WHERE created_at >= ?').get(sinceIso);
+    const activePolls = db.prepare('SELECT COUNT(*) AS c FROM dorm_polls WHERE is_active = 1').get();
+    const totalUsers = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'STUDENT' AND status = 'ACTIVE'").get();
+
+    return reply.send({
+      periodDays: 7,
+      menu: {
+        avgRating: Number((menuStats?.avg_rating || 0).toFixed(2)),
+        ratingCount: Number(menuStats?.rating_count || 0),
+        commentCount: Number(menuCommentsCount?.c || 0),
+      },
+      tickets,
+      laundry: {
+        totalBookings: Number(laundryTotal?.c || 0),
+        noShows: Number(laundryNoShow?.c || 0),
+        abuseLogs: Number(abuseCount?.c || 0),
+      },
+      activePolls: Number(activePolls?.c || 0),
+      totalStudents: Number(totalUsers?.c || 0),
+    });
+  });
+
+  fastify.get('/api/v1/idare/laundry/abuse-logs', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT l.*, u.username, u.display_name, u.block_room
+      FROM laundry_abuse_logs l
+      LEFT JOIN users u ON u.id = l.user_id
+      ORDER BY l.created_at DESC
+      LIMIT 60
+    `).all();
+    return reply.send({ items: rows });
   });
 
   // 4. Öğrenci Arıza Bildirimleri
@@ -193,7 +433,7 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ ok: true });
   });
 
-  // 5. Öğrenci Talep / Öneri Kutusu (telefon/e-posta gizli)
+  // 5. Öğrenci Talep / Öneri Kutusu
   fastify.get('/api/v1/idare/feedback', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`
@@ -225,18 +465,18 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ ok: true });
   });
 
-  // 6. Çamaşırhane Genel Doluluk & Rapor Görünümü (salt izleme)
+  // 6. Çamaşırhane Genel Doluluk & Rapor Görünümü
   fastify.get('/api/v1/idare/laundry/report', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     const today = getTurkeyDateKey();
     const todayTotal = db.prepare('SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ?').get(today)?.c || 0;
     const todayCompleted = db.prepare("SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ? AND status = 'COMPLETED'").get(today)?.c || 0;
     const todayNoShow = db.prepare("SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ? AND status = 'NO_SHOW'").get(today)?.c || 0;
-    const machines = db.prepare('SELECT id, label, kind, status FROM laundry_machines ORDER BY kind, label').all();
+    const machines = db.prepare('SELECT id, machine_no, label, kind, status, is_out_of_order FROM laundry_machines ORDER BY kind DESC, machine_no ASC').all();
     return reply.send({ date: today, todayTotal, todayCompleted, todayNoShow, machines });
   });
 
-  // 7. Unutulan Eşya Takibi (salt görüntüleme)
+  // 7. Unutulan Eşya Takibi
   fastify.get('/api/v1/idare/lost-items', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`
@@ -248,23 +488,28 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ items: rows });
   });
 
-  // 8. Yurt Anketleri
+  // 8. Yurt Anketleri (Bitiş Süresi, Push, Anlık Oy & Yüzde)
   fastify.get('/api/v1/idare/polls', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
-    const polls = db.prepare('SELECT * FROM dorm_polls ORDER BY created_at DESC LIMIT 30').all();
+    const now = nowIso();
+    const polls = db.prepare('SELECT * FROM dorm_polls ORDER BY created_at DESC LIMIT 40').all();
     const voteStmt = db.prepare('SELECT option_index, COUNT(*) AS c FROM dorm_poll_votes WHERE poll_id = ? GROUP BY option_index');
     return reply.send({
       items: polls.map((p) => {
         const opts = JSON.parse(p.options_json || '[]');
         const counts = new Map(voteStmt.all(p.id).map((r) => [r.option_index, r.c]));
         const total = [...counts.values()].reduce((a, b) => a + b, 0);
+        const isExpired = Boolean(p.expires_at && p.expires_at <= now);
         return {
           id: p.id,
           question: p.question,
-          isActive: p.is_active === 1,
+          isActive: p.is_active === 1 && !isExpired,
+          isExpired,
+          expiresAt: p.expires_at || '',
           totalVotes: total,
           createdAt: p.created_at,
           options: opts.map((text, idx) => ({
+            index: idx,
             text,
             votes: counts.get(idx) || 0,
             percent: total > 0 ? Math.round(((counts.get(idx) || 0) * 100) / total) : 0,
@@ -276,63 +521,234 @@ async function dormAdminRoutes(fastify) {
 
   fastify.post('/api/v1/idare/polls', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
-    const { question, options } = request.body || {};
-    const opts = Array.isArray(options) ? options.map((o) => String(o).trim()).filter(Boolean) : [];
+    const { question, options, expiresAt = '', durationHours, sendPush = false } = request.body || {};
+    const opts = Array.isArray(options)
+      ? options.map((o) => String(o).trim()).filter(Boolean)
+      : String(options || '').split('\n').map((o) => o.trim()).filter(Boolean);
     if (!question || opts.length < 2) {
       return reply.code(400).send({ error: 'Anket sorusu ve en az 2 seçenek gereklidir.' });
     }
+    let finalExpires = String(expiresAt || '').trim();
+    if (!finalExpires && Number(durationHours) > 0) {
+      finalExpires = new Date(Date.now() + Number(durationHours) * 3600 * 1000).toISOString();
+    }
     const id = generateId('poll');
     db.prepare(`
-      INSERT INTO dorm_polls (id, question, options_json, is_active, created_by, created_at)
-      VALUES (?, ?, ?, 1, ?, ?)
-    `).run(id, String(question).trim(), JSON.stringify(opts), request.user.id, nowIso());
-    emitToAll('V3_UPDATED', { section: 'POLLS' });
-    return reply.code(201).send({ ok: true, id });
+      INSERT INTO dorm_polls (id, question, options_json, is_active, expires_at, created_by, created_at)
+      VALUES (?, ?, ?, 1, ?, ?, ?)
+    `).run(id, String(question).trim(), JSON.stringify(opts), finalExpires, request.user.id, nowIso());
+
+    let pushSent = 0;
+    if (sendPush) {
+      const students = db.prepare("SELECT id FROM users WHERE role = 'STUDENT' AND status = 'ACTIVE'").all();
+      for (const s of students) {
+        try {
+          await notifyUser(db, {
+            userId: s.id,
+            type: 'DORM_POLL',
+            groupKey: `poll:${id}`,
+            title: 'Yeni Yurt Anketi',
+            body: String(question).trim().slice(0, 150),
+            entityType: 'POLL',
+            entityId: id,
+          });
+          pushSent += 1;
+        } catch (_) {}
+      }
+    }
+
+    emitToAll({ type: 'V3_UPDATED', section: 'POLLS', id });
+    return reply.code(201).send({ ok: true, id, expiresAt: finalExpires, pushSent });
+  });
+
+  fastify.patch('/api/v1/idare/polls/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM dorm_polls WHERE id = ?').get(request.params.id);
+    if (!existing) return reply.code(404).send({ error: 'Anket bulunamadı.' });
+    const b = request.body || {};
+    const isActive = b.isActive !== undefined ? (b.isActive ? 1 : 0) : existing.is_active;
+    const expiresAt = b.expiresAt !== undefined ? String(b.expiresAt || '').trim() : (existing.expires_at || '');
+    db.prepare('UPDATE dorm_polls SET is_active = ?, expires_at = ? WHERE id = ?').run(isActive, expiresAt, existing.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'POLLS', id: existing.id });
+    return reply.send({ ok: true, id: existing.id, isActive: Boolean(isActive), expiresAt });
   });
 
   fastify.delete('/api/v1/idare/polls/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     db.prepare('DELETE FROM dorm_polls WHERE id = ?').run(request.params.id);
-    emitToAll('V3_UPDATED', { section: 'POLLS' });
+    emitToAll({ type: 'V3_UPDATED', section: 'POLLS', id: request.params.id });
     return reply.send({ ok: true });
   });
 
-  // 9. Dolmuş / Kampüs Ring Saatleri Yönetimi
+  // 9. Dolmuş / Kampüs Ring Saatleri Yönetimi (Tam CRUD + Toplu Periyot + Anlık WS)
   fastify.get('/api/v1/idare/shuttle', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare('SELECT * FROM shuttle_routes ORDER BY sort_order ASC, id ASC').all();
     return reply.send({
-      items: rows.map((r) => ({
-        id: r.id,
-        routeName: r.route_name,
-        direction: r.direction,
-        times: JSON.parse(r.departure_times_json || '[]'),
-        note: r.note || '',
-        isActive: r.is_active === 1,
-      })),
+      items: rows.map((r) => {
+        const schedule = normalizeShuttleSchedule(r.schedule_json, r.departure_times_json);
+        return {
+          id: r.id,
+          routeName: r.route_name,
+          direction: r.direction,
+          times: schedule.WEEKDAY.filter((t) => t.active).map((t) => t.time),
+          schedule,
+          note: r.note || '',
+          isActive: r.is_active === 1,
+          updatedAt: r.updated_at,
+        };
+      }),
     });
   });
 
   fastify.post('/api/v1/idare/shuttle', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
-    const { routeName, direction = '', times = [], note = '' } = request.body || {};
+    const { id: existingId, routeName, direction = '', times = [], schedule: incomingSchedule, note = '', isActive = true } = request.body || {};
     if (!routeName) return reply.code(400).send({ error: 'Hat adı zorunludur.' });
     const cleanTimes = Array.isArray(times)
-      ? times.map((t) => String(t).trim()).filter(Boolean)
-      : String(times || '').split(',').map((t) => t.trim()).filter(Boolean);
+      ? times.map((t) => String(t).trim()).filter((t) => /^\d{2}:\d{2}$/.test(t))
+      : String(times || '').split(/[\s,;]+/).map((t) => t.trim()).filter((t) => /^\d{2}:\d{2}$/.test(t));
+
+    const schedule = incomingSchedule
+      ? normalizeShuttleSchedule(JSON.stringify(incomingSchedule), JSON.stringify(cleanTimes))
+      : {
+          WEEKDAY: cleanTimes.map((t) => ({ time: t, active: true, note: '' })),
+          SATURDAY: cleanTimes.map((t) => ({ time: t, active: true, note: '' })),
+          SUNDAY: cleanTimes.map((t) => ({ time: t, active: true, note: '' })),
+        };
+    const depTimes = schedule.WEEKDAY.filter((t) => t.active).map((t) => t.time);
+    const now = nowIso();
+
+    if (existingId) {
+      const ex = db.prepare('SELECT id FROM shuttle_routes WHERE id = ?').get(existingId);
+      if (ex) {
+        db.prepare(`
+          UPDATE shuttle_routes
+          SET route_name = ?, direction = ?, departure_times_json = ?, schedule_json = ?, note = ?, is_active = ?, updated_at = ?
+          WHERE id = ?
+        `).run(String(routeName).trim(), String(direction).trim(), JSON.stringify(depTimes), JSON.stringify(schedule), String(note).trim(), isActive ? 1 : 0, now, ex.id);
+        emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id: ex.id });
+        emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id: ex.id });
+        return reply.send({ ok: true, id: ex.id, updated: true });
+      }
+    }
+
     const id = generateId('shut');
     db.prepare(`
-      INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, note, is_active, sort_order, updated_at)
-      VALUES (?, ?, ?, ?, ?, 1, 10, ?)
-    `).run(id, String(routeName).trim(), String(direction).trim(), JSON.stringify(cleanTimes), String(note).trim(), nowIso());
-    emitToAll('SHUTTLE_UPDATED', { id });
+      INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, schedule_json, note, is_active, sort_order, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 10, ?)
+    `).run(id, String(routeName).trim(), String(direction).trim(), JSON.stringify(depTimes), JSON.stringify(schedule), String(note).trim(), isActive ? 1 : 0, now);
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id });
     return reply.code(201).send({ ok: true, id });
+  });
+
+  fastify.patch('/api/v1/idare/shuttle/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM shuttle_routes WHERE id = ?').get(request.params.id);
+    if (!existing) return reply.code(404).send({ error: 'Otobüs hattı bulunamadı.' });
+    const b = request.body || {};
+    const routeName = b.routeName !== undefined ? String(b.routeName).trim() : existing.route_name;
+    const direction = b.direction !== undefined ? String(b.direction).trim() : existing.direction;
+    const note = b.note !== undefined ? String(b.note).trim() : existing.note;
+    const isActive = b.isActive !== undefined ? (b.isActive ? 1 : 0) : existing.is_active;
+
+    let schedule = normalizeShuttleSchedule(existing.schedule_json, existing.departure_times_json);
+    if (b.schedule) {
+      schedule = normalizeShuttleSchedule(JSON.stringify(b.schedule), existing.departure_times_json);
+    } else if (b.dayType && Array.isArray(b.trips)) {
+      const dk = ['WEEKDAY', 'SATURDAY', 'SUNDAY'].includes(String(b.dayType).toUpperCase()) ? String(b.dayType).toUpperCase() : 'WEEKDAY';
+      schedule[dk] = b.trips
+        .map((t) => (typeof t === 'string' ? { time: t.trim(), active: true, note: '' } : { time: String(t.time || '').trim(), active: t.active !== false, note: String(t.note || '').trim() }))
+        .filter((t) => /^\d{2}:\d{2}$/.test(t.time))
+        .sort((a, c) => a.time.localeCompare(c.time));
+    } else if (b.times !== undefined) {
+      const cleanTimes = Array.isArray(b.times)
+        ? b.times.map((t) => String(t).trim()).filter((t) => /^\d{2}:\d{2}$/.test(t))
+        : String(b.times || '').split(/[\s,;]+/).map((t) => t.trim()).filter((t) => /^\d{2}:\d{2}$/.test(t));
+      const dk = ['WEEKDAY', 'SATURDAY', 'SUNDAY'].includes(String(b.dayType || '').toUpperCase()) ? String(b.dayType).toUpperCase() : 'WEEKDAY';
+      schedule[dk] = cleanTimes.map((t) => ({ time: t, active: true, note: '' }));
+    }
+
+    const depTimes = schedule.WEEKDAY.filter((t) => t.active).map((t) => t.time);
+    db.prepare(`
+      UPDATE shuttle_routes
+      SET route_name = ?, direction = ?, departure_times_json = ?, schedule_json = ?, note = ?, is_active = ?, updated_at = ?
+      WHERE id = ?
+    `).run(routeName, direction, JSON.stringify(depTimes), JSON.stringify(schedule), note, isActive, nowIso(), existing.id);
+
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id: existing.id });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id: existing.id });
+    return reply.send({ ok: true, id: existing.id, schedule });
+  });
+
+  fastify.post('/api/v1/idare/shuttle/:id/generate', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM shuttle_routes WHERE id = ?').get(request.params.id);
+    if (!existing) return reply.code(404).send({ error: 'Otobüs hattı bulunamadı.' });
+    const b = request.body || {};
+    const dk = ['WEEKDAY', 'SATURDAY', 'SUNDAY'].includes(String(b.dayType || 'WEEKDAY').toUpperCase())
+      ? String(b.dayType || 'WEEKDAY').toUpperCase()
+      : 'WEEKDAY';
+    const interval = b.intervalMin ?? b.intervalMinutes ?? 30;
+    const generated = generateIntervalTrips(b.startTime || '07:30', b.endTime || '23:00', interval, b.note || '');
+    const schedule = normalizeShuttleSchedule(existing.schedule_json, existing.departure_times_json);
+    schedule[dk] = generated;
+    const depTimes = schedule.WEEKDAY.filter((t) => t.active).map((t) => t.time);
+    db.prepare('UPDATE shuttle_routes SET departure_times_json = ?, schedule_json = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(depTimes), JSON.stringify(schedule), nowIso(), existing.id);
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id: existing.id });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id: existing.id });
+    return reply.send({ ok: true, generatedCount: generated.length, dayType: dk, schedule });
   });
 
   fastify.delete('/api/v1/idare/shuttle/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     db.prepare('DELETE FROM shuttle_routes WHERE id = ?').run(request.params.id);
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', id: request.params.id });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', id: request.params.id });
     return reply.send({ ok: true });
+  });
+
+  // Toplu Otobüs Sefer Periyodu Güncelleme (Web & İdare APK ortak)
+  fastify.post('/api/v1/idare/shuttle/bulk', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { routeName = 'KYK → Kampüs (İİBF / Müh.)', direction = 'Ahmet Bican Erkek KYK Kalkış', dayType = 'WEEKDAY', times = [], note = '' } = request.body || {};
+    const rawList = Array.isArray(times) ? times : String(times || '').split(/[\s,;]+/);
+    const validTimes = rawList
+      .map((t) => String(t || '').trim())
+      .filter((t) => /^\d{2}:\d{2}$/.test(t))
+      .sort();
+    if (validTimes.length === 0) {
+      return reply.code(400).send({ error: 'En az bir geçerli HH:MM sefer saati girin.' });
+    }
+    const dayKey = ['WEEKDAY', 'SATURDAY', 'SUNDAY'].includes(String(dayType).toUpperCase())
+      ? String(dayType).toUpperCase()
+      : 'WEEKDAY';
+    const cleanName = String(routeName).trim();
+    const existing = db.prepare('SELECT * FROM shuttle_routes WHERE route_name = ? LIMIT 1').get(cleanName);
+    const now = nowIso();
+    const entries = validTimes.map((t) => ({ time: t, active: true, note: String(note || '').trim() }));
+
+    if (existing) {
+      const schedule = normalizeShuttleSchedule(existing.schedule_json, existing.departure_times_json);
+      schedule[dayKey] = entries;
+      const depTimes = schedule.WEEKDAY.filter((t) => t.active).map((t) => t.time);
+      db.prepare(`
+        UPDATE shuttle_routes
+        SET direction = COALESCE(NULLIF(?, ''), direction), departure_times_json = ?, schedule_json = ?, note = COALESCE(NULLIF(?, ''), note), updated_at = ?
+        WHERE id = ?
+      `).run(String(direction || '').trim(), JSON.stringify(depTimes.length ? depTimes : validTimes), JSON.stringify(schedule), String(note || '').trim(), now, existing.id);
+    } else {
+      const schedule = { WEEKDAY: entries, SATURDAY: entries, SUNDAY: entries };
+      db.prepare(`
+        INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, schedule_json, note, is_active, sort_order, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 10, ?)
+      `).run(generateId('sht'), cleanName, String(direction).trim(), JSON.stringify(validTimes), JSON.stringify(schedule), String(note || '').trim(), now);
+    }
+    emitToAll({ type: 'SHUTTLE_UPDATED', section: 'SHUTTLE', routeName: cleanName });
+    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE', routeName: cleanName });
+    return reply.code(201).send({ ok: true, added: validTimes.length, routeName: cleanName, dayType: dayKey });
   });
 
   // 10. Acil / Toplu Bildirim Gönderme
@@ -351,62 +767,25 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ ok: true, sentCount: sent });
   });
 
-  // 11. Anonim Kullanım İstatistikleri (kişisel veri YOK)
+  // 11. Yurt İdaresi Canlı İstatistikleri
   fastify.get('/api/v1/idare/stats', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     const db = getDb();
     const today = getTurkeyDateKey();
     return reply.send({
       date: today,
       totalStudents: db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'STUDENT' AND status = 'ACTIVE'").get()?.c || 0,
-      todayPosts: db.prepare("SELECT COUNT(*) AS c FROM posts WHERE post_date_tr = ?").get(today)?.c || 0,
+      totalUsers: db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0,
+      todayPosts: db.prepare('SELECT COUNT(*) AS c FROM posts WHERE post_date_tr = ?').get(today)?.c || 0,
       openTickets: db.prepare("SELECT COUNT(*) AS c FROM maintenance_tickets WHERE status IN ('OPEN','IN_PROGRESS')").get()?.c || 0,
       pendingFeedback: db.prepare("SELECT COUNT(*) AS c FROM management_feedback WHERE status != 'REPLIED'").get()?.c || 0,
-      activeAnnouncements: db.prepare('SELECT COUNT(*) AS c FROM dorm_announcements').get()?.c || 0,
+      activeAnnouncements: db.prepare('SELECT COUNT(*) AS c FROM dorm_announcements WHERE is_active = 1').get()?.c || 0,
+      activePolls: db.prepare('SELECT COUNT(*) AS c FROM dorm_polls WHERE is_active = 1').get()?.c || 0,
       openLostItems: db.prepare("SELECT COUNT(*) AS c FROM laundry_lost_items WHERE status = 'OPEN'").get()?.c || 0,
       todayLaundryBookings: db.prepare('SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ?').get(today)?.c || 0,
+      totalMachines: db.prepare('SELECT COUNT(*) AS c FROM laundry_machines').get()?.c || 0,
+      brokenMachines: db.prepare('SELECT COUNT(*) AS c FROM laundry_machines WHERE is_out_of_order = 1').get()?.c || 0,
     });
-  });
-
-// Toplu Otobüs Sefer Periyodu Güncelleme (Web & İdare APK ortak)
-  fastify.post('/api/v1/idare/shuttle/bulk', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
-    const db = getDb();
-    const { routeName = 'KYK → Kampüs (İİBF / Müh.)', direction = 'Ahmet Bican Erkek KYK Kalkış', dayType = 'WEEKDAY', times = [], note = '' } = request.body || {};
-    const validTimes = (Array.isArray(times) ? times : [])
-      .map((t) => String(t || '').trim())
-      .filter((t) => /^\d{2}:\d{2}$/.test(t));
-    if (validTimes.length === 0) {
-      return reply.code(400).send({ error: 'En az bir geçerli HH:MM sefer saati girin.' });
-    }
-    const dayKey = { WEEKDAY: 'weekday', SATURDAY: 'saturday', SUNDAY: 'sunday' }[String(dayType).toUpperCase()] || 'weekday';
-    const cleanName = String(routeName).trim();
-    const existing = db.prepare('SELECT * FROM shuttle_routes WHERE route_name = ? LIMIT 1').get(cleanName);
-    const now = nowIso();
-    let schedule = { weekday: [], saturday: [], sunday: [] };
-    if (existing) {
-      try {
-        const parsed = JSON.parse(existing.schedule_json || '{}');
-        schedule = {
-          weekday: Array.isArray(parsed.weekday) ? parsed.weekday : [],
-          saturday: Array.isArray(parsed.saturday) ? parsed.saturday : [],
-          sunday: Array.isArray(parsed.sunday) ? parsed.sunday : [],
-        };
-      } catch (err) { console.warn('[IDARE]', err && err.message ? err.message : err); }
-      schedule[dayKey] = validTimes;
-      db.prepare(`
-        UPDATE shuttle_routes
-        SET departure_times_json = ?, schedule_json = ?, note = COALESCE(NULLIF(?, ''), note), updated_at = ?
-        WHERE id = ?
-      `).run(JSON.stringify(schedule.weekday.length ? schedule.weekday : validTimes), JSON.stringify(schedule), String(note || '').trim(), now, existing.id);
-    } else {
-      schedule[dayKey] = validTimes;
-      db.prepare(`
-        INSERT INTO shuttle_routes (id, route_name, direction, departure_times_json, schedule_json, note, is_active, sort_order, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, 1, 10, ?)
-      `).run(generateId('sht'), cleanName, String(direction).trim(), JSON.stringify(validTimes), JSON.stringify(schedule), String(note || '').trim(), now);
-    }
-    emitToAll({ type: 'V3_UPDATED', section: 'SHUTTLE' });
-    return reply.code(201).send({ ok: true, added: validTimes.length, routeName: cleanName, dayType: dayKey });
   });
 }
 
-module.exports = { dormAdminRoutes, verifyDormAdmin};
+module.exports = { dormAdminRoutes, verifyDormAdmin };

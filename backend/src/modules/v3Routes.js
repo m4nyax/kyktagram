@@ -187,13 +187,14 @@ async function v3Routes(fastify) {
   // === V3.3 SABİTLENMİŞ YURT DUYURULARI ===
   fastify.get('/api/v1/v3/announcements', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
+    const now = nowIso();
     const items = db.prepare(`
-      SELECT id, title, body, priority, is_pinned, created_at, (SELECT COUNT(*) FROM announcement_reads ar WHERE ar.announcement_id = dorm_announcements.id) AS read_count
+      SELECT id, title, body, priority, is_pinned, expires_at, created_at, (SELECT COUNT(*) FROM announcement_reads ar WHERE ar.announcement_id = dorm_announcements.id) AS read_count
       FROM dorm_announcements
-      WHERE is_active = 1
+      WHERE is_active = 1 AND (expires_at IS NULL OR expires_at = '' OR expires_at > ?)
       ORDER BY is_pinned DESC, created_at DESC
-      LIMIT 20
-    `).all();
+      LIMIT 25
+    `).all(now);
     return reply.send({ items });
   });
 
@@ -261,8 +262,9 @@ async function v3Routes(fastify) {
   // === V3.6 HIZLI YURT ANKETLERİ ===
   fastify.get('/api/v1/v3/polls', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
+    const now = nowIso();
     const polls = db.prepare(`
-      SELECT * FROM dorm_polls WHERE is_active = 1 ORDER BY created_at DESC LIMIT 20
+      SELECT * FROM dorm_polls WHERE is_active = 1 ORDER BY created_at DESC LIMIT 25
     `).all();
 
     const voteStmt = db.prepare('SELECT option_index, COUNT(*) AS c FROM dorm_poll_votes WHERE poll_id = ? GROUP BY option_index');
@@ -274,9 +276,12 @@ async function v3Routes(fastify) {
       const countMap = new Map(rawCounts.map((r) => [r.option_index, r.c]));
       const totalVotes = rawCounts.reduce((acc, r) => acc + r.c, 0);
       const my = myVoteStmt.get(p.id, request.user.id);
+      const isExpired = Boolean(p.expires_at && p.expires_at <= now);
       return {
         id: p.id,
         question: p.question,
+        expires_at: p.expires_at || '',
+        isExpired,
         created_at: p.created_at,
         totalVotes,
         myVote: my ? my.option_index : null,
@@ -292,16 +297,33 @@ async function v3Routes(fastify) {
   fastify.post('/api/v1/v3/polls/:pollId/vote', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const optionIndex = Number(request.body && request.body.optionIndex);
     const db = getDb();
+    const now = nowIso();
     const poll = db.prepare('SELECT * FROM dorm_polls WHERE id = ? AND is_active = 1').get(request.params.pollId);
     if (!poll) return reply.code(404).send({ error: 'Anket bulunamadı veya kapandı.' });
+    if (poll.expires_at && poll.expires_at <= now) {
+      return reply.code(410).send({ error: 'Bu anketin oylama süresi sona ermiştir.' });
+    }
+    const existingVote = db.prepare('SELECT option_index FROM dorm_poll_votes WHERE poll_id = ? AND user_id = ?').get(poll.id, request.user.id);
+    if (existingVote) {
+      return reply.code(409).send({ error: 'Bu ankette daha önce oy kullandınız (her öğrenci 1 kez oy verebilir).', myVote: existingVote.option_index });
+    }
     const options = JSON.parse(poll.options_json || '[]');
     if (Number.isNaN(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
       return reply.code(400).send({ error: 'Geçersiz seçenek.' });
     }
-    db.prepare('INSERT OR REPLACE INTO dorm_poll_votes (poll_id, user_id, option_index, created_at) VALUES (?, ?, ?, ?)')
-      .run(poll.id, request.user.id, optionIndex, nowIso());
+    db.prepare('INSERT INTO dorm_poll_votes (poll_id, user_id, option_index, created_at) VALUES (?, ?, ?, ?)')
+      .run(poll.id, request.user.id, optionIndex, now);
+
+    const rawCounts = db.prepare('SELECT option_index, COUNT(*) AS c FROM dorm_poll_votes WHERE poll_id = ? GROUP BY option_index').all(poll.id);
+    const countMap = new Map(rawCounts.map((r) => [r.option_index, r.c]));
+    const totalVotes = rawCounts.reduce((acc, r) => acc + r.c, 0);
+    const updatedOptions = options.map((text, idx) => {
+      const votes = countMap.get(idx) || 0;
+      return { index: idx, text, votes, percent: totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0 };
+    });
+
     emitToAll({ type: 'V3_UPDATED', section: 'POLLS', pollId: poll.id });
-    return reply.send({ ok: true, optionIndex });
+    return reply.send({ ok: true, optionIndex, totalVotes, options: updatedOptions });
   });
 
   // === V3.7 DERS NOTU & ÇIKMIŞ SORU TAKASI (METİN TABANLI) ===

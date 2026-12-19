@@ -1,269 +1,1300 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Yurt İdaresi Yönetim Paneli · KYKTagram</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>KYKTagram · Yurt İdaresi Yönetim Paneli</title>
 <style>
-  :root { --bg:#ffffff; --fg:#000000; --card:#fafafa; --border:#d4d4d4; --muted:#555555; --inv-bg:#000000; --inv-fg:#ffffff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#0a0a0a; --fg:#f5f5f5; --card:#141414; --border:#2b2b2b; --muted:#a3a3a3; --inv-bg:#ffffff; --inv-fg:#000000; }
+  :root {
+    --bg: #080808;
+    --surface: #111111;
+    --surface-2: #181818;
+    --surface-hover: #202020;
+    --border: #282828;
+    --border-strong: #404040;
+    --text: #f5f5f5;
+    --text-muted: #9a9a9a;
+    --accent: #ffffff;
+    --accent-fg: #080808;
+    --danger: #e5484d;
+    --success: #30a46c;
+    --warn: #f5a623;
+    --radius: 12px;
+    --sidebar-w: 256px;
   }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.45; }
-  .wrap { max-width:1100px; margin:0 auto; padding:14px; }
-  .header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid var(--fg); padding-bottom:12px; margin-bottom:14px; }
-  .brand { font-size:18px; font-weight:900; letter-spacing:1.1px; }
-  .sub { font-size:12px; color:var(--muted); }
-  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:14px; }
-  .kpi { background:var(--card); border:1px solid var(--fg); border-radius:10px; padding:12px; }
-  .kpi .num { font-size:26px; font-weight:900; }
-  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
-  button { padding:8px 13px; border:1px solid var(--fg); background:var(--bg); color:var(--fg); font-weight:700; border-radius:8px; cursor:pointer; font-size:13px; }
-  button.primary { background:var(--inv-bg); color:var(--inv-fg); }
-  button.sm { padding:5px 9px; font-size:12px; }
-  input, textarea, select { width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--fg); font-family:inherit; font-size:14px; margin-bottom:8px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:10px; }
-  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; border:1px solid var(--fg); }
-  .badge.inv { background:var(--inv-bg); color:var(--inv-fg); }
-  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .login-box { max-width:380px; margin:60px auto; }
-  .err { border:1px dashed var(--fg); padding:8px; border-radius:8px; font-size:13px; margin-bottom:10px; display:none; }
-  img.thumb { max-width:220px; max-height:180px; border-radius:8px; border:1px solid var(--border); margin-top:8px; display:block; }
-  .privacy-note { font-size:11px; color:var(--muted); border:1px dashed var(--border); padding:8px 10px; border-radius:8px; margin-bottom:12px; }
-  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--inv-bg); color:var(--inv-fg); padding:10px 16px; border-radius:999px; font-size:13px; font-weight:700; display:none; z-index:99; }
+  [data-theme="light"] {
+    --bg: #f6f6f6;
+    --surface: #ffffff;
+    --surface-2: #f0f0f0;
+    --surface-hover: #e8e8e8;
+    --border: #dcdcdc;
+    --border-strong: #b8b8b8;
+    --text: #0c0c0c;
+    --text-muted: #5c5c5c;
+    --accent: #0c0c0c;
+    --accent-fg: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; font-size: 14px; line-height: 1.45; min-height: 100vh; }
+  a { color: inherit; }
+  button, input, select, textarea { font-family: inherit; font-size: 13px; color: var(--text); }
+
+  /* Login Overlay */
+  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .login-card { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 32px 28px; }
+  .brand-mark { display: inline-flex; align-items: center; gap: 10px; font-weight: 900; letter-spacing: 1.4px; font-size: 15px; }
+  .brand-badge { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; font-weight: 900; font-size: 15px; }
+  .login-card h1 { margin: 18px 0 4px; font-size: 20px; font-weight: 800; }
+  .login-card p { margin: 0 0 22px; color: var(--text-muted); font-size: 13px; }
+
+  /* App Shell */
+  .shell { display: flex; min-height: 100vh; }
+  .sidebar { width: var(--sidebar-w); background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; transition: transform .2s ease; }
+  .sidebar-head { padding: 18px 18px 14px; border-bottom: 1px solid var(--border); }
+  .sidebar-sub { font-size: 11px; color: var(--text-muted); margin-top: 6px; letter-spacing: .3px; }
+  .nav { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
+  .nav-btn { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 10px 12px; color: var(--text-muted); font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: .12s; }
+  .nav-btn:hover { background: var(--surface-2); color: var(--text); }
+  .nav-btn.active { background: var(--accent); color: var(--accent-fg); font-weight: 800; }
+  .nav-btn .pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-weight: 700; }
+  .nav-btn.active .pill { background: rgba(128,128,128,.25); color: var(--accent-fg); }
+  .sidebar-foot { padding: 12px 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-muted); display: flex; flex-direction: column; gap: 8px; }
+
+  .main { flex: 1; margin-left: var(--sidebar-w); display: flex; flex-direction: column; min-width: 0; }
+  .topbar { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .menu-toggle { display: none; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; cursor: pointer; font-weight: 800; }
+  .page-title { font-size: 16px; font-weight: 800; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ws-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1px solid var(--border); background: var(--surface-2); }
+  .ws-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .ws-dot.on { background: var(--success); }
+
+  .content { padding: 22px; max-width: 1320px; width: 100%; margin: 0 auto; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Cards & Grids */
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--text-muted); font-weight: 700; }
+  .stat-val { font-size: 28px; font-weight: 900; margin-top: 6px; letter-spacing: -.5px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .card-title { font-size: 15px; font-weight: 800; margin: 0; }
+  .muted { color: var(--text-muted); font-size: 12px; }
+
+  /* Form Controls */
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: var(--text-muted); }
+  input[type="text"], input[type="password"], input[type="date"], input[type="datetime-local"], input[type="time"], input[type="number"], select, textarea {
+    width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; color: var(--text); outline: none; transition: border-color .15s;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 76px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .row > .grow { flex: 1; min-width: 160px; }
+  .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; user-select: none; }
+  .check-row input { width: auto; accent-color: var(--accent); }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; border-radius: 9px; font-weight: 700; cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); transition: .12s; }
+  .btn:hover { background: var(--surface-hover); }
+  .btn-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .btn-primary:hover { opacity: .88; background: var(--accent); }
+  .btn-danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+  .btn-danger:hover { background: rgba(229,72,77,.12); }
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 7px; }
+
+  /* Badges & Tags */
+  .tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1px solid var(--border-strong); background: var(--surface-2); }
+  .tag-ok { border-color: var(--success); color: var(--success); }
+  .tag-warn { border-color: var(--warn); color: var(--warn); }
+  .tag-err { border-color: var(--danger); color: var(--danger); }
+  .tag-pin { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { background: var(--surface-2); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-muted); font-weight: 800; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--surface-2); }
+
+  /* Poll Progress Bars */
+  .poll-opt { margin-top: 8px; }
+  .poll-opt-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .bar-bg { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; background: var(--accent); transition: width .3s ease; }
+
+  /* Chips */
+  .time-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; margin: 3px; }
+
+  /* Modal & Toast */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 100; display: none; align-items: center; justify-content: center; padding: 16px; }
+  .modal-bg.open { display: flex; }
+  .modal { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; padding: 20px; }
+  .toast { position: fixed; bottom: 20px; right: 20px; z-index: 200; background: var(--accent); color: var(--accent-fg); padding: 11px 16px; border-radius: 10px; font-weight: 700; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.35); display: none; max-width: 360px; }
+  .backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 35; }
+
+  @media (max-width: 960px) {
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: 1fr; }
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .backdrop.open { display: block; }
+    .main { margin-left: 0; }
+    .menu-toggle { display: inline-flex; }
+    .content { padding: 14px; }
+    .topbar { padding: 10px 14px; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div id="loginView" class="card login-box">
-    <div class="brand">KYKTAGRAM // YURT İDARESİ</div>
-    <p class="sub">Ahmet Bican Erkek KYK · Yönetici &amp; Memur Web Paneli</p>
-    <div id="loginErr" class="err"></div>
-    <input id="uInput" type="text" placeholder="Kullanıcı adı veya e-posta">
-    <input id="pInput" type="password" placeholder="Şifre">
-    <button class="primary" style="width:100%;" onclick="doLogin()">Giriş Yap</button>
-  </div>
 
-  <div id="appView" style="display:none;">
-    <div class="header">
-      <div>
-        <div class="brand">YURT İDARESİ PANELİ</div>
-        <div class="sub" id="officerLine">Yükleniyor...</div>
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div class="brand-mark"><div class="brand-badge">K</div><span>KYKTAGRAM · İDARE</span></div>
+    <h1>Yurt İdaresi Girişi</h1>
+    <p>Ahmet Bican Erkek KYK · Salyasümükoğulları Studio kurumsal yönetim paneli</p>
+    <form id="loginForm">
+      <div class="field">
+        <label>Kullanıcı Adı veya E-posta</label>
+        <input type="text" id="loginUser" placeholder="idare / admin" required autocomplete="username">
       </div>
-      <div class="row">
-        <button onclick="loadAll()">Yenile</button>
-        <button onclick="logout()">Çıkış</button>
+      <div class="field">
+        <label>Şifre</label>
+        <input type="password" id="loginPass" placeholder="••••••••" required autocomplete="current-password">
       </div>
-    </div>
-
-    <div class="privacy-note">
-      Gizlilik Koruması: Bu panel yalnızca resmi yurt operasyonlarını (oda arıza talepleri, resmi duyurular, idareye iletilen öneriler, çamaşırhane ve yemekhane özetleri) gösterir. Öğrenci özel mesajlarına ve telefon numaralarına erişim kapalıdır.
-    </div>
-
-    <div class="kpis" id="kpiRow"></div>
-
-    <div class="tabs">
-      <button id="tTickets" class="primary" onclick="showTab('tickets')">Oda Arıza Talepleri</button>
-      <button id="tFeedback" onclick="showTab('feedback')">İdareye Talepler</button>
-      <button id="tAnn" onclick="showTab('ann')">Resmi Duyurular &amp; Okunma</button>
-      <button id="tReports" onclick="showTab('reports')">Çamaşır &amp; Yemek Özeti</button>
-    </div>
-
-    <div id="tab-tickets"></div>
-    <div id="tab-feedback" style="display:none;"></div>
-    <div id="tab-ann" style="display:none;"></div>
-    <div id="tab-reports" style="display:none;"></div>
+      <div id="loginErr" class="muted" style="color:var(--danger);margin-bottom:10px;min-height:16px"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;padding:11px">Giriş Yap</button>
+    </form>
   </div>
 </div>
+
+<div id="appView" class="shell" style="display:none">
+  <div id="backdrop" class="backdrop" onclick="toggleSidebar(false)"></div>
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-head">
+      <div class="brand-mark"><div class="brand-badge">K</div><span>KYKTAGRAM</span></div>
+      <div class="sidebar-sub">Yurt İdaresi Paneli · v3.1.0</div>
+    </div>
+    <nav class="nav" id="navList">
+      <button class="nav-btn active" data-tab="overview"><span>Genel Bakış</span></button>
+      <button class="nav-btn" data-tab="users"><span>Üye Listesi</span><span class="pill" id="navUsersCount">0</span></button>
+      <button class="nav-btn" data-tab="announcements"><span>Sabit Duyurular</span><span class="pill" id="navAnnCount">0</span></button>
+      <button class="nav-btn" data-tab="polls"><span>Anketler</span><span class="pill" id="navPollCount">0</span></button>
+      <button class="nav-btn" data-tab="shuttle"><span>Otobüs Saatleri</span></button>
+      <button class="nav-btn" data-tab="menu"><span>Günün Menüsü &amp; Puan</span></button>
+      <button class="nav-btn" data-tab="tickets"><span>Arıza &amp; Talepler</span><span class="pill" id="navTicketCount">0</span></button>
+      <button class="nav-btn" data-tab="laundry"><span>Çamaşırhane &amp; Kayıp</span></button>
+      <button class="nav-btn" data-tab="notify"><span>Toplu Bildirim</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="staffInfo" style="font-weight:700;color:var(--text)">Yurt İdaresi</div>
+      <div class="row">
+        <button class="btn btn-sm" style="flex:1" onclick="toggleTheme()">Tema Değiştir</button>
+        <button class="btn btn-sm btn-danger" onclick="logout()">Çıkış</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="menu-toggle" onclick="toggleSidebar(true)">☰</button>
+        <h2 class="page-title" id="pageTitle">Genel Bakış</h2>
+      </div>
+      <div class="topbar-right">
+        <div class="ws-pill"><span class="ws-dot" id="wsDot"></span><span id="wsText">Bağlanıyor</span></div>
+        <button class="btn btn-sm" onclick="refreshAll()">Yenile</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- 1. OVERVIEW -->
+      <section id="tab-overview" class="panel active">
+        <div class="grid-4" id="statsGrid" style="margin-bottom:16px"></div>
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">Hızlı İşlemler</h3></div>
+          <div class="row">
+            <button class="btn btn-primary" onclick="switchTab('announcements')">+ Sabit Duyuru Yayınla</button>
+            <button class="btn btn-primary" onclick="switchTab('polls')">+ Yeni Anket Başlat</button>
+            <button class="btn" onclick="switchTab('shuttle')">Otobüs Saatlerini Düzenle</button>
+            <button class="btn" onclick="switchTab('users')">Üye Listesini Görüntüle</button>
+            <button class="btn" onclick="switchTab('menu')">Günün Menüsünü Güncelle</button>
+          </div>
+        </div>
+              <div class="card" id="weeklyReportCard" style="margin-top:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h3 style="margin:0">Haftalık Yurt Raporu (Son 7 Gün)</h3>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary" onclick="exportWeeklyReportPdf()">PDF İndir / Yazdır</button>
+              <button class="btn" onclick="loadWeeklyReport()">Yenile</button>
+            </div>
+          </div>
+          <div id="weeklyReportGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+            <div class="muted">Yükleniyor...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. USERS -->
+      <section id="tab-users" class="panel">
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Yurt Üyeleri</h3>
+            <span class="muted" id="usersSummary">0 kayıt</span>
+          </div>
+          <div class="row" style="margin-bottom:14px">
+            <input type="text" id="userSearch" class="grow" placeholder="Ad, kullanıcı adı, telefon, e-posta veya oda ara..." oninput="debounceUsers()">
+            <select id="userStatusFilter" style="width:150px" onchange="loadUsers()">
+              <option value="">Tüm Durumlar</option>
+              <option value="ACTIVE">Aktif</option>
+              <option value="SUSPENDED">Askıda</option>
+              <option value="BANNED">Yasaklı</option>
+            </select>
+            <select id="userRoleFilter" style="width:150px" onchange="loadUsers()">
+              <option value="">Tüm Roller</option>
+              <option value="STUDENT">Öğrenci</option>
+              <option value="MODERATOR">Moderatör</option>
+              <option value="SUPER_ADMIN">Süper Admin</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Üye</th>
+                  <th>İletişim</th>
+                  <th>Oda / Bölüm</th>
+                  <th>Durum</th>
+                  <th>Kullanım</th>
+                  <th>Kayıt</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="usersTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. ANNOUNCEMENTS -->
+      <section id="tab-announcements" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Yeni Sabit Duyuru</h3></div>
+            <form id="annForm">
+              <div class="field"><label>Başlık</label><input type="text" id="annTitle" required placeholder="Örn: Su Kesintisi / Yurt Kuralları"></div>
+              <div class="field"><label>İçerik</label><textarea id="annBody" required placeholder="Duyuru metnini yazın..."></textarea></div>
+              <div class="row">
+                <div class="field grow"><label>Öncelik</label>
+                  <select id="annPriority"><option value="NORMAL">Bilgilendirme</option><option value="IMPORTANT">Önemli</option><option value="URGENT">Acil</option></select>
+                </div>
+                <div class="field grow"><label>Bitiş Tarihi (İsteğe bağlı)</label><input type="datetime-local" id="annExpires"></div>
+              </div>
+              <div class="row" style="margin-bottom:14px">
+                <label class="check-row"><input type="checkbox" id="annPinned" checked> KYKTagram en üstüne sabitle</label>
+                <label class="check-row"><input type="checkbox" id="annPush"> Anlık push bildirim gönder</label>
+              </div>
+              <button type="submit" class="btn btn-primary">Duyuruyu Yayınla</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Yayınlanan Duyurular</h3></div>
+            <div id="annList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. POLLS -->
+      <section id="tab-polls" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Yeni Anket Oluştur</h3></div>
+            <form id="pollForm">
+              <div class="field"><label>Anket Sorusu</label><input type="text" id="pollQuestion" required placeholder="Örn: Akşam menüsünde hangisi olsun?"></div>
+              <div class="field"><label>Şıklar (Her satıra 1 seçenek, en az 2)</label>
+                <textarea id="pollOptions" required placeholder="İskender&#10;Tavuk Sote&#10;Mantı"></textarea>
+              </div>
+              <div class="row">
+                <div class="field grow"><label>Bitiş Süresi (Saat, isteğe bağlı)</label><input type="number" id="pollHours" min="1" max="720" placeholder="Örn: 24"></div>
+                <div class="field grow"><label>veya Bitiş Tarihi</label><input type="datetime-local" id="pollExpires"></div>
+              </div>
+              <div class="field">
+                <label class="check-row"><input type="checkbox" id="pollPush"> Öğrencilere anlık anket bildirimi gönder</label>
+              </div>
+              <button type="submit" class="btn btn-primary">Anketi Yayınla</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Canlı Anket Sonuçları</h3></div>
+            <div id="pollList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. SHUTTLE -->
+      <section id="tab-shuttle" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Yeni Otobüs / Ring Hattı</h3></div>
+            <form id="shuttleAddForm">
+              <div class="field"><label>Hat Adı</label><input type="text" id="shRouteName" required placeholder="Örn: KYK → Kampüs (İİBF / Müh.)"></div>
+              <div class="field"><label>Güzergah / Yön</label><input type="text" id="shDirection" placeholder="Ahmet Bican Erkek KYK Kalkış"></div>
+              <div class="field"><label>Sefer Saatleri (virgülle ayırın)</label><input type="text" id="shTimes" required placeholder="07:30, 08:00, 08:30, 09:00"></div>
+              <div class="field"><label>Not (İsteğe bağlı)</label><input type="text" id="shNote" placeholder="Hafta içi her 30 dk"></div>
+              <button type="submit" class="btn btn-primary">Hattı Kaydet</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Toplu Periyot Oluşturucu</h3></div>
+            <form id="shuttleGenForm">
+              <div class="field"><label>Hedef Hat</label><select id="shGenRoute" required></select></div>
+              <div class="row">
+                <div class="field grow"><label>Gün Tipi</label>
+                  <select id="shGenDay"><option value="WEEKDAY">Hafta İçi</option><option value="SATURDAY">Cumartesi</option><option value="SUNDAY">Pazar</option></select>
+                </div>
+                <div class="field grow"><label>Aralık (Dakika)</label><input type="number" id="shGenInterval" value="30" min="5" max="180" required></div>
+              </div>
+              <div class="row">
+                <div class="field grow"><label>Başlangıç</label><input type="time" id="shGenStart" value="07:30" required></div>
+                <div class="field grow"><label>Bitiş</label><input type="time" id="shGenEnd" value="23:00" required></div>
+              </div>
+              <div class="field"><label>Sefer Notu</label><input type="text" id="shGenNote" placeholder="Örn: Ring seferi"></div>
+              <button type="submit" class="btn btn-primary">Saatleri Otomatik Üret &amp; Yayınla</button>
+            </form>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Aktif Otobüs Hatları</h3>
+            <div class="row">
+              <button class="btn btn-sm btn-primary" data-day="WEEKDAY" onclick="setShuttleDay('WEEKDAY', this)">Hafta İçi</button>
+              <button class="btn btn-sm" data-day="SATURDAY" onclick="setShuttleDay('SATURDAY', this)">Cumartesi</button>
+              <button class="btn btn-sm" data-day="SUNDAY" onclick="setShuttleDay('SUNDAY', this)">Pazar</button>
+            </div>
+          </div>
+          <div id="shuttleList"></div>
+        </div>
+      </section>
+
+      <!-- 6. MENU -->
+      <section id="tab-menu" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">Günün Menüsü</h3>
+              <input type="date" id="menuDate" style="width:170px" onchange="loadMenu()">
+            </div>
+            <form id="menuForm">
+              <div class="field"><label>Kahvaltı (Her satıra 1 yemek)</label><textarea id="menuBreakfast" rows="5"></textarea></div>
+              <div class="field"><label>Kahvaltı Kalori</label><input type="text" id="menuBfKcal" placeholder="Örn: 650 kcal"></div>
+              <div class="field"><label>Akşam Yemeği (Her satıra 1 yemek)</label><textarea id="menuDinner" rows="5"></textarea></div>
+              <div class="field"><label>Akşam Kalori</label><input type="text" id="menuDnKcal" placeholder="Örn: 920 kcal"></div>
+              <button type="submit" class="btn btn-primary">Menüyü Kaydet &amp; Yayınla</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Yemekhane Puanları &amp; Yorumlar</h3></div>
+            <div class="table-wrap" style="margin-bottom:14px">
+              <table>
+                <thead><tr><th>Tarih</th><th>Oy Sayısı</th><th>Ortalama</th></tr></thead>
+                <tbody id="ratingsTbody"></tbody>
+              </table>
+            </div>
+            <h4 style="margin:12px 0 8px;font-size:13px">Son Öğrenci Yorumları</h4>
+            <div id="menuComments"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. TICKETS & FEEDBACK -->
+      <section id="tab-tickets" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Arıza Bildirimleri</h3></div>
+            <div id="ticketsList"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Talep &amp; Öneri Kutusu</h3></div>
+            <div id="feedbackList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. LAUNDRY & LOST ITEMS -->
+      <section id="tab-laundry" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Çamaşırhane Genel Durumu</h3></div>
+            <div id="laundrySummary" style="margin-bottom:12px"></div>
+            <div id="laundryMachines"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Çamaşırhane Unutulan Eşyalar</h3></div>
+            <div id="lostItemsList"></div>
+          </div>
+        </div>
+              <div class="card" style="margin-top:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h3 style="margin:0">Çamaşırhane Usulsüzlük &amp; Kimlik Uyuşmazlığı Günlüğü</h3>
+            <button class="btn" onclick="loadIdareAbuseLogs()">Yenile</button>
+          </div>
+          <div id="idareAbuseBox" class="muted">Yükleniyor...</div>
+        </div>
+      </section>
+
+      <!-- 9. NOTIFY -->
+      <section id="tab-notify" class="panel">
+        <div class="card" style="max-width:600px">
+          <div class="card-head"><h3 class="card-title">Tüm Öğrencilere Anlık Bildirim</h3></div>
+          <form id="notifyForm">
+            <div class="field"><label>Bildirim Başlığı</label><input type="text" id="ntTitle" required placeholder="Örn: Acil Duyuru"></div>
+            <div class="field"><label>Mesaj</label><textarea id="ntBody" required placeholder="Tüm aktif öğrencilere gönderilecek bildirim..."></textarea></div>
+            <button type="submit" class="btn btn-primary">Bildirimi Gönder</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Detail / Edit Modal -->
+<div id="modalBg" class="modal-bg" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="card-head">
+      <h3 class="card-title" id="modalTitle">Detay</h3>
+      <button class="btn btn-sm" onclick="closeModal()">Kapat</button>
+    </div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <script>
-const TOKEN_KEY = 'kyk_dorm_mgmt_token';
+const TOKEN_KEY = 'kyk_idare_token_v31';
+const THEME_KEY = 'kyk_idare_theme_v31';
 let token = localStorage.getItem(TOKEN_KEY) || '';
+let activeTab = 'overview';
+let shuttleDay = 'WEEKDAY';
+let shuttleCache = [];
+let annCache = [];
+let userTimer = null;
+let ws = null;
 
 function esc(s) {
-  return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function showToast(msg) {
+function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.style.display = 'block';
-  clearTimeout(el._t);
-  el._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
+  clearTimeout(window.__toastT);
+  window.__toastT = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', cur);
+  localStorage.setItem(THEME_KEY, cur);
+}
+(function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved) document.documentElement.setAttribute('data-theme', saved);
+})();
+
+function toggleSidebar(open) {
+  document.getElementById('sidebar').classList.toggle('open', open);
+  document.getElementById('backdrop').classList.toggle('open', open);
+}
+
+function openModal(title, html) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('modalBg').classList.add('open');
+}
+function closeModal() {
+  document.getElementById('modalBg').classList.remove('open');
 }
 
 async function api(path, opts = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
-  if (token) headers['Authorization'] = 'Bearer ' + token;
+  if (token) headers.Authorization = 'Bearer ' + token;
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ('Hata ' + res.status));
+  if (res.status === 401) {
+    logout();
+    throw new Error(data.error || 'Oturum süresi doldu.');
+  }
+  if (!res.ok) throw new Error(data.error || ('Hata: ' + res.status));
   return data;
 }
 
-async function doLogin() {
-  const err = document.getElementById('loginErr');
-  err.style.display = 'none';
+function logout() {
+  token = '';
+  localStorage.removeItem(TOKEN_KEY);
+  if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+  document.getElementById('appView').style.display = 'none';
+  document.getElementById('loginView').style.display = 'flex';
+}
+
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById('loginErr');
+  errEl.textContent = '';
   try {
-    const login = document.getElementById('uInput').value.trim();
-    const password = document.getElementById('pInput').value;
-    const data = await api('/api/v1/auth/login', {
+    const data = await api('/api/v1/idare/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier: login, password }),
+      body: JSON.stringify({
+        identifier: document.getElementById('loginUser').value.trim(),
+        password: document.getElementById('loginPass').value,
+      }),
     });
     token = data.accessToken;
     localStorage.setItem(TOKEN_KEY, token);
-    await loadAll();
-    document.getElementById('loginView').style.display = 'none';
-    document.getElementById('appView').style.display = 'block';
-  } catch (e) {
-    localStorage.removeItem(TOKEN_KEY);
-    token = '';
-    err.textContent = e.message;
-    err.style.display = 'block';
+    enterApp(data.user);
+  } catch (err) {
+    errEl.textContent = err.message;
   }
+});
+
+function enterApp(user) {
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('appView').style.display = 'flex';
+  if (user) {
+    document.getElementById('staffInfo').textContent = (user.displayName || user.display_name || user.username) + ' · İdare';
+  }
+  const today = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+  const md = document.getElementById('menuDate');
+  if (md && !md.value) md.value = today;
+  connectWs();
+  refreshAll();
 }
 
-function logout() {
-  localStorage.removeItem(TOKEN_KEY);
-  token = '';
-  document.getElementById('appView').style.display = 'none';
-  document.getElementById('loginView').style.display = 'block';
+function connectWs() {
+  if (!token) return;
+  if (ws) { try { ws.close(); } catch (_) {} }
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws/realtime?token=${encodeURIComponent(token)}`);
+  ws.onopen = () => {
+    document.getElementById('wsDot').classList.add('on');
+    document.getElementById('wsText').textContent = 'Canlı Bağlı';
+  };
+  ws.onclose = () => {
+    document.getElementById('wsDot').classList.remove('on');
+    document.getElementById('wsText').textContent = 'Yeniden bağlanıyor';
+    if (token) setTimeout(connectWs, 4000);
+  };
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data || '{}');
+      if (m.type === 'SHUTTLE_UPDATED' || m.section === 'SHUTTLE') loadShuttle();
+      if (m.type === 'ANNOUNCEMENT_UPDATED' || m.section === 'ANNOUNCEMENTS') loadAnnouncements();
+      if (m.section === 'POLLS') loadPolls();
+      if (m.type === 'MENU_UPDATED') loadMenu();
+      if (m.section === 'LAUNDRY' || m.type === 'LAUNDRY_MACHINES_UPDATED') loadLaundry();
+      loadStats();
+    } catch (_) {}
+  };
 }
 
-function showTab(name) {
-  ['tickets', 'feedback', 'ann', 'reports'].forEach((t) => {
-    document.getElementById('tab-' + t).style.display = t === name ? 'block' : 'none';
-  });
-  document.getElementById('tTickets').className = name === 'tickets' ? 'primary' : '';
-  document.getElementById('tFeedback').className = name === 'feedback' ? 'primary' : '';
-  document.getElementById('tAnn').className = name === 'ann' ? 'primary' : '';
-  document.getElementById('tReports').className = name === 'reports' ? 'primary' : '';
+document.querySelectorAll('.nav-btn').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+const TAB_TITLES = {
+  overview: 'Genel Bakış',
+  users: 'Üye Listesi & Detaylar',
+  announcements: 'Sabit Duyurular',
+  polls: 'Anketler & Canlı Sonuçlar',
+  shuttle: 'Otobüs / Ring Saatleri',
+  menu: 'Günün Menüsü & Memnuniyet',
+  tickets: 'Arıza & Öğrenci Talepleri',
+  laundry: 'Çamaşırhane & Unutulan Eşya',
+  notify: 'Toplu Bildirim',
+};
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab));
+  document.getElementById('pageTitle').textContent = TAB_TITLES[tab] || 'Yurt İdaresi';
+  toggleSidebar(false);
+  if (tab === 'users') loadUsers();
+  if (tab === 'announcements') loadAnnouncements();
+  if (tab === 'polls') loadPolls();
+  if (tab === 'shuttle') loadShuttle();
+  if (tab === 'menu') { loadMenu(); loadRatings(); }
+  if (tab === 'tickets') { loadTickets(); loadFeedback(); }
+  if (tab === 'laundry') loadLaundry();
 }
 
-async function updateTicket(id, status) {
-  const note = document.getElementById('tnote-' + id)?.value || '';
+async function refreshAll() {
+  await Promise.allSettled([
+    loadStats(),
+    loadUsers(),
+    loadAnnouncements(),
+    loadPolls(),
+    loadShuttle(),
+    loadMenu(),
+    loadRatings(),
+    loadTickets(),
+    loadFeedback(),
+    loadLaundry(),
+  ]);
+}
+
+async function loadStats() {
   try {
-    await api('/api/v1/admin/tickets/' + id, {
-      method: 'PATCH',
-      body: JSON.stringify({ status, adminNote: note }),
+    const s = await api('/api/v1/idare/stats');
+    const cards = [
+      ['Aktif Öğrenci', s.totalStudents],
+      ['Toplam Üye', s.totalUsers],
+      ['Bugün Gönderi', s.todayPosts],
+      ['Açık Arıza', s.openTickets],
+      ['Bekleyen Talep', s.pendingFeedback],
+      ['Aktif Duyuru', s.activeAnnouncements],
+      ['Aktif Anket', s.activePolls],
+      ['Çamaşır Randevu', s.todayLaundryBookings],
+    ];
+    document.getElementById('statsGrid').innerHTML = cards.map(([l, v]) => `
+      <div class="stat-card"><div class="stat-label">${esc(l)}</div><div class="stat-val">${esc(v ?? 0)}</div></div>
+    `).join('');
+    document.getElementById('navUsersCount').textContent = s.totalUsers ?? 0;
+    document.getElementById('navAnnCount').textContent = s.activeAnnouncements ?? 0;
+    document.getElementById('navPollCount').textContent = s.activePolls ?? 0;
+    document.getElementById('navTicketCount').textContent = (s.openTickets || 0) + (s.pendingFeedback || 0);
+  } catch (_) {}
+}
+
+function debounceUsers() {
+  clearTimeout(userTimer);
+  userTimer = setTimeout(loadUsers, 250);
+}
+
+async function loadUsers() {
+  try {
+    const q = encodeURIComponent(document.getElementById('userSearch').value.trim());
+    const status = encodeURIComponent(document.getElementById('userStatusFilter').value);
+    const role = encodeURIComponent(document.getElementById('userRoleFilter').value);
+    const data = await api(`/api/v1/idare/users?q=${q}&status=${status}&role=${role}`);
+    document.getElementById('usersSummary').textContent = `${data.items.length} gösteriliyor · Toplam ${data.total} üye (${data.activeCount} aktif)`;
+    document.getElementById('usersTbody').innerHTML = data.items.length ? data.items.map((u) => `
+      <tr>
+        <td><strong>${esc(u.display_name || u.username)}</strong><div class="muted">@${esc(u.username)} · ${esc(u.role)}</div></td>
+        <td><div>${esc(u.phone || '—')}</div><div class="muted">${esc(u.email || '—')}</div></td>
+        <td><div>${esc(u.block_room || '—')}</div><div class="muted">${esc(u.department || '—')}</div></td>
+        <td><span class="tag ${u.status === 'ACTIVE' ? 'tag-ok' : 'tag-err'}">${esc(u.status)}</span></td>
+        <td class="muted">${u.post_count || 0} gönderi · ${u.laundry_count || 0} çamaşır · ${u.ticket_count || 0} arıza</td>
+        <td class="muted">${esc((u.created_at || '').slice(0, 10))}</td>
+        <td><button class="btn btn-sm" onclick="showUserDetail('${esc(u.id)}')">Detay</button></td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" class="muted">Eşleşen üye bulunamadı.</td></tr>';
+  } catch (err) { toast(err.message); }
+}
+
+async function showUserDetail(userId) {
+  try {
+    const d = await api('/api/v1/idare/users/' + encodeURIComponent(userId));
+    const u = d.user;
+    openModal(`${u.display_name || u.username} (@${u.username})`, `
+      <div class="grid-2" style="margin-bottom:12px">
+        <div><div class="muted">E-posta</div><strong>${esc(u.email || '—')}</strong></div>
+        <div><div class="muted">Telefon</div><strong>${esc(u.phone || '—')}</strong></div>
+        <div><div class="muted">Oda / Blok</div><strong>${esc(u.block_room || '—')}</strong></div>
+        <div><div class="muted">Bölüm</div><strong>${esc(u.department || '—')}</strong></div>
+        <div><div class="muted">Hesap Durumu</div><strong>${esc(u.status)} (${esc(u.role)})</strong></div>
+        <div><div class="muted">Kayıt Tarihi</div><strong>${esc((u.created_at || '').slice(0, 16).replace('T', ' '))}</strong></div>
+      </div>
+      <div class="card" style="padding:12px;margin-bottom:12px">
+        <strong>Kullanım Özeti</strong>
+        <div class="muted" style="margin-top:6px">
+          Gönderi: ${d.stats.posts} · Yorum: ${d.stats.comments} · Arıza: ${d.stats.tickets} · Çamaşır Randevusu: ${d.stats.laundryBookings} · Anket Oyu: ${d.stats.pollVotes}
+        </div>
+      </div>
+      <div class="muted" style="margin-bottom:6px">Son Çamaşır Randevuları</div>
+      ${d.recentLaundry.length ? d.recentLaundry.map((r) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)">${esc(r.booking_date)} ${esc(r.start_time)} · ${esc(r.machine_label || r.kind)} <span class="tag">${esc(r.status)}</span></div>`).join('') : '<div class="muted">Kayıt yok.</div>'}
+    `);
+  } catch (err) { toast(err.message); }
+}
+
+async function loadAnnouncements() {
+  try {
+    const d = await api('/api/v1/idare/announcements');
+    annCache = d.items || [];
+    document.getElementById('annList').innerHTML = annCache.length ? annCache.map((a) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <strong>${esc(a.title)}</strong>
+          <div class="row" style="gap:6px">
+            ${a.is_pinned ? '<span class="tag tag-pin">SABİT</span>' : ''}
+            ${a.priority === 'URGENT' ? '<span class="tag tag-err">ACİL</span>' : ''}
+            ${a.isExpired ? '<span class="tag tag-warn">SÜRESİ DOLDU</span>' : ''}
+          </div>
+        </div>
+        <div style="white-space:pre-wrap;margin-bottom:8px">${esc(a.body)}</div>
+        <div class="muted" style="margin-bottom:10px">
+          Okunma: ${a.read_count || 0} · Tarih: ${esc((a.created_at || '').slice(0, 16).replace('T', ' '))}
+          ${a.expires_at ? ' · Bitiş: ' + esc(a.expires_at.slice(0, 16).replace('T', ' ')) : ''}
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" onclick="togglePinAnn('${esc(a.id)}', ${a.is_pinned ? 'false' : 'true'})">${a.is_pinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'}</button>
+          <button class="btn btn-sm" onclick="openEditAnn('${esc(a.id)}')">Düzenle</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteAnn('${esc(a.id)}')">Sil</button>
+        </div>
+      </div>
+    `).join('') : '<div class="muted">Henüz duyuru yok.</div>';
+  } catch (err) { toast(err.message); }
+}
+
+document.getElementById('annForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const expRaw = document.getElementById('annExpires').value;
+    const res = await api('/api/v1/idare/announcements', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: document.getElementById('annTitle').value.trim(),
+        body: document.getElementById('annBody').value.trim(),
+        priority: document.getElementById('annPriority').value,
+        isPinned: document.getElementById('annPinned').checked,
+        sendPush: document.getElementById('annPush').checked,
+        expiresAt: expRaw ? new Date(expRaw).toISOString() : '',
+      }),
     });
-    showToast('Arıza durumu güncellendi, öğrenciye bildirim gitti.');
-    loadAll();
-  } catch (e) { showToast(e.message); }
+    e.target.reset();
+    document.getElementById('annPinned').checked = true;
+    toast(res.pushSent ? `Duyuru yayınlandı (${res.pushSent} push gönderildi)` : 'Duyuru yayınlandı');
+    loadAnnouncements();
+    loadStats();
+  } catch (err) { toast(err.message); }
+});
+
+async function togglePinAnn(id, nextPin) {
+  try {
+    await api('/api/v1/idare/announcements/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: JSON.stringify({ isPinned: nextPin }),
+    });
+    toast(nextPin ? 'Duyuru sabitlendi' : 'Sabitleme kaldırıldı');
+    loadAnnouncements();
+  } catch (err) { toast(err.message); }
+}
+
+function openEditAnn(id) {
+  const a = annCache.find((x) => x.id === id);
+  if (!a) return;
+  openModal('Duyuruyu Düzenle', `
+    <form id="editAnnForm">
+      <div class="field"><label>Başlık</label><input type="text" id="eaTitle" value="${esc(a.title)}" required></div>
+      <div class="field"><label>İçerik</label><textarea id="eaBody" required>${esc(a.body)}</textarea></div>
+      <div class="field"><label>Öncelik</label>
+        <select id="eaPriority"><option value="NORMAL" ${a.priority !== 'URGENT' ? 'selected' : ''}>Normal</option><option value="URGENT" ${a.priority === 'URGENT' ? 'selected' : ''}>Acil</option></select>
+      </div>
+      <div class="field"><label class="check-row"><input type="checkbox" id="eaPinned" ${a.is_pinned ? 'checked' : ''}> Sabit Duyuru</label></div>
+      <button type="submit" class="btn btn-primary">Değişiklikleri Kaydet</button>
+    </form>
+  `);
+  document.getElementById('editAnnForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/api/v1/idare/announcements/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: document.getElementById('eaTitle').value.trim(),
+          body: document.getElementById('eaBody').value.trim(),
+          priority: document.getElementById('eaPriority').value,
+          isPinned: document.getElementById('eaPinned').checked,
+        }),
+      });
+      closeModal();
+      toast('Duyuru güncellendi');
+      loadAnnouncements();
+    } catch (err) { toast(err.message); }
+  });
+}
+
+async function deleteAnn(id) {
+  if (!confirm('Bu duyuruyu silmek istediğinize emin misiniz?')) return;
+  try {
+    await api('/api/v1/idare/announcements/' + encodeURIComponent(id), { method: 'DELETE' });
+    toast('Duyuru silindi');
+    loadAnnouncements();
+    loadStats();
+  } catch (err) { toast(err.message); }
+}
+
+async function loadPolls() {
+  try {
+    const d = await api('/api/v1/idare/polls');
+    document.getElementById('pollList').innerHTML = (d.items || []).length ? d.items.map((p) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <strong>${esc(p.question)}</strong>
+          <span class="tag ${p.isActive ? 'tag-ok' : 'tag-warn'}">${p.isActive ? 'AKTİF' : (p.isExpired ? 'SÜRESİ DOLDU' : 'KAPALI')}</span>
+        </div>
+        <div class="muted">Toplam Oy: ${p.totalVotes} ${p.expiresAt ? '· Bitiş: ' + esc(p.expiresAt.slice(0, 16).replace('T', ' ')) : ''}</div>
+        ${(p.options || []).map((o) => `
+          <div class="poll-opt">
+            <div class="poll-opt-head"><span>${esc(o.text)}</span><span>${o.votes} oy (%${o.percent})</span></div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${o.percent}%"></div></div>
+          </div>
+        `).join('')}
+        <div class="row" style="margin-top:10px">
+          <button class="btn btn-sm" onclick="togglePoll('${esc(p.id)}', ${p.isActive ? 'false' : 'true'})">${p.isActive ? 'Oylamayı Kapat' : 'Tekrar Aç'}</button>
+          <button class="btn btn-sm btn-danger" onclick="deletePoll('${esc(p.id)}')">Sil</button>
+        </div>
+      </div>
+    `).join('') : '<div class="muted">Henüz anket oluşturulmadı.</div>';
+  } catch (err) { toast(err.message); }
+}
+
+document.getElementById('pollForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const opts = document.getElementById('pollOptions').value.split('\n').map((s) => s.trim()).filter(Boolean);
+    if (opts.length < 2) return toast('En az 2 seçenek girin.');
+    const expRaw = document.getElementById('pollExpires').value;
+    const hours = Number(document.getElementById('pollHours').value || 0);
+    await api('/api/v1/idare/polls', {
+      method: 'POST',
+      body: JSON.stringify({
+        question: document.getElementById('pollQuestion').value.trim(),
+        options: opts,
+        durationHours: hours > 0 ? hours : undefined,
+        expiresAt: expRaw ? new Date(expRaw).toISOString() : '',
+        sendPush: document.getElementById('pollPush').checked,
+      }),
+    });
+    e.target.reset();
+    toast('Anket yayınlandı');
+    loadPolls();
+    loadStats();
+  } catch (err) { toast(err.message); }
+});
+
+async function togglePoll(id, nextActive) {
+  try {
+    await api('/api/v1/idare/polls/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive: nextActive }),
+    });
+    toast(nextActive ? 'Anket açıldı' : 'Anket kapatıldı');
+    loadPolls();
+  } catch (err) { toast(err.message); }
+}
+
+async function deletePoll(id) {
+  if (!confirm('Bu anketi ve oylarını silmek istediğinize emin misiniz?')) return;
+  try {
+    await api('/api/v1/idare/polls/' + encodeURIComponent(id), { method: 'DELETE' });
+    toast('Anket silindi');
+    loadPolls();
+    loadStats();
+  } catch (err) { toast(err.message); }
+}
+
+function setShuttleDay(day, btn) {
+  shuttleDay = day;
+  document.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('btn-primary', b.dataset.day === day));
+  renderShuttles();
+}
+
+async function loadShuttle() {
+  try {
+    const d = await api('/api/v1/idare/shuttle');
+    shuttleCache = d.items || [];
+    const sel = document.getElementById('shGenRoute');
+    sel.innerHTML = shuttleCache.map((r) => `<option value="${esc(r.id)}">${esc(r.routeName)}</option>`).join('');
+    renderShuttles();
+  } catch (err) { toast(err.message); }
+}
+
+function renderShuttles() {
+  document.getElementById('shuttleList').innerHTML = shuttleCache.length ? shuttleCache.map((r) => {
+    const trips = (r.schedule && r.schedule[shuttleDay]) || [];
+    return `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <div>
+            <strong>${esc(r.routeName)}</strong>
+            <div class="muted">${esc(r.direction || '')} ${r.note ? '· ' + esc(r.note) : ''}</div>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm" onclick="openEditShuttle('${esc(r.id)}')">Saatleri Düzenle</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteShuttle('${esc(r.id)}')">Sil</button>
+          </div>
+        </div>
+        <div>
+          ${trips.length ? trips.map((t) => `<span class="time-chip">${esc(t.time)}</span>`).join('') : '<span class="muted">Bu gün için sefer yok.</span>'}
+        </div>
+      </div>
+    `;
+  }).join('') : '<div class="muted">Kayıtlı otobüs hattı bulunamadı.</div>';
+}
+
+document.getElementById('shuttleAddForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/v1/idare/shuttle', {
+      method: 'POST',
+      body: JSON.stringify({
+        routeName: document.getElementById('shRouteName').value.trim(),
+        direction: document.getElementById('shDirection').value.trim(),
+        times: document.getElementById('shTimes').value,
+        note: document.getElementById('shNote').value.trim(),
+      }),
+    });
+    e.target.reset();
+    toast('Otobüs hattı eklendi ve KYKTagram\'a yansıtıldı');
+    loadShuttle();
+  } catch (err) { toast(err.message); }
+});
+
+document.getElementById('shuttleGenForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('shGenRoute').value;
+  if (!id) return toast('Önce bir hat seçin.');
+  try {
+    const res = await api(`/api/v1/idare/shuttle/${encodeURIComponent(id)}/generate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        dayType: document.getElementById('shGenDay').value,
+        startTime: document.getElementById('shGenStart').value,
+        endTime: document.getElementById('shGenEnd').value,
+        intervalMin: Number(document.getElementById('shGenInterval').value || 30),
+        note: document.getElementById('shGenNote').value.trim(),
+      }),
+    });
+    toast(`${res.generatedCount} sefer üretildi ve anlık yayınlandı`);
+    loadShuttle();
+  } catch (err) { toast(err.message); }
+});
+
+function openEditShuttle(id) {
+  const r = shuttleCache.find((x) => x.id === id);
+  if (!r) return;
+  const trips = ((r.schedule && r.schedule[shuttleDay]) || []).map((t) => t.time).join(', ');
+  openModal(`${r.routeName} (${shuttleDay})`, `
+    <form id="editShForm">
+      <div class="field"><label>Hat Adı</label><input type="text" id="esName" value="${esc(r.routeName)}" required></div>
+      <div class="field"><label>Güzergah</label><input type="text" id="esDir" value="${esc(r.direction || '')}"></div>
+      <div class="field"><label>Sefer Saatleri (HH:MM virgülle)</label><textarea id="esTimes" rows="4">${esc(trips)}</textarea></div>
+      <div class="field"><label>Not</label><input type="text" id="esNote" value="${esc(r.note || '')}"></div>
+      <button type="submit" class="btn btn-primary">Kaydet &amp; Anlık Yayınla</button>
+    </form>
+  `);
+  document.getElementById('editShForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/api/v1/idare/shuttle/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        body: JSON.stringify({
+          routeName: document.getElementById('esName').value.trim(),
+          direction: document.getElementById('esDir').value.trim(),
+          note: document.getElementById('esNote').value.trim(),
+          dayType: shuttleDay,
+          times: document.getElementById('esTimes').value,
+        }),
+      });
+      closeModal();
+      toast('Otobüs saatleri güncellendi');
+      loadShuttle();
+    } catch (err) { toast(err.message); }
+  });
+}
+
+async function deleteShuttle(id) {
+  if (!confirm('Bu otobüs hattını silmek istediğinize emin misiniz?')) return;
+  try {
+    await api('/api/v1/idare/shuttle/' + encodeURIComponent(id), { method: 'DELETE' });
+    toast('Hat silindi');
+    loadShuttle();
+  } catch (err) { toast(err.message); }
+}
+
+async function loadMenu() {
+  try {
+    const dt = document.getElementById('menuDate').value;
+    const d = await api('/api/v1/idare/menu' + (dt ? '?date=' + encodeURIComponent(dt) : ''));
+    document.getElementById('menuBreakfast').value = (d.breakfast || []).join('\n');
+    document.getElementById('menuDinner').value = (d.dinner || []).join('\n');
+    document.getElementById('menuBfKcal').value = d.breakfastKcal || '';
+    document.getElementById('menuDnKcal').value = d.dinnerKcal || '';
+  } catch (_) {}
+}
+
+document.getElementById('menuForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/v1/idare/menu', {
+      method: 'POST',
+      body: JSON.stringify({
+        menuDate: document.getElementById('menuDate').value,
+        breakfast: document.getElementById('menuBreakfast').value,
+        dinner: document.getElementById('menuDinner').value,
+        breakfastKcal: document.getElementById('menuBfKcal').value.trim(),
+        dinnerKcal: document.getElementById('menuDnKcal').value.trim(),
+      }),
+    });
+    toast('Menü kaydedildi ve yayınlandı');
+  } catch (err) { toast(err.message); }
+});
+
+async function loadRatings() {
+  try {
+    const d = await api('/api/v1/idare/menu/ratings');
+    document.getElementById('ratingsTbody').innerHTML = (d.items || []).length
+      ? d.items.map((r) => `<tr><td>${esc(r.menu_date)}</td><td>${esc(r.vote_count)}</td><td><strong>${esc(r.avg_rating)} / 5</strong></td></tr>`).join('')
+      : '<tr><td colspan="3" class="muted">Henüz puanlama yok.</td></tr>';
+    document.getElementById('menuComments').innerHTML = (d.comments || []).length
+      ? d.comments.map((c) => `<div style="padding:8px 0;border-bottom:1px solid var(--border)"><strong>@${esc(c.username || 'ogrenci')}</strong> <span class="muted">${esc(c.menu_date || '')}</span><div>${esc(c.body)}</div></div>`).join('')
+      : '<div class="muted">Henüz yorum yok.</div>';
+  } catch (_) {}
+}
+
+async function loadTickets() {
+  try {
+    const d = await api('/api/v1/idare/tickets');
+    document.getElementById('ticketsList').innerHTML = (d.items || []).length ? d.items.map((t) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between">
+          <strong>${esc(t.title)}</strong>
+          <span class="tag">${esc(t.status)}</span>
+        </div>
+        <div class="muted" style="margin:4px 0">Oda: ${esc(t.room_no || '—')} · ${esc(t.category || '')}</div>
+        <div style="margin-bottom:8px">${esc(t.description)}</div>
+        <div class="row">
+          <select id="ts-${esc(t.id)}" style="width:140px">
+            <option value="OPEN" ${t.status === 'OPEN' ? 'selected' : ''}>Açık</option>
+            <option value="IN_PROGRESS" ${t.status === 'IN_PROGRESS' ? 'selected' : ''}>İşlemde</option>
+            <option value="RESOLVED" ${t.status === 'RESOLVED' ? 'selected' : ''}>Çözüldü</option>
+            <option value="REJECTED" ${t.status === 'REJECTED' ? 'selected' : ''}>Reddedildi</option>
+          </select>
+          <input type="text" id="tn-${esc(t.id)}" class="grow" value="${esc(t.admin_note || '')}" placeholder="İdare notu...">
+          <button class="btn btn-sm btn-primary" onclick="updateTicket('${esc(t.id)}')">Güncelle</button>
+        </div>
+      </div>
+    `).join('') : '<div class="muted">Arıza bildirimi yok.</div>';
+  } catch (_) {}
+}
+
+async function updateTicket(id) {
+  try {
+    await api('/api/v1/idare/tickets/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status: document.getElementById('ts-' + id).value,
+        adminNote: document.getElementById('tn-' + id).value.trim(),
+      }),
+    });
+    toast('Arıza kaydı güncellendi');
+    loadTickets();
+    loadStats();
+  } catch (err) { toast(err.message); }
+}
+
+async function loadFeedback() {
+  try {
+    const d = await api('/api/v1/idare/feedback');
+    document.getElementById('feedbackList').innerHTML = (d.items || []).length ? d.items.map((f) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between">
+          <strong>${esc(f.subject)}</strong>
+          <span class="tag">${esc(f.status)}</span>
+        </div>
+        <div class="muted" style="margin:4px 0">${esc(f.category || '')}</div>
+        <div style="margin-bottom:8px">${esc(f.body)}</div>
+        <div class="row">
+          <input type="text" id="fr-${esc(f.id)}" class="grow" value="${esc(f.admin_reply || '')}" placeholder="Öğrenciye yanıt yazın...">
+          <button class="btn btn-sm btn-primary" onclick="replyFeedback('${esc(f.id)}')">Yanıtla</button>
+        </div>
+      </div>
+    `).join('') : '<div class="muted">Talep / öneri yok.</div>';
+  } catch (_) {}
 }
 
 async function replyFeedback(id) {
-  const reply = document.getElementById('fbrep-' + id)?.value || '';
   try {
-    await api('/api/v1/admin/management/feedback/' + id, {
+    await api('/api/v1/idare/feedback/' + encodeURIComponent(id), {
       method: 'PATCH',
-      body: JSON.stringify({ status: 'REPLIED', adminReply: reply }),
+      body: JSON.stringify({ adminReply: document.getElementById('fr-' + id).value.trim(), status: 'REPLIED' }),
     });
-    showToast('Yanıt gönderildi.');
-    loadAll();
-  } catch (e) { showToast(e.message); }
+    toast('Yanıt gönderildi');
+    loadFeedback();
+    loadStats();
+  } catch (err) { toast(err.message); }
 }
 
-async function loadAll() {
-  const [ov, tk, fb, lr] = await Promise.all([
-    api('/api/v1/admin/management/overview'),
-    api('/api/v1/admin/tickets'),
-    api('/api/v1/admin/management/feedback'),
-    api('/api/v1/admin/laundry/report'),
-  ]);
-
-  document.getElementById('officerLine').textContent =
-    ov.dormName + ' · Yetkili: ' + (ov.officer.displayName || ov.officer.username);
-
-  document.getElementById('kpiRow').innerHTML =
-    '<div class="kpi"><div class="sub">Açık / İncelemede Arıza</div><div class="num">' + ov.kpis.openTickets + '</div></div>' +
-    '<div class="kpi"><div class="sub">Yeni İdare Talebi</div><div class="num">' + ov.kpis.newFeedback + '</div></div>' +
-    '<div class="kpi"><div class="sub">Bugünkü Çamaşır Randevusu</div><div class="num">' + ov.kpis.todayLaundry + '</div></div>' +
-    '<div class="kpi"><div class="sub">Arızalı Makine</div><div class="num">' + lr.brokenMachines.length + '</div></div>';
-
-  const statusTr = { OPEN:'Açık', IN_PROGRESS:'İncelemede', RESOLVED:'Çözüldü', REJECTED:'Reddedildi' };
-  document.getElementById('tab-tickets').innerHTML = (tk.items.length ? tk.items.map((t) =>
-    '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;">' +
-        '<div><strong>Oda ' + esc(t.room_no) + '</strong> · ' + esc(t.title) + ' <span class="badge">' + esc(t.category) + '</span></div>' +
-        '<span class="badge inv">' + esc(statusTr[t.status] || t.status) + '</span>' +
-      '</div>' +
-      '<p style="margin:6px 0;">' + esc(t.description) + '</p>' +
-      '<div class="sub">Bildiren: ' + esc(t.display_name) + ' (@' + esc(t.username) + ')</div>' +
-      (t.photo_url ? '<img class="thumb" src="' + esc(t.photo_url) + '" alt="Arıza fotoğrafı">' : '') +
-      '<div style="margin-top:8px;"><input id="tnote-' + t.id + '" value="' + esc(t.admin_note || '') + '" placeholder="Teknik ekip notu (öğrenciye iletilir)"></div>' +
-      '<div class="row">' +
-        '<button class="sm" onclick="updateTicket(\'' + t.id + '\',\'IN_PROGRESS\')">İncelemede</button>' +
-        '<button class="sm primary" onclick="updateTicket(\'' + t.id + '\',\'RESOLVED\')">Çözüldü</button>' +
-        '<button class="sm" onclick="updateTicket(\'' + t.id + '\',\'REJECTED\')">Reddet</button>' +
-      '</div>' +
-    '</div>'
-  ).join('') : '<div class="card">Henüz oda arıza kaydı yok.</div>');
-
-  document.getElementById('tab-feedback').innerHTML = (fb.items.length ? fb.items.map((f) =>
-    '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;">' +
-        '<div><strong>' + esc(f.subject) + '</strong> <span class="badge">' + esc(f.category) + '</span></div>' +
-        '<span class="badge inv">' + esc(f.status) + '</span>' +
-      '</div>' +
-      '<p style="margin:6px 0;">' + esc(f.body) + '</p>' +
-      '<div class="sub">Gönderen: ' + esc(f.display_name) + ' (@' + esc(f.username) + ') · Oda: ' + esc(f.block_room || '-') + '</div>' +
-      '<div style="margin-top:8px;"><textarea id="fbrep-' + f.id + '" rows="2" placeholder="Resmi yanıt yazın...">' + esc(f.admin_reply || '') + '</textarea></div>' +
-      '<button class="sm primary" onclick="replyFeedback(\'' + f.id + '\')">Yanıtı Gönder</button>' +
-    '</div>'
-  ).join('') : '<div class="card">Henüz idareye iletilen talep yok.</div>');
-
-  document.getElementById('tab-ann').innerHTML = (ov.announcements.length ? ov.announcements.map((a) =>
-    '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;">' +
-        '<strong>' + esc(a.title) + '</strong>' +
-        '<span class="badge inv">' + a.read_count + ' öğrenci okudu</span>' +
-      '</div>' +
-      '<p style="margin:6px 0;">' + esc(a.body) + '</p>' +
-      '<div class="sub">Öncelik: ' + esc(a.priority) + '</div>' +
-    '</div>'
-  ).join('') : '<div class="card">Aktif resmi duyuru yok.</div>');
-
-  document.getElementById('tab-reports').innerHTML =
-    '<div class="card"><strong>Çamaşırhane Günlük Rapor (' + esc(lr.date) + ')</strong>' +
-      '<p>Toplam Randevu: <strong>' + lr.todayTotal + '</strong> · Tamamlanan: <strong>' + lr.todayCompleted + '</strong> · Gelmedi: <strong>' + lr.todayNoShow + '</strong></p>' +
-      '<p>Nöbetçi Görevli: <strong>' + esc(lr.onDutyStaff ? lr.onDutyStaff.display_name : 'Atanmadı') + '</strong></p>' +
-      '<p>Arızalı Makineler: ' + (lr.brokenMachines.length ? lr.brokenMachines.map((m) => esc(m.label)).join(', ') : 'Yok') + '</p>' +
-    '</div>' +
-    '<div class="card"><strong>Son 7 Gün Yemekhane Memnuniyeti</strong>' +
-      (ov.menuSummary.length ? ov.menuSummary.map((m) =>
-        '<div style="padding:4px 0;border-bottom:1px solid var(--border);">' + esc(m.menu_date) + ' · Ortalama: <strong>' + m.avg_rating + ' / 5</strong> (' + m.votes + ' oy)</div>'
-      ).join('') : '<p class="sub">Henüz oy verilmemiş.</p>') +
-    '</div>';
-}
-
-
-let liveWs = null;
-function connectLiveWs() {
-  if (!token) return;
+async function loadLaundry() {
   try {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    liveWs = new WebSocket(proto + '//' + location.host + '/ws/realtime?token=' + encodeURIComponent(token));
-    liveWs.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (['V3_UPDATED', 'SHUTTLE_UPDATED', 'ANNOUNCEMENT_UPDATED', 'MENU_UPDATED', 'NOTIFICATION_NEW', 'TICKET_UPDATED'].includes(msg.type)) {
-          if (typeof loadAll === 'function') loadAll();
-        }
-      } catch (_) {}
-    };
-    liveWs.onclose = () => { if (token) setTimeout(connectLiveWs, 3000); };
+    const [rep, lost] = await Promise.all([
+      api('/api/v1/idare/laundry/report'),
+      api('/api/v1/idare/lost-items'),
+    ]);
+    document.getElementById('laundrySummary').innerHTML = `
+      <div class="row">
+        <span class="tag">Bugün Randevu: ${rep.todayTotal}</span>
+        <span class="tag tag-ok">Tamamlanan: ${rep.todayCompleted}</span>
+        <span class="tag tag-warn">Gelmeyen: ${rep.todayNoShow}</span>
+      </div>
+    `;
+    document.getElementById('laundryMachines').innerHTML = (rep.machines || []).map((m) => `
+      <div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
+        <div><strong>${esc(m.label)}</strong> <span class="muted">(${m.kind === 'DRYER' ? 'Kurutma' : 'Çamaşır'})</span></div>
+        <span class="tag ${m.is_out_of_order ? 'tag-err' : 'tag-ok'}">${m.is_out_of_order ? 'BAKIMDA' : 'AKTİF'}</span>
+      </div>
+    `).join('') || '<div class="muted">Makine kaydı yok.</div>';
+
+    document.getElementById('lostItemsList').innerHTML = (lost.items || []).map((x) => `
+      <div style="padding:8px 0;border-bottom:1px solid var(--border)">
+        <div class="row" style="justify-content:space-between">
+          <strong>${esc(x.item_type)}</strong>
+          <span class="tag ${x.status === 'OPEN' ? 'tag-warn' : 'tag-ok'}">${esc(x.status)}</span>
+        </div>
+        <div class="muted">${esc(x.machine_label)} · ${esc(x.description || '')}</div>
+      </div>
+    `).join('') || '<div class="muted">Unutulan eşya kaydı yok.</div>';
   } catch (_) {}
 }
+
+document.getElementById('notifyForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!confirm('Tüm aktif öğrencilere anlık bildirim gönderilsin mi?')) return;
+  try {
+    const res = await api('/api/v1/idare/notify-all', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: document.getElementById('ntTitle').value.trim(),
+        body: document.getElementById('ntBody').value.trim(),
+      }),
+    });
+    e.target.reset();
+    toast(`${res.sentCount} öğrenciye bildirim gönderildi`);
+  } catch (err) { toast(err.message); }
+});
+
 if (token) {
-  loadAll().then(() => {
-    document.getElementById('loginView').style.display = 'none';
-    document.getElementById('appView').style.display = 'block';
-    connectLiveWs();
-  }).catch(() => logout());
+  api('/api/v1/idare/me').then((d) => enterApp(d.user)).catch(() => logout());
+}
+
+
+async function exportWeeklyReportPdf() {
+  try {
+    const [r, ab] = await Promise.all([
+      api('/api/v1/idare/weekly-report'),
+      api('/api/v1/idare/laundry/abuse-logs').catch(() => ({ items: [] })),
+    ]);
+    const nowStr = new Date().toLocaleString('tr-TR');
+    const abuseRows = (ab.items || []).slice(0, 15).map((x) => `
+      <tr>
+        <td>${esc(x.display_name || x.username || '-')}</td>
+        <td>${esc(x.block_room || '-')}</td>
+        <td>${esc(x.reason || '-')}</td>
+        <td>${esc(x.staff_name || 'Sistem')}</td>
+        <td>${esc((x.created_at || '').slice(0, 16).replace('T', ' '))}</td>
+      </tr>
+    `).join('') || '<tr><td colspan="5" style="text-align:center;color:#666">Son 7 günde usulsüzlük kaydı bulunmamaktadır.</td></tr>';
+
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) { toast('Tarayıcı açılır pencereyi engelledi. İzin verip tekrar deneyin.'); return; }
+    win.document.write(`<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Haftalık Yurt Raporu - Ahmet Bican Erkek KYK</title>
+<style>
+  @page { size: A4; margin: 16mm; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #111; background: #fff; margin: 0; padding: 20px; }
+  .head { border-bottom: 2px solid #000; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
+  .head h1 { margin: 0; font-size: 20px; letter-spacing: 0.4px; }
+  .sub { font-size: 12px; color: #555; margin-top: 4px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+  .kpi { border: 1px solid #222; border-radius: 8px; padding: 12px; }
+  .kpi .lbl { font-size: 11px; color: #555; text-transform: uppercase; }
+  .kpi .val { font-size: 20px; font-weight: 800; margin: 4px 0; }
+  .kpi .det { font-size: 11px; color: #444; }
+  h2 { font-size: 14px; border-left: 4px solid #000; padding-left: 8px; margin: 18px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #ccc; padding: 7px 8px; text-align: left; }
+  th { background: #111; color: #fff; font-weight: 700; }
+  .sign { margin-top: 38px; display: flex; justify-content: space-between; font-size: 12px; }
+  .sign-box { width: 42%; border-top: 1px solid #000; padding-top: 6px; text-align: center; }
+  .foot { margin-top: 24px; font-size: 10px; color: #666; text-align: center; }
+</style></head><body>
+  <div class="head">
+    <div>
+      <h1>AHMET BİCAN ERKEK KYK — HAFTALIK YURT RAPORU</h1>
+      <div class="sub">Dönem: Son 7 Gün · KYKTagram İdare Yönetim Sistemi</div>
+    </div>
+    <div style="text-align:right;font-size:11px;color:#444">Oluşturulma:<br><b>${esc(nowStr)}</b></div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Menü Memnuniyeti</div><div class="val">${r.menu.avgRating || 0} / 5</div><div class="det">${r.menu.ratingCount} oy · ${r.menu.commentCount} yorum</div></div>
+    <div class="kpi"><div class="lbl">Arıza &amp; Talepler</div><div class="val">${r.tickets.OPEN || 0} Açık</div><div class="det">${r.tickets.IN_PROGRESS || 0} işlemde · ${r.tickets.RESOLVED || 0} çözüldü</div></div>
+    <div class="kpi"><div class="lbl">Çamaşırhane</div><div class="val">${r.laundry.totalBookings} Randevu</div><div class="det">${r.laundry.noShows} gelmedi · ${r.laundry.abuseLogs} usulsüzlük</div></div>
+    <div class="kpi"><div class="lbl">Yurt Topluluğu</div><div class="val">${r.totalStudents} Öğrenci</div><div class="det">${r.activePolls} aktif anket</div></div>
+  </div>
+  <h2>Çamaşırhane Usulsüzlük &amp; Denetim Kayıtları (Son 15)</h2>
+  <table>
+    <thead><tr><th>Öğrenci</th><th>Oda / Yatak</th><th>Sebep</th><th>Bildiren</th><th>Tarih</th></tr></thead>
+    <tbody>${abuseRows}</tbody>
+  </table>
+  <div class="sign">
+    <div class="sign-box">Hazırlayan / Yurt İdare Personeli<br><span style="color:#666">Ad Soyad · İmza</span></div>
+    <div class="sign-box">Onaylayan / Yurt Müdürü<br><span style="color:#666">Ad Soyad · İmza</span></div>
+  </div>
+  <div class="foot">Salyasümükoğulları Studio · KYKTagram Ekosistemi v3.2.0 Resmi Özet Çıktısı</div>
+  <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 250); };<\/script>
+</body></html>`);
+    win.document.close();
+  } catch (e) {
+    toast('PDF hazırlanamadı: ' + e.message);
+  }
+}
+
+async function loadWeeklyReport() {
+  const box = document.getElementById('weeklyReportGrid');
+  if (!box) return;
+  try {
+    const r = await api('/api/v1/idare/weekly-report');
+    box.innerHTML = `
+      <div style="padding:12px;border:1px solid var(--border);border-radius:10px">
+        <div class="muted" style="font-size:12px">Menü Memnuniyeti</div>
+        <div style="font-size:22px;font-weight:900">${r.menu.avgRating || 0} / 5</div>
+        <div class="muted" style="font-size:12px">${r.menu.ratingCount} oy · ${r.menu.commentCount} yorum</div>
+      </div>
+      <div style="padding:12px;border:1px solid var(--border);border-radius:10px">
+        <div class="muted" style="font-size:12px">Arıza &amp; Talepler</div>
+        <div style="font-size:22px;font-weight:900">${r.tickets.OPEN || 0} Açık</div>
+        <div class="muted" style="font-size:12px">${r.tickets.IN_PROGRESS || 0} işlemde · ${r.tickets.RESOLVED || 0} çözüldü</div>
+      </div>
+      <div style="padding:12px;border:1px solid var(--border);border-radius:10px">
+        <div class="muted" style="font-size:12px">Çamaşırhane Kullanımı</div>
+        <div style="font-size:22px;font-weight:900">${r.laundry.totalBookings} Randevu</div>
+        <div class="muted" style="font-size:12px">${r.laundry.noShows} gelmedi · ${r.laundry.abuseLogs} usulsüzlük</div>
+      </div>
+      <div style="padding:12px;border:1px solid var(--border);border-radius:10px">
+        <div class="muted" style="font-size:12px">Aktif Anket / Öğrenci</div>
+        <div style="font-size:22px;font-weight:900">${r.activePolls} Anket</div>
+        <div class="muted" style="font-size:12px">${r.totalStudents} aktif öğrenci</div>
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="muted">Rapor yüklenemedi: ${esc(e.message)}</div>`;
+  }
+}
+
+async function loadIdareAbuseLogs() {
+  const box = document.getElementById('idareAbuseBox');
+  if (!box) return;
+  try {
+    const r = await api('/api/v1/idare/laundry/abuse-logs');
+    const items = r.items || [];
+    if (!items.length) { box.innerHTML = '<div class="muted">Son günlerde usulsüzlük kaydı yok.</div>'; return; }
+    box.innerHTML = items.map((x) => `<div style="padding:8px 0;border-bottom:1px solid var(--border)"><b>${esc(x.display_name || x.username || 'Öğrenci')}</b> (Oda ${esc(x.block_room || '-')}) · <span>${esc(x.staff_name || 'Sistem')}</span><br><span class="muted" style="font-size:12px">${esc(x.reason)} · ${esc((x.created_at||'').slice(0,16).replace('T',' '))}</span></div>`).join('');
+  } catch (_) {}
 }
 
 </script>

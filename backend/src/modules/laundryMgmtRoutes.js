@@ -1,3 +1,71 @@
+const crypto = require('crypto');
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function generateCheckinCode() {
+  const bytes = crypto.randomBytes(6);
+  let out = '';
+  for (let i = 0; i < 6; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return out;
+}
+
+function generateCheckinSecret() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+function computeTotpQrPayload(bookingId, secret, windowOffset = 0) {
+  const slot30s = Math.floor(Date.now() / 30000) + windowOffset;
+  const sig = crypto
+    .createHmac('sha256', String(secret || 'kyk-fallback'))
+    .update(`${bookingId}:${slot30s}`)
+    .digest('hex')
+    .slice(0, 12)
+    .toUpperCase();
+  return `KYK-LND:${bookingId}:${slot30s}:${sig}`;
+}
+
+function verifyTotpQrPayload(qrPayload, bookingId, secret) {
+  const clean = String(qrPayload || '').trim();
+  for (const offset of [-1, 0, 1]) {
+    if (clean === computeTotpQrPayload(bookingId, secret, offset)) return true;
+  }
+  return false;
+}
+
+
+function getAllowedLaundryDates() {
+  const trNow = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  const out = [];
+  for (let i = 0; i <= 2; i++) {
+    const d = new Date(trNow.getTime() + i * 24 * 60 * 60 * 1000);
+    out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+function getIsoWeekKey(dateStr) {
+  const d = new Date(`${String(dateStr || getTurkeyDateKey()).slice(0, 10)}T12:00:00Z`);
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function getWeeklyPenalty(db, userId, dateStr) {
+  const wk = getIsoWeekKey(dateStr);
+  return db.prepare('SELECT * FROM laundry_weekly_penalties WHERE week_key = ? AND user_id = ?').get(wk, userId) || null;
+}
+
+function setWeeklyPenalty(db, userId, dateStr, mode, reason) {
+  const wk = getIsoWeekKey(dateStr);
+  const now = nowIso();
+  db.prepare(`
+    INSERT INTO laundry_weekly_penalties (week_key, user_id, mode, reason, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(week_key, user_id) DO UPDATE SET mode = excluded.mode, reason = excluded.reason, updated_at = excluded.updated_at
+  `).run(wk, userId, mode, String(reason || '').slice(0, 200), now, now);
+}
+
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const { getDb } = require('../db/database');
@@ -199,41 +267,77 @@ async function verifyDormManagement(request, reply) {
   }
 }
 
-async function notifyWaitlistForSlot(db, { bookingDate, startTime, kind }) {
+async function notifyWaitlistForSlot(db, { machineId = '', machineLabel = '', bookingDate, startTime, endTime = '', kind = 'WASH' }) {
+  const now = nowIso();
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  let finalMachineId = machineId;
+  let finalMachineLabel = machineLabel;
+  if (!finalMachineId) {
+    const mKind = kind === 'DRY' ? 'DRYER' : 'WASHER';
+    const m = db.prepare('SELECT id, label FROM laundry_machines WHERE kind = ? AND is_out_of_order = 0 ORDER BY machine_no ASC LIMIT 1').get(mKind);
+    if (m) {
+      finalMachineId = m.id;
+      finalMachineLabel = m.label;
+    }
+  }
+  const offerId = generateId('lwo');
+  if (finalMachineId) {
+    db.prepare(`
+      INSERT INTO laundry_waitlist_offers (id, machine_id, machine_label, booking_date, start_time, end_time, kind, status, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+    `).run(offerId, finalMachineId, finalMachineLabel || 'Makine', bookingDate, startTime, endTime || startTime, kind, expiresAt, now);
+  }
+
+  const wk = getIsoWeekKey(bookingDate);
   const waiters = db
-    .prepare('SELECT id, user_id FROM laundry_waitlist WHERE booking_date = ? AND start_time = ? AND kind = ? ORDER BY created_at ASC LIMIT 3')
-    .all(bookingDate, startTime, kind);
+    .prepare(`
+      SELECT DISTINCT w.id, w.user_id
+      FROM laundry_waitlist w
+      LEFT JOIN laundry_weekly_penalties p ON p.user_id = w.user_id AND p.week_key = ?
+      WHERE w.booking_date = ? AND w.kind = ? AND (w.start_time = ? OR w.start_time = 'ANY')
+        AND (p.mode IS NULL OR p.mode != 'BLOCKED_WEEK')
+      ORDER BY w.created_at ASC
+    `)
+    .all(wk, bookingDate, kind, startTime);
+
   for (const w of waiters) {
     await notifyUser(db, {
       userId: w.user_id,
-      type: 'LAUNDRY_SLOT_OPEN',
-      groupKey: `lndopen:${bookingDate}:${startTime}`,
-      title: 'Çamaşırhanede Boş Yer Açıldı!',
-      body: `${bookingDate} saat ${startTime} (${kind === 'DRY' ? 'Kurutma' : 'Yıkama'}) için bir makine boşaldı. Hemen randevu alabilirsin.`,
-      entityType: 'LAUNDRY',
-      entityId: w.id,
+      type: 'LAUNDRY_WAITLIST_OFFER',
+      groupKey: `lwo:${offerId}`,
+      title: 'Boş Makine Açıldı — İlk Onaylayan Alır!',
+      body: `${finalMachineLabel || 'Makine'} (${startTime}) boşa düştü! Uygulamadan ilk onaylayan randevuyu alır (5 dk içinde QR okutulmalı).`,
+      entityType: 'LAUNDRY_OFFER',
+      entityId: offerId,
     }).catch(() => {});
-    db.prepare('DELETE FROM laundry_waitlist WHERE id = ?').run(w.id);
   }
+  emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', offerId });
+  return offerId;
 }
 
 async function checkLaundryBookingNotifications(db) {
   const trNow = new Date(Date.now() + 3 * 60 * 60 * 1000);
   const todayKey = trNow.toISOString().slice(0, 10);
-  const nowMin = trNow.getUTCHours() * 60 + trNow.getUTCMinutes();
+  const yesterdayKey = new Date(trNow.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const baseNowMin = trNow.getUTCHours() * 60 + trNow.getUTCMinutes();
 
   const bookings = db
     .prepare(`
       SELECT b.*, m.label AS machine_label
       FROM laundry_bookings b
       JOIN laundry_machines m ON m.id = b.machine_id
-      WHERE b.booking_date = ? AND b.status IN ('BOOKED', 'WASHING', 'DRYING')
+      WHERE b.booking_date IN (?, ?) AND b.status IN ('BOOKED', 'WASHING', 'DRYING')
     `)
-    .all(todayKey);
+    .all(todayKey, yesterdayKey);
 
   for (const b of bookings) {
     const startMin = toMinutes(b.start_time);
-    const endMin = toMinutes(b.end_time);
+    let endMin = toMinutes(b.end_time);
+    const crossesMidnight = endMin <= startMin;
+    if (crossesMidnight) endMin += 1440;
+    // Dünkü kayıt sadece gece yarısını aşan aktif bir seanssa işlenir
+    if (b.booking_date === yesterdayKey && !crossesMidnight) continue;
+    const nowMin = b.booking_date === yesterdayKey ? baseNowMin + 1440 : baseNowMin;
     const diffToStart = startMin - nowMin;
 
     if (b.status === 'BOOKED' && b.notified_pre === 0 && diffToStart <= 20 && diffToStart > 0) {
@@ -260,6 +364,92 @@ async function checkLaundryBookingNotifications(db) {
         entityType: 'LAUNDRY',
         entityId: b.id,
       }).catch(() => {});
+    }
+
+    // 5 DAKİKA GELMEME KURALI (NORMAL RANDEVU -> OTOMATİK İPTAL + SADECE YEDEK + YEDEK TEKLİFİ)
+    if (b.status === 'BOOKED' && !b.checked_in_at && Number(b.from_waitlist || 0) === 0 && nowMin >= startMin + 5) {
+      db.prepare("UPDATE laundry_bookings SET status = 'NO_SHOW', updated_at = ? WHERE id = ?").run(nowIso(), b.id);
+      setWeeklyPenalty(db, b.user_id, b.booking_date, 'WAITLIST_ONLY', 'Randevu başladıktan 5 dk içinde QR/Kod okutulmadı.');
+      await notifyUser(db, {
+        userId: b.user_id,
+        type: 'LAUNDRY_NO_SHOW',
+        groupKey: `lndnoshow:${b.id}`,
+        title: 'Randevun 5 Dk Kuralıyla İptal Edildi',
+        body: `${b.machine_label} (${b.start_time}) için 5 dk içinde onay verilmedi. Bu hafta sadece Yedek Listesi'ne girebilirsin.`,
+        entityType: 'LAUNDRY',
+        entityId: b.id,
+      }).catch(() => {});
+      emitToAll({
+        type: 'LAUNDRY_STAFF_ALERT',
+        title: '5 Dk Gelmeme İptali',
+        message: `${b.machine_label} (${b.start_time}) gelmediği için iptal edildi ve yedek listesine açıldı.`,
+        bookingId: b.id,
+      });
+      await notifyWaitlistForSlot(db, {
+        machineId: b.machine_id,
+        machineLabel: b.machine_label,
+        bookingDate: b.booking_date,
+        startTime: b.start_time,
+        endTime: b.end_time,
+        kind: b.kind,
+      });
+      emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+      continue;
+    }
+
+    // 5 DAKİKA GELMEME KURALI (YEDEKTEN ALINAN RANDEVU -> OTOMATİK İPTAL + HAFTALIK HAK CEZA OLARAK SİLİNİR)
+    if (b.status === 'BOOKED' && !b.checked_in_at && Number(b.from_waitlist || 0) === 1 && b.claimed_at) {
+      const elapsedMs = Date.now() - Date.parse(b.claimed_at);
+      if (elapsedMs >= 5 * 60 * 1000) {
+        db.prepare("UPDATE laundry_bookings SET status = 'NO_SHOW', updated_at = ? WHERE id = ?").run(nowIso(), b.id);
+        setWeeklyPenalty(db, b.user_id, b.booking_date, 'BLOCKED_WEEK', 'Yedek randevuya 5 dk içinde gelmedi; haftalık hak ceza olarak silindi.');
+        await notifyUser(db, {
+          userId: b.user_id,
+          type: 'LAUNDRY_WAITLIST_PENALTY',
+          groupKey: `lndwpen:${b.id}`,
+          title: 'Yedek Randevu İptal — Haftalık Hak Silindi',
+          body: `${b.machine_label} yedek randevusuna 5 dk içinde gelmediğin için iptal edildi ve bu haftaki tek hakkın ceza olarak silindi.`,
+          entityType: 'LAUNDRY',
+          entityId: b.id,
+        }).catch(() => {});
+        emitToAll({
+          type: 'LAUNDRY_STAFF_ALERT',
+          title: 'Yedek Randevu 5 Dk İptali',
+          message: `${b.machine_label} yedekten onaylanan kişi 5 dk içinde gelmedi; makine bir sonraki randevuya kadar boşta.`,
+          bookingId: b.id,
+        });
+        emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+        continue;
+      }
+    }
+
+    // 10 DK VE 5 DK KALA BİTİŞ HATIRLATMALARI
+    if (b.status === 'WASHING' || b.status === 'DRYING') {
+      const remMin = endMin - nowMin;
+      if (remMin <= 10 && remMin > 5 && Number(b.notified_10m_before || 0) === 0) {
+        db.prepare('UPDATE laundry_bookings SET notified_10m_before = 1 WHERE id = ?').run(b.id);
+        await notifyUser(db, {
+          userId: b.user_id,
+          type: 'LAUNDRY_10M_LEFT',
+          groupKey: `lnd10m:${b.id}`,
+          title: 'Çamaşırına 10 Dakika Kaldı',
+          body: `${b.machine_label} programının bitmesine 10 dakika kaldı. Hazırlanabilirsin.`,
+          entityType: 'LAUNDRY',
+          entityId: b.id,
+        }).catch(() => {});
+      }
+      if (remMin <= 5 && remMin > 0 && Number(b.notified_5m_before || 0) === 0) {
+        db.prepare('UPDATE laundry_bookings SET notified_5m_before = 1 WHERE id = ?').run(b.id);
+        await notifyUser(db, {
+          userId: b.user_id,
+          type: 'LAUNDRY_5M_LEFT',
+          groupKey: `lnd5m:${b.id}`,
+          title: 'Çamaşırına Son 5 Dakika!',
+          body: `${b.machine_label} bitmek üzere (5 dk kaldı). Unutulan eşya olmaması için çamaşırhaneye inebilirsin.`,
+          entityType: 'LAUNDRY',
+          entityId: b.id,
+        }).catch(() => {});
+      }
     }
 
     if ((b.status === 'WASHING' || b.status === 'DRYING') && b.notified_done === 0 && nowMin >= endMin) {
@@ -331,7 +521,7 @@ async function laundryMgmtRoutes(fastify) {
       .all(dateKey);
 
     const activePeriods = getActiveLaundryPeriods(db, cfg);
-    const slots = activePeriods.map((sl) => {
+    const baseSlots = activePeriods.map((sl) => {
       const slotWash = bookings.filter((b) => b.kind === 'WASH' && b.start_time === sl.startTime);
       const slotDry = bookings.filter((b) => b.kind === 'DRY' && b.start_time === sl.startTime);
       return {
@@ -344,6 +534,17 @@ async function laundryMgmtRoutes(fastify) {
         freeDryers: Math.max(0, activeDryers.length - slotDry.length),
         totalDryers: activeDryers.length,
         myBookingId: bookings.find((b) => b.user_id === request.user.id && b.start_time === sl.startTime)?.id || null,
+      };
+    });
+    const slots = baseSlots.map((sl, idx) => {
+      const nextSl = baseSlots[idx + 1] || null;
+      const nextAvailDry = baseSlots.slice(idx + 1).find((x) => x.freeDryers > 0) || null;
+      return {
+        ...sl,
+        nextSlotStartTime: nextSl ? nextSl.startTime : null,
+        nextSlotFreeDryers: nextSl ? nextSl.freeDryers : 0,
+        nextSlotTotalDryers: nextSl ? nextSl.totalDryers : activeDryers.length,
+        nextAvailableDryTime: nextAvailDry ? nextAvailDry.startTime : null,
       };
     });
 
@@ -371,6 +572,7 @@ async function laundryMgmtRoutes(fastify) {
     const weeklyQuotaStatus = getUserWeeklyLaundryStatus(db, request.user.id, dateKey);
     return reply.send({
       date: dateKey,
+      allowedDates: getAllowedLaundryDates(),
       config: cfg,
       onDutyStaff: onDuty ? { displayName: onDuty.display_name, username: onDuty.username } : null,
       weeklyQuotaStatus,
@@ -387,8 +589,13 @@ async function laundryMgmtRoutes(fastify) {
       return reply.code(400).send({ error: `Çamaşırhane şu an kapalı: ${cfg.closedReason || 'Bakım / Kesinti'}` });
     }
 
-    const { bookingDate = getTurkeyDateKey(), startTime, kind = 'WASH', chainDry = false, roomNo = '' } = request.body || {};
+    const { bookingDate = getTurkeyDateKey(), startTime, kind = 'WASH', chainDry = false, roomNo = '', deviceFingerprint = '' } = request.body || {};
+    const cleanDeviceFp = String(deviceFingerprint || request.headers['x-device-fingerprint'] || '').trim().slice(0, 120);
     const cleanDate = String(bookingDate || getTurkeyDateKey()).slice(0, 10);
+    const allowedDates = getAllowedLaundryDates();
+    if (!allowedDates.includes(cleanDate)) {
+      return reply.code(400).send({ error: 'Sadece bugün ve önünüzdeki 2 gün için çamaşırhane randevusu alabilirsiniz.' });
+    }
     if (!startTime || !/^\d{2}:\d{2}$/.test(String(startTime))) {
       return reply.code(400).send({ error: 'Geçerli bir saat dilimi seçin (örn: 14:00).' });
     }
@@ -397,6 +604,48 @@ async function laundryMgmtRoutes(fastify) {
 
     // Atomik SQLite transaction (race-condition / çift tıklama korumalı)
     const tx = db.transaction(() => {
+      // 1. Haftalık ceza kontrolü (5 dk gelmeme -> WAITLIST_ONLY; yedek no-show/usulsüzlük -> BLOCKED_WEEK)
+      const penalty = getWeeklyPenalty(db, uid, cleanDate);
+      if (penalty && penalty.mode === 'BLOCKED_WEEK') {
+        return {
+          statusCode: 409,
+          payload: {
+            code: 'WEEKLY_PENALTY_BLOCKED',
+            error: `Bu hafta çamaşırhane hakkınız ceza nedeniyle kapalı (${penalty.reason || 'Kural ihlali'}). Görevli hak sıfırlayana kadar işlem yapamazsınız.`,
+          },
+        };
+      }
+      if (penalty && penalty.mode === 'WAITLIST_ONLY') {
+        return {
+          statusCode: 409,
+          payload: {
+            code: 'WAITLIST_ONLY_WEEK',
+            error: '5 dakika gelmeme kuralı nedeniyle bu hafta doğrudan randevu alamazsınız; sadece Yedek Listesi\'ne girebilirsiniz.',
+          },
+        };
+      }
+
+      // 2. Aynı cihazdan aynı hafta farklı hesapla randevu engeli (cihaz parmak izi)
+      if (cleanDeviceFp) {
+        const wkStart = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const otherDevUser = db.prepare(`
+          SELECT user_id FROM laundry_bookings
+          WHERE device_fingerprint = ? AND user_id != ? AND created_at >= ?
+            AND status NOT IN ('CANCELLED', 'CANCELLED_BY_STAFF', 'CANCELLED_MAINTENANCE')
+          LIMIT 1
+        `).get(cleanDeviceFp, uid, wkStart);
+        if (otherDevUser) {
+          db.prepare('INSERT INTO laundry_abuse_logs (id, booking_id, user_id, staff_id, staff_name, reason, device_fingerprint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(generateId('lab'), '', uid, '', 'SİSTEM', 'Aynı cihazdan farklı öğrenci hesabıyla randevu girişimi', cleanDeviceFp, nowIso());
+          return {
+            statusCode: 409,
+            payload: {
+              code: 'DEVICE_QUOTA_USED',
+              error: 'Bu cihazdan bu hafta başka bir öğrenci hesabıyla çamaşırhane randevusu alınmış. Çoklu hesap kullanımına izin verilmez.',
+            },
+          };
+        }
+      }
       if (cleanKind === 'WASH' || cleanKind === 'DRY') {
         const qStatus = getUserWeeklyLaundryStatus(db, uid, cleanDate);
         if (!qStatus.canBook) {
@@ -439,10 +688,12 @@ async function laundryMgmtRoutes(fastify) {
       const now = nowIso();
       const id = generateId('lbk');
 
+      const checkinCode = generateCheckinCode();
+      const checkinSecret = generateCheckinSecret();
       db.prepare(`
-        INSERT INTO laundry_bookings (id, user_id, machine_id, booking_date, start_time, end_time, kind, status, room_no, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, ?)
-      `).run(id, uid, freeMachine.id, cleanDate, startTime, endTime, cleanKind, finalRoom, now, now);
+        INSERT INTO laundry_bookings (id, user_id, machine_id, booking_date, start_time, end_time, kind, status, room_no, checkin_code, checkin_secret, device_fingerprint, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, ?, ?, ?, ?)
+      `).run(id, uid, freeMachine.id, cleanDate, startTime, endTime, cleanKind, finalRoom, checkinCode, checkinSecret, cleanDeviceFp, now, now);
 
       let dryBooking = null;
       if (cleanKind === 'WASH' && chainDry) {
@@ -480,6 +731,9 @@ async function laundryMgmtRoutes(fastify) {
           startTime,
           endTime,
           kind: cleanKind,
+          checkinCode,
+          checkinSecret,
+          qrPayload: computeTotpQrPayload(id, checkinSecret, 0),
           dryBooking,
           weeklyQuotaStatus: updatedQuota,
         },
@@ -531,6 +785,301 @@ async function laundryMgmtRoutes(fastify) {
     db.prepare('INSERT OR IGNORE INTO laundry_waitlist (id, user_id, booking_date, start_time, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(generateId('lwt'), request.user.id, bookingDate, startTime, cleanKind, nowIso());
     return reply.code(201).send({ ok: true, message: 'Yer açıldığında telefonuna bildirim gelecek!' });
+  });
+
+  // === 2B. ÖĞRENCİ AKTİF RANDEVU (DİNAMİK QR + 6 HANELİ KOD) & YEDEK LİSTESİ TEKLİF YARIŞI ===
+  fastify.get('/api/v1/laundry/my-active', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const uid = request.user.id;
+    const today = getTurkeyDateKey();
+    const now = nowIso();
+    const rows = db.prepare(`
+      SELECT b.*, m.label AS machine_label, m.kind AS machine_kind
+      FROM laundry_bookings b
+      JOIN laundry_machines m ON m.id = b.machine_id
+      WHERE b.user_id = ? AND b.booking_date >= ? AND b.status IN ('BOOKED', 'WASHING', 'DRYING', 'WASH_DONE')
+      ORDER BY b.booking_date ASC, b.start_time ASC
+    `).all(uid, today);
+
+    const bookings = rows.map((r) => {
+      let secret = r.checkin_secret;
+      let code = r.checkin_code;
+      if (!secret || !code) {
+        secret = secret || generateCheckinSecret();
+        code = code || generateCheckinCode();
+        db.prepare('UPDATE laundry_bookings SET checkin_code = ?, checkin_secret = ? WHERE id = ?').run(code, secret, r.id);
+      }
+      return {
+        ...r,
+        checkinCode: code,
+        checkinSecret: secret,
+        qrPayload: computeTotpQrPayload(r.id, secret, 0),
+        qrRefreshInSec: 30 - (Math.floor(Date.now() / 1000) % 30),
+      };
+    });
+
+    const penalty = getWeeklyPenalty(db, uid, today);
+    const weeklyQuotaStatus = getUserWeeklyLaundryStatus(db, uid, today);
+
+    // Kullanıcının beklediği açık yedek teklifleri
+    const offers = (!penalty || penalty.mode !== 'BLOCKED_WEEK')
+      ? db.prepare(`
+          SELECT o.*
+          FROM laundry_waitlist_offers o
+          WHERE o.status = 'OPEN' AND o.expires_at > ?
+            AND EXISTS (
+              SELECT 1 FROM laundry_waitlist w
+              WHERE w.user_id = ? AND w.booking_date = o.booking_date AND w.kind = o.kind
+                AND (w.start_time = o.start_time OR w.start_time = 'ANY')
+            )
+          ORDER BY o.created_at DESC
+          LIMIT 5
+        `).all(now, uid)
+      : [];
+
+    return reply.send({
+      serverTimeMs: Date.now(),
+      bookings,
+      penalty,
+      weeklyQuotaStatus,
+      openOffers: offers,
+    });
+  });
+
+  fastify.post('/api/v1/laundry/waitlist/offers/:offerId/claim', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const uid = request.user.id;
+    const offerId = request.params.offerId;
+    const cleanDeviceFp = String((request.body && request.body.deviceFingerprint) || request.headers['x-device-fingerprint'] || '').trim().slice(0, 120);
+
+    const tx = db.transaction(() => {
+      const offer = db.prepare('SELECT * FROM laundry_waitlist_offers WHERE id = ?').get(offerId);
+      if (!offer) return { statusCode: 404, payload: { error: 'Yedek teklifi bulunamadı.' } };
+      if (offer.status !== 'OPEN') return { statusCode: 409, payload: { code: 'OFFER_TAKEN', error: 'Bu makine az önce başka bir öğrenci tarafından alındı.' } };
+      if (offer.expires_at <= nowIso()) {
+        db.prepare("UPDATE laundry_waitlist_offers SET status = 'EXPIRED' WHERE id = ?").run(offerId);
+        return { statusCode: 409, payload: { code: 'OFFER_EXPIRED', error: 'Bu yedek teklifinin süresi dolmuş.' } };
+      }
+      const penalty = getWeeklyPenalty(db, uid, offer.booking_date);
+      if (penalty && penalty.mode === 'BLOCKED_WEEK') {
+        return { statusCode: 409, payload: { code: 'WEEKLY_PENALTY_BLOCKED', error: 'Bu haftaki çamaşırhane hakkınız ceza nedeniyle kapalı.' } };
+      }
+
+      const userRow = db.prepare('SELECT block_room FROM users WHERE id = ?').get(uid);
+      const finalRoom = String((userRow && userRow.block_room) || '').trim().slice(0, 24);
+      const now = nowIso();
+      const newBookingId = generateId('lbk');
+      const checkinCode = generateCheckinCode();
+      const checkinSecret = generateCheckinSecret();
+
+      db.prepare(`
+        INSERT INTO laundry_bookings (id, user_id, machine_id, booking_date, start_time, end_time, kind, status, room_no, checkin_code, checkin_secret, from_waitlist, claimed_at, device_fingerprint, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, ?, 1, ?, ?, ?, ?)
+      `).run(newBookingId, uid, offer.machine_id, offer.booking_date, offer.start_time, offer.end_time || offer.start_time, offer.kind, finalRoom, checkinCode, checkinSecret, now, cleanDeviceFp, now, now);
+
+      db.prepare("UPDATE laundry_waitlist_offers SET status = 'CLAIMED', claimed_by_user_id = ?, claimed_booking_id = ? WHERE id = ?")
+        .run(uid, newBookingId, offerId);
+      db.prepare('DELETE FROM laundry_waitlist WHERE user_id = ? AND booking_date = ? AND kind = ?')
+        .run(uid, offer.booking_date, offer.kind);
+
+      return {
+        statusCode: 201,
+        payload: {
+          ok: true,
+          bookingId: newBookingId,
+          machineLabel: offer.machine_label,
+          bookingDate: offer.booking_date,
+          startTime: offer.start_time,
+          checkinCode,
+          checkinSecret,
+          qrPayload: computeTotpQrPayload(newBookingId, checkinSecret, 0),
+          message: 'Randevu senin oldu! 5 dakika içinde çamaşırhaneye inip QR veya onay kodunu görevliye okut.',
+        },
+      };
+    });
+
+    const res = tx();
+    if (res.statusCode === 201) {
+      emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    }
+    return reply.code(res.statusCode).send(res.payload);
+  });
+
+  // === 3A. GÖREVLİ QR / 6 HANELİ KOD DOĞRULAMA, ONAYLAMA VE USULSÜZLÜK REDDİ ===
+  fastify.post('/api/v1/laundry/staff/checkin/lookup', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { qrPayload = '', code = '' } = request.body || {};
+    const cleanQr = String(qrPayload || '').trim();
+    const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    if (!cleanQr && !cleanCode) {
+      return reply.code(400).send({ error: 'QR kod okutun veya 6 haneli onay kodunu girin.' });
+    }
+
+    let booking = null;
+    let method = 'MANUAL_CODE';
+
+    if (cleanQr && cleanQr.startsWith('KYK-LND:')) {
+      const parts = cleanQr.split(':');
+      const bId = parts[1];
+      booking = db.prepare(`
+        SELECT b.*, m.label AS machine_label, m.kind AS machine_kind,
+               u.username, u.display_name, u.avatar_url, u.block_room, u.dorm_name, u.phone_e164
+        FROM laundry_bookings b
+        JOIN laundry_machines m ON m.id = b.machine_id
+        JOIN users u ON u.id = b.user_id
+        WHERE b.id = ?
+      `).get(bId);
+      if (!booking) return reply.code(404).send({ error: 'Bu QR koda ait randevu bulunamadı.' });
+      if (!verifyTotpQrPayload(cleanQr, booking.id, booking.checkin_secret)) {
+        return reply.code(401).send({ code: 'QR_EXPIRED', error: 'QR kodun 30 saniyelik geçerlilik süresi dolmuş veya sahte! Öğrencinin telefonundaki güncel QR kodu okutun.' });
+      }
+      method = 'QR';
+    } else {
+      const lookupCode = cleanCode || cleanQr.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      booking = db.prepare(`
+        SELECT b.*, m.label AS machine_label, m.kind AS machine_kind,
+               u.username, u.display_name, u.avatar_url, u.block_room, u.dorm_name, u.phone_e164
+        FROM laundry_bookings b
+        JOIN laundry_machines m ON m.id = b.machine_id
+        JOIN users u ON u.id = b.user_id
+        WHERE UPPER(b.checkin_code) = ?
+        ORDER BY b.created_at DESC
+        LIMIT 1
+      `).get(lookupCode);
+      if (!booking) return reply.code(404).send({ error: 'Onay kodu bulunamadı. Kodu kontrol edip tekrar deneyin.' });
+      method = 'MANUAL_CODE';
+    }
+
+    if (booking.checked_in_at || ['WASHING', 'DRYING', 'WASH_DONE', 'DONE'].includes(booking.status)) {
+      return reply.code(409).send({ code: 'ALREADY_CHECKED_IN', error: 'Bu randevu daha önce onaylanmış/başlatılmış.' });
+    }
+    if (['CANCELLED', 'CANCELLED_BY_STAFF', 'CANCELLED_MAINTENANCE', 'NO_SHOW'].includes(booking.status)) {
+      return reply.code(409).send({ code: 'BOOKING_CANCELLED', error: `Bu randevu iptal edilmiş (${booking.status}).` });
+    }
+
+    const weeklyStatus = getUserWeeklyLaundryStatus(db, booking.user_id, booking.booking_date);
+    return reply.send({
+      ok: true,
+      method,
+      booking: {
+        id: booking.id,
+        bookingDate: booking.booking_date,
+        startTime: booking.start_time,
+        endTime: booking.end_time,
+        kind: booking.kind,
+        status: booking.status,
+        checkinCode: booking.checkin_code,
+        fromWaitlist: Boolean(booking.from_waitlist),
+        machineId: booking.machine_id,
+        machineLabel: booking.machine_label,
+      },
+      student: {
+        id: booking.user_id,
+        username: booking.username,
+        displayName: booking.display_name,
+        avatarUrl: booking.avatar_url,
+        blockRoom: booking.block_room || booking.room_no || '',
+        dormName: booking.dorm_name || '',
+        phone: booking.phone_e164 || '',
+      },
+      weeklyStatus,
+    });
+  });
+
+  fastify.post('/api/v1/laundry/staff/checkin/confirm', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { bookingId, method = 'QR' } = request.body || {};
+    if (!bookingId) return reply.code(400).send({ error: 'bookingId zorunludur.' });
+    const b = db.prepare(`
+      SELECT b.*, m.label AS machine_label
+      FROM laundry_bookings b
+      JOIN laundry_machines m ON m.id = b.machine_id
+      WHERE b.id = ?
+    `).get(bookingId);
+    if (!b) return reply.code(404).send({ error: 'Randevu bulunamadı.' });
+    if (b.checked_in_at) return reply.code(409).send({ error: 'Bu randevu zaten onaylanmış.' });
+
+    const now = nowIso();
+    const nextStatus = b.kind === 'DRY' ? 'DRYING' : 'WASHING';
+    const staffId = (request.laundryStaff && request.laundryStaff.id) || (request.user && request.user.id) || 'staff';
+    db.prepare(`
+      UPDATE laundry_bookings
+      SET status = ?, checked_in_at = ?, checked_in_by = ?, checkin_method = ?, started_at = ?, updated_at = ?
+      WHERE id = ?
+    `).run(nextStatus, now, staffId, String(method).toUpperCase(), now, now, b.id);
+
+    await notifyUser(db, {
+      userId: b.user_id,
+      type: 'LAUNDRY_STARTED',
+      groupKey: `lndstartok:${b.id}`,
+      title: 'Çamaşır Randevun Onaylandı!',
+      body: `${b.machine_label} teslim alındı ve başlatıldı. Bitime 10 dk ve 5 dk kala bildirim alacaksın.`,
+      entityType: 'LAUNDRY',
+      entityId: b.id,
+    }).catch(() => {});
+
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.send({ ok: true, status: nextStatus, bookingId: b.id });
+  });
+
+  fastify.post('/api/v1/laundry/staff/checkin/reject', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { bookingId, reason = 'Başkası adına işlem / kimlik uyuşmazlığı', isProxyFraud = true } = request.body || {};
+    if (!bookingId) return reply.code(400).send({ error: 'bookingId zorunludur.' });
+    const b = db.prepare(`
+      SELECT b.*, m.label AS machine_label, u.username, u.display_name
+      FROM laundry_bookings b
+      JOIN laundry_machines m ON m.id = b.machine_id
+      JOIN users u ON u.id = b.user_id
+      WHERE b.id = ?
+    `).get(bookingId);
+    if (!b) return reply.code(404).send({ error: 'Randevu bulunamadı.' });
+
+    const now = nowIso();
+    const staffId = (request.laundryStaff && request.laundryStaff.id) || (request.user && request.user.id) || 'staff';
+    const staffName = (request.laundryStaff && request.laundryStaff.full_name) || (request.user && request.user.display_name) || 'Görevli';
+
+    db.prepare("UPDATE laundry_bookings SET status = 'CANCELLED_BY_STAFF', rejection_reason = ?, updated_at = ? WHERE id = ?")
+      .run(String(reason).slice(0, 200), now, b.id);
+
+    if (isProxyFraud) {
+      setWeeklyPenalty(db, b.user_id, b.booking_date, 'BLOCKED_WEEK', reason);
+      db.prepare('INSERT INTO laundry_abuse_logs (id, booking_id, user_id, staff_id, staff_name, reason, device_fingerprint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(generateId('lab'), b.id, b.user_id, staffId, staffName, String(reason).slice(0, 200), b.device_fingerprint || '', now);
+
+      await notifyUser(db, {
+        userId: b.user_id,
+        type: 'LAUNDRY_PROXY_REJECTED',
+        groupKey: `lndfraud:${b.id}`,
+        title: 'Çamaşır Randevun Usulsüzlük Nedeniyle Reddedildi',
+        body: `Görevli kimlik doğrulaması başarısız oldu (${reason}). Haftalık hakkın kapatıldı ve İdare'ye bildirildi.`,
+        entityType: 'LAUNDRY',
+        entityId: b.id,
+      }).catch(() => {});
+
+      emitToAdmins({
+        type: 'LAUNDRY_ABUSE_ALERT',
+        bookingId: b.id,
+        username: b.username,
+        reason,
+      });
+    }
+
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
+    return reply.send({ ok: true, rejected: true, isProxyFraud: Boolean(isProxyFraud) });
+  });
+
+  fastify.get('/api/v1/laundry/staff/abuse-logs', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT l.*, u.username, u.display_name, u.block_room
+      FROM laundry_abuse_logs l
+      LEFT JOIN users u ON u.id = l.user_id
+      ORDER BY l.created_at DESC
+      LIMIT 50
+    `).all();
+    return reply.send({ items: rows });
   });
 
   // === 3. ÇAMAŞIRHANE GÖREVLİSİ WEB PANELİ API'LERİ ===
@@ -704,32 +1253,171 @@ async function laundryMgmtRoutes(fastify) {
     });
   });
 
-  fastify.patch('/api/v1/laundry/staff/machines/:machineId/fault', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
-    const { isOutOfOrder = true } = request.body || {};
+  // === 3A. ÇAMAŞIR & KURUTMA MAKİNESİ YÖNETİMİ (EKLEME / DÜZENLEME / GÜVENLİ SİLME) ===
+  fastify.get('/api/v1/laundry/staff/machines', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
     const db = getDb();
-    const m = db.prepare('SELECT id, label FROM laundry_machines WHERE id = ?').get(request.params.machineId);
-    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
-    db.prepare('UPDATE laundry_machines SET is_out_of_order = ?, updated_at = ? WHERE id = ?')
-      .run(isOutOfOrder ? 1 : 0, nowIso(), m.id);
+    const today = getTurkeyDateKey();
+    const machines = db
+      .prepare('SELECT id, machine_no, kind, label, status, is_out_of_order, updated_at FROM laundry_machines ORDER BY kind DESC, machine_no ASC')
+      .all();
+    const countStmt = db.prepare(
+      "SELECT COUNT(*) AS c FROM laundry_bookings WHERE machine_id = ? AND booking_date >= ? AND status IN ('BOOKED','WASHING','DRYING')"
+    );
+    return reply.send({
+      items: machines.map((m) => ({
+        ...m,
+        isOutOfOrder: Boolean(m.is_out_of_order),
+        activeBookingsCount: countStmt.get(m.id, today)?.c || 0,
+      })),
+    });
+  });
 
-    if (isOutOfOrder) {
+  fastify.post('/api/v1/laundry/staff/machines', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const { kind = 'WASHER', label = '', machineNo, isOutOfOrder = false } = request.body || {};
+    const cleanKind = String(kind).toUpperCase() === 'DRYER' ? 'DRYER' : 'WASHER';
+    const maxNo = db.prepare('SELECT COALESCE(MAX(machine_no), 0) AS m FROM laundry_machines WHERE kind = ?').get(cleanKind)?.m || 0;
+    const finalNo = Number.isInteger(Number(machineNo)) && Number(machineNo) > 0 ? Number(machineNo) : maxNo + 1;
+    const defaultLabel = cleanKind === 'DRYER' ? `Kurutma #${finalNo}` : `Çamaşır #${finalNo}`;
+    const cleanLabel = String(label || '').trim().slice(0, 60) || defaultLabel;
+    const id = generateId(cleanKind === 'DRYER' ? 'dry' : 'wsh');
+    const now = nowIso();
+    db.prepare(`
+      INSERT INTO laundry_machines (id, machine_no, kind, label, status, is_out_of_order, updated_at)
+      VALUES (?, ?, ?, ?, 'FREE', ?, ?)
+    `).run(id, finalNo, cleanKind, cleanLabel, isOutOfOrder ? 1 : 0, now);
+
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: id });
+    emitToAll({ type: 'LAUNDRY_MACHINES_UPDATED', machineId: id });
+    return reply.code(201).send({
+      ok: true,
+      item: { id, machine_no: finalNo, kind: cleanKind, label: cleanLabel, status: 'FREE', is_out_of_order: isOutOfOrder ? 1 : 0, isOutOfOrder: Boolean(isOutOfOrder), activeBookingsCount: 0 },
+    });
+  });
+
+  fastify.patch('/api/v1/laundry/staff/machines/:machineId', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const m = db.prepare('SELECT * FROM laundry_machines WHERE id = ?').get(request.params.machineId);
+    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
+    const b = request.body || {};
+    const cleanKind = b.kind !== undefined ? (String(b.kind).toUpperCase() === 'DRYER' ? 'DRYER' : 'WASHER') : m.kind;
+    const cleanLabel = b.label !== undefined ? (String(b.label).trim().slice(0, 60) || m.label) : m.label;
+    const nextOut = b.isOutOfOrder !== undefined ? (b.isOutOfOrder ? 1 : 0) : m.is_out_of_order;
+    const force = Boolean(b.force) || request.query?.force === 'true';
+
+    let refundedCount = 0;
+    if (nextOut === 1 && m.is_out_of_order === 0) {
       const affected = db
-        .prepare("SELECT id, user_id, booking_date, start_time FROM laundry_bookings WHERE machine_id = ? AND booking_date >= ? AND status = 'BOOKED'")
+        .prepare("SELECT id, user_id, booking_date, start_time FROM laundry_bookings WHERE machine_id = ? AND booking_date >= ? AND status IN ('BOOKED','WASHING','DRYING')")
         .all(m.id, getTurkeyDateKey());
+      if (affected.length > 0 && !force) {
+        return reply.code(409).send({
+          code: 'HAS_ACTIVE_BOOKINGS',
+          activeCount: affected.length,
+          bookings: affected,
+          error: `${m.label} makinesinde ${affected.length} aktif öğrenci randevusu var. Bakıma alırsanız randevular iptal edilip öğrencilerin haftalık hakkı otomatik iade edilecektir.`,
+        });
+      }
+      const now = nowIso();
       for (const a of affected) {
+        db.prepare("UPDATE laundry_bookings SET status = 'CANCELLED', updated_at = ? WHERE id = ?").run(now, a.id);
+        refundedCount += 1;
         await notifyUser(db, {
           userId: a.user_id,
           type: 'LAUNDRY_FAULT',
           groupKey: `lndflt:${a.id}`,
-          title: 'Makine Arızası Bildirimi',
-          body: `${a.booking_date} ${a.start_time} için atanan ${m.label} arızaya alındı. Görevliyle iletişime geç veya yeni saat seç.`,
+          title: 'Makine Bakıma Alındı — Hakkın İade Edildi',
+          body: `${a.booking_date} ${a.start_time} randevunuzdaki ${cleanLabel} bakıma alındı. Haftalık randevu hakkınız otomatik iade edildi, yeni saat seçebilirsiniz.`,
           entityType: 'LAUNDRY',
           entityId: a.id,
         }).catch(() => {});
       }
     }
-    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY' });
-    return reply.send({ ok: true, isOutOfOrder: Boolean(isOutOfOrder) });
+
+    db.prepare('UPDATE laundry_machines SET kind = ?, label = ?, is_out_of_order = ?, updated_at = ? WHERE id = ?')
+      .run(cleanKind, cleanLabel, nextOut, nowIso(), m.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
+    emitToAll({ type: 'LAUNDRY_MACHINES_UPDATED', machineId: m.id });
+    return reply.send({ ok: true, id: m.id, kind: cleanKind, label: cleanLabel, isOutOfOrder: Boolean(nextOut), refundedCount });
+  });
+
+  fastify.delete('/api/v1/laundry/staff/machines/:machineId', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const m = db.prepare('SELECT * FROM laundry_machines WHERE id = ?').get(request.params.machineId);
+    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
+    const force = request.query?.force === 'true' || Boolean(request.body && request.body.force);
+    const affected = db
+      .prepare("SELECT id, user_id, booking_date, start_time FROM laundry_bookings WHERE machine_id = ? AND booking_date >= ? AND status IN ('BOOKED','WASHING','DRYING')")
+      .all(m.id, getTurkeyDateKey());
+
+    if (affected.length > 0 && !force) {
+      return reply.code(409).send({
+        code: 'HAS_ACTIVE_BOOKINGS',
+        activeCount: affected.length,
+        bookings: affected,
+        error: `${m.label} makinesinde ${affected.length} aktif öğrenci randevusu bulunuyor. Silmeyi onaylarsanız randevular iptal edilip haftalık hakları otomatik iade edilecektir.`,
+      });
+    }
+
+    const now = nowIso();
+    for (const a of affected) {
+      db.prepare("UPDATE laundry_bookings SET status = 'CANCELLED', updated_at = ? WHERE id = ?").run(now, a.id);
+      await notifyUser(db, {
+        userId: a.user_id,
+        type: 'LAUNDRY_MACHINE_REMOVED',
+        groupKey: `lndrm:${a.id}`,
+        title: 'Çamaşır Randevusu İptal — Hakkın İade Edildi',
+        body: `${a.booking_date} ${a.start_time} için atanan ${m.label} sistemden çıkarıldı. Haftalık 1 randevu hakkınız otomatik iade edildi, yeni randevu alabilirsiniz.`,
+        entityType: 'LAUNDRY',
+        entityId: a.id,
+      }).catch(() => {});
+    }
+
+    db.prepare('DELETE FROM laundry_machines WHERE id = ?').run(m.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
+    emitToAll({ type: 'LAUNDRY_MACHINES_UPDATED', machineId: m.id });
+    return reply.send({ ok: true, id: m.id, cancelledBookings: affected.length, refundedCount: affected.length });
+  });
+
+  fastify.patch('/api/v1/laundry/staff/machines/:machineId/fault', { preHandler: [verifyLaundryStaffOrAdmin] }, async (request, reply) => {
+    const { isOutOfOrder = true, force = true } = request.body || {};
+    const db = getDb();
+    const m = db.prepare('SELECT id, label FROM laundry_machines WHERE id = ?').get(request.params.machineId);
+    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
+    const now = nowIso();
+    let refundedCount = 0;
+
+    if (isOutOfOrder) {
+      const affected = db
+        .prepare("SELECT id, user_id, booking_date, start_time FROM laundry_bookings WHERE machine_id = ? AND booking_date >= ? AND status IN ('BOOKED','WASHING','DRYING')")
+        .all(m.id, getTurkeyDateKey());
+      if (affected.length > 0 && !force) {
+        return reply.code(409).send({
+          code: 'HAS_ACTIVE_BOOKINGS',
+          activeCount: affected.length,
+          error: `${m.label} makinesinde ${affected.length} aktif randevu var.`,
+        });
+      }
+      for (const a of affected) {
+        db.prepare("UPDATE laundry_bookings SET status = 'CANCELLED', updated_at = ? WHERE id = ?").run(now, a.id);
+        refundedCount += 1;
+        await notifyUser(db, {
+          userId: a.user_id,
+          type: 'LAUNDRY_FAULT',
+          groupKey: `lndflt:${a.id}`,
+          title: 'Makine Arızası — Hakkın İade Edildi',
+          body: `${a.booking_date} ${a.start_time} için atanan ${m.label} bakıma alındı. Haftalık randevu hakkınız otomatik iade edildi, yeni saat seçebilirsiniz.`,
+          entityType: 'LAUNDRY',
+          entityId: a.id,
+        }).catch(() => {});
+      }
+    }
+
+    db.prepare('UPDATE laundry_machines SET is_out_of_order = ?, updated_at = ? WHERE id = ?')
+      .run(isOutOfOrder ? 1 : 0, now, m.id);
+    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
+    emitToAll({ type: 'LAUNDRY_MACHINES_UPDATED', machineId: m.id });
+    return reply.send({ ok: true, isOutOfOrder: Boolean(isOutOfOrder), refundedCount });
   });
 
 

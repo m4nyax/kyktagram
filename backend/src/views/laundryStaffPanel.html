@@ -1,581 +1,911 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Çamaşırhane Görevli Paneli · KYKTagram v2.5</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>KYKTagram · Çamaşırhane Görevli Paneli</title>
 <style>
-  :root { --bg:#ffffff; --fg:#000000; --card:#fafafa; --border:#d4d4d4; --muted:#555555; --inv-bg:#000000; --inv-fg:#ffffff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#0a0a0a; --fg:#f5f5f5; --card:#141414; --border:#2b2b2b; --muted:#a3a3a3; --inv-bg:#ffffff; --inv-fg:#000000; }
+  :root {
+    --bg: #080808;
+    --surface: #111111;
+    --surface-2: #181818;
+    --surface-hover: #202020;
+    --border: #282828;
+    --border-strong: #404040;
+    --text: #f5f5f5;
+    --text-muted: #9a9a9a;
+    --accent: #ffffff;
+    --accent-fg: #080808;
+    --danger: #e5484d;
+    --success: #30a46c;
+    --warn: #f5a623;
+    --radius: 12px;
+    --sidebar-w: 256px;
+  }
+  [data-theme="light"] {
+    --bg: #f6f6f6;
+    --surface: #ffffff;
+    --surface-2: #f0f0f0;
+    --surface-hover: #e8e8e8;
+    --border: #dcdcdc;
+    --border-strong: #b8b8b8;
+    --text: #0c0c0c;
+    --text-muted: #5c5c5c;
+    --accent: #0c0c0c;
+    --accent-fg: #ffffff;
   }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.4; }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 14px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; }
-  .header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border-bottom:2px solid var(--fg); padding-bottom:12px; margin-bottom:14px; }
-  .brand { font-size:18px; font-weight:900; letter-spacing:1.2px; }
-  .sub { font-size:12px; color:var(--muted); }
-  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  input, select, textarea, button { font-family:inherit; font-size:14px; border-radius:8px; }
-  input, select, textarea { padding:10px 12px; border:1px solid var(--border); background:var(--bg); color:var(--fg); }
-  button { padding:9px 13px; border:1px solid var(--fg); background:var(--bg); color:var(--fg); font-weight:700; cursor:pointer; }
-  button.primary { background:var(--inv-bg); color:var(--inv-fg); }
-  button.sm { padding:5px 8px; font-size:12px; border-radius:6px; }
-  button:disabled { opacity:0.5; cursor:not-allowed; }
-  .tabs { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
-  .tab-btn { padding:9px 16px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--fg); font-weight:800; }
-  .tab-btn.active { background:var(--inv-bg); color:var(--inv-fg); border-color:var(--inv-bg); }
-  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; border:1px solid var(--fg); }
-  .badge.inv { background:var(--inv-bg); color:var(--inv-fg); }
-  .login-box { max-width:380px; margin:60px auto; }
-  .login-box input { width:100%; margin-bottom:10px; }
-  .login-box button { width:100%; }
-  .err { color:var(--fg); border:1px dashed var(--fg); padding:8px 10px; border-radius:8px; font-size:13px; margin-bottom:10px; display:none; }
-  .grid-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
-  table { width:100%; border-collapse:collapse; min-width:740px; }
-  th, td { border:1px solid var(--border); padding:8px; vertical-align:top; text-align:left; font-size:12px; }
-  th { background:var(--card); font-weight:800; position:sticky; top:0; }
-  .slot-col { width:100px; font-weight:900; white-space:nowrap; }
-  .cell-empty { color:var(--muted); font-size:11px; text-align:center; padding:16px 4px; }
-  .cell-broken { background:repeating-linear-gradient(45deg, transparent, transparent 6px, var(--border) 6px, var(--border) 7px); text-align:center; font-weight:800; padding:12px 4px; }
-  .bk-card { border:1px solid var(--fg); border-radius:8px; padding:7px; background:var(--bg); }
-  .bk-card.active { border-width:2px; }
-  .bk-name { font-weight:800; font-size:12px; }
-  .bk-meta { font-size:11px; color:var(--muted); margin:2px 0 6px; }
-  .bk-actions { display:flex; flex-wrap:wrap; gap:4px; }
-  .form-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:10px; }
-  .list-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--bg); margin-bottom:8px; }
-  .lost-thumb { width:56px; height:56px; object-fit:cover; border-radius:8px; border:1px solid var(--border); }
-  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--inv-bg); color:var(--inv-fg); padding:10px 16px; border-radius:999px; font-size:13px; font-weight:700; display:none; z-index:99; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; font-size: 14px; line-height: 1.45; min-height: 100vh; }
+  button, input, select, textarea { font-family: inherit; font-size: 13px; color: var(--text); }
+
+  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .login-card { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 32px 28px; }
+  .brand-mark { display: inline-flex; align-items: center; gap: 10px; font-weight: 900; letter-spacing: 1.4px; font-size: 15px; }
+  .brand-badge { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; font-weight: 900; font-size: 15px; }
+  .login-card h1 { margin: 18px 0 4px; font-size: 20px; font-weight: 800; }
+  .login-card p { margin: 0 0 22px; color: var(--text-muted); font-size: 13px; }
+
+  .shell { display: flex; min-height: 100vh; }
+  .sidebar { width: var(--sidebar-w); background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; transition: transform .2s ease; }
+  .sidebar-head { padding: 18px 18px 14px; border-bottom: 1px solid var(--border); }
+  .sidebar-sub { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+  .nav { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
+  .nav-btn { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 10px 12px; color: var(--text-muted); font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .nav-btn:hover { background: var(--surface-2); color: var(--text); }
+  .nav-btn.active { background: var(--accent); color: var(--accent-fg); font-weight: 800; }
+  .nav-btn .pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-weight: 700; }
+  .nav-btn.active .pill { background: rgba(128,128,128,.25); color: var(--accent-fg); }
+  .sidebar-foot { padding: 12px 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-muted); display: flex; flex-direction: column; gap: 8px; }
+
+  .main { flex: 1; margin-left: var(--sidebar-w); display: flex; flex-direction: column; min-width: 0; }
+  .topbar { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .topbar-left { display: flex; align-items: center; gap: 12px; }
+  .menu-toggle { display: none; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; cursor: pointer; font-weight: 800; }
+  .page-title { font-size: 16px; font-weight: 800; margin: 0; }
+  .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ws-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1px solid var(--border); background: var(--surface-2); }
+  .ws-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .ws-dot.on { background: var(--success); }
+
+  .content { padding: 22px; max-width: 1320px; width: 100%; margin: 0 auto; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--text-muted); font-weight: 700; }
+  .stat-val { font-size: 26px; font-weight: 900; margin-top: 4px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .card-title { font-size: 15px; font-weight: 800; margin: 0; }
+  .muted { color: var(--text-muted); font-size: 12px; }
+
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: var(--text-muted); }
+  input[type="text"], input[type="password"], input[type="date"], input[type="time"], input[type="number"], input[type="file"], select, textarea {
+    width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; color: var(--text); outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .row > .grow { flex: 1; min-width: 150px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; border-radius: 9px; font-weight: 700; cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); }
+  .btn:hover { background: var(--surface-hover); }
+  .btn-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .btn-primary:hover { opacity: .88; background: var(--accent); }
+  .btn-danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+  .btn-danger:hover { background: rgba(229,72,77,.12); }
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 7px; }
+
+  .tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1px solid var(--border-strong); background: var(--surface-2); }
+  .tag-ok { border-color: var(--success); color: var(--success); }
+  .tag-warn { border-color: var(--warn); color: var(--warn); }
+  .tag-err { border-color: var(--danger); color: var(--danger); }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { background: var(--surface-2); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-muted); font-weight: 800; }
+  tr:last-child td { border-bottom: none; }
+
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 100; display: none; align-items: center; justify-content: center; padding: 16px; }
+  .modal-bg.open { display: flex; }
+  .modal { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; padding: 20px; }
+  .toast { position: fixed; bottom: 20px; right: 20px; z-index: 200; background: var(--accent); color: var(--accent-fg); padding: 11px 16px; border-radius: 10px; font-weight: 700; font-size: 13px; display: none; max-width: 360px; }
+  .backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 35; }
+
+  @media (max-width: 960px) {
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: 1fr; }
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .backdrop.open { display: block; }
+    .main { margin-left: 0; }
+    .menu-toggle { display: inline-flex; }
+    .content { padding: 14px; }
+    .topbar { padding: 10px 14px; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div id="loginView" class="card login-box">
-    <div class="brand">KYKTAGRAM // ÇAMAŞIRHANE</div>
-    <p class="sub">Ahmet Bican Erkek KYK · Görevli Paneli v2.5</p>
-    <div id="loginErr" class="err"></div>
-    <input id="uInput" type="text" placeholder="Görevli kullanıcı adı (örn: camasir1)" autocomplete="username">
-    <input id="pInput" type="password" placeholder="Şifre" autocomplete="current-password">
-    <button class="primary" onclick="doLogin()">Giriş Yap</button>
-  </div>
 
-  <div id="appView" style="display:none;">
-    <div class="header">
-      <div>
-        <div class="brand">ÇAMAŞIRHANE GÖREVLİ PANELİ</div>
-        <div class="sub" id="staffLine">Görevli yükleniyor...</div>
-      </div>
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div class="brand-mark"><div class="brand-badge">Ç</div><span>KYKTAGRAM · ÇAMAŞIRHANE</span></div>
+    <h1>Görevli Paneli Girişi</h1>
+    <p>Ahmet Bican Erkek KYK · Salyasümükoğulları Studio çamaşırhane kontrol merkezi</p>
+    <form id="loginForm">
+      <div class="field"><label>Görevli Kullanıcı Adı</label><input type="text" id="loginUser" required autocomplete="username" placeholder="camasir1 / admin"></div>
+      <div class="field"><label>Şifre</label><input type="password" id="loginPass" required autocomplete="current-password" placeholder="••••••••"></div>
+      <div id="loginErr" class="muted" style="color:var(--danger);margin-bottom:10px;min-height:16px"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;padding:11px">Giriş Yap</button>
+    </form>
+  </div>
+</div>
+
+<div id="appView" class="shell" style="display:none">
+  <div id="backdrop" class="backdrop" onclick="toggleSidebar(false)"></div>
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-head">
+      <div class="brand-mark"><div class="brand-badge">Ç</div><span>ÇAMAŞIRHANE</span></div>
+      <div class="sidebar-sub">Görevli Kontrol Paneli · v3.1.0</div>
+    </div>
+    <nav class="nav">
+      <button class="nav-btn active" data-tab="checkin"><span>QR &amp; Kod Onay</span><span class="pill">CANLI</span></button>
+      <button class="nav-btn" data-tab="bookings"><span>Randevu Takvimi</span><span class="pill" id="navBookCount">0</span></button>
+      <button class="nav-btn" data-tab="machines"><span>Makine Yönetimi</span><span class="pill" id="navMachCount">0</span></button>
+      <button class="nav-btn" data-tab="periods"><span>Çamaşır Saatleri</span></button>
+      <button class="nav-btn" data-tab="quota"><span>Haftalık Hak Sıfırlama</span></button>
+      <button class="nav-btn" data-tab="lost"><span>Unutulan Eşyalar</span><span class="pill" id="navLostCount">0</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="staffInfo" style="font-weight:700;color:var(--text)">Görevli</div>
       <div class="row">
-        <button id="shiftBtn" class="primary" onclick="toggleShift()">Vardiyayı Başlat</button>
-        <input id="datePicker" type="date" onchange="loadCalendar()">
-        <button onclick="refreshActiveTab()">Yenile</button>
-        <button onclick="logout()">Çıkış</button>
+        <button class="btn btn-sm" style="flex:1" onclick="toggleTheme()">Tema Değiştir</button>
+        <button class="btn btn-sm btn-danger" onclick="logout()">Çıkış</button>
       </div>
     </div>
+  </aside>
 
-    <div class="tabs">
-      <button id="tabBtnCal" class="tab-btn active" onclick="switchTab('cal')">Randevu Takvimi</button>
-      <button id="tabBtnPer" class="tab-btn" onclick="switchTab('periods')">Saat &amp; Periyotlar</button>
-      <button id="tabBtnLost" class="tab-btn" onclick="switchTab('lost')">Unutulan Eşyalar</button>
-    </div>
-
-    <!-- TAB 1: TAKVİM -->
-    <div id="tabCal">
-      <div class="card row" style="justify-content:space-between;">
-        <div class="row" id="statusPills"></div>
-        <div class="sub">15 saniyede bir otomatik güncellenir · Bildirimler öğrencinin telefonuna özel sesle anlık gider.</div>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="menu-toggle" onclick="toggleSidebar(true)">☰</button>
+        <h2 class="page-title" id="pageTitle">Randevu Takvimi</h2>
       </div>
-
-      <div class="card">
-        <div style="font-weight:800;margin-bottom:8px;">Makine Durumu (Arıza İşaretleme)</div>
-        <div class="row" id="machineStrip"></div>
+      <div class="topbar-right">
+        <div class="ws-pill"><span class="ws-dot" id="wsDot"></span><span id="wsText">Bağlanıyor</span></div>
+        <button class="btn btn-sm" onclick="refreshAll()">Yenile</button>
       </div>
+    </header>
 
-      <div class="grid-wrap">
-        <table id="calTable">
-          <thead><tr id="calHead"></tr></thead>
-          <tbody id="calBody"></tbody>
-        </table>
-      </div>
-    </div>
+    <div class="content">
+      <div class="grid-4" id="kpiGrid"></div>
 
-    <!-- TAB 2: SAAT & PERİYOT YÖNETİMİ -->
-    <div id="tabPeriods" style="display:none;">
-      <div class="card">
-        <div style="font-weight:900;margin-bottom:8px;">Yeni Çamaşır Periyodu Ekle</div>
-        <div class="form-grid">
-          <input id="perLabel" type="text" placeholder="Periyot Adı (örn: Sabah 1. Seans)">
-          <input id="perStart" type="time" value="08:00">
-          <input id="perEnd" type="time" value="09:00">
-          <input id="perSort" type="number" placeholder="Sıra (opsiyonel)">
+      <!-- 1. BOOKINGS -->
+      <section id="tab-checkin" class="panel active">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+        <div class="card">
+          <h3 style="margin:0 0 8px">QR &amp; 6 Haneli Onay Kodu Doğrulama</h3>
+          <p class="muted" style="font-size:13px;margin:0 0 12px">Öğrencinin telefonundaki 30 sn dinamik QR kodu okutun veya 6 haneli manuel kodu girin. Onaylamadan önce öğrenci fotoğrafı ve oda bilgisi açılır.</p>
+          <div style="display:flex;gap:8px;margin-bottom:10px">
+            <input id="checkinCodeInput" class="input" placeholder="6 haneli kod (örn: K7M492) veya QR metni" style="flex:1;text-transform:uppercase;font-weight:800;letter-spacing:1.5px">
+            <button class="btn btn-primary" onclick="lookupCheckin()">Sorgula</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" id="btnCamScan" onclick="toggleWebcamQr()">Kamera ile QR Oku</button>
+            <span id="camStatus" class="muted" style="font-size:12px;align-self:center"></span>
+          </div>
+          <video id="qrVideo" playsinline style="display:none;width:100%;max-height:240px;border-radius:10px;margin-top:10px;background:#000;object-fit:cover"></video>
+          <div id="checkinResult" style="margin-top:14px"></div>
         </div>
-        <div class="row">
-          <button class="primary" onclick="addPeriod()">+ Periyot Ekle</button>
-          <span class="sub">Çakışan aktif saatler otomatik engellenir; değişiklik KYKTagram'a anlık yansır.</span>
+        <div class="card">
+          <h3 style="margin:0 0 8px">Usulsüzlük &amp; Kimlik Uyuşmazlığı Kayıtları</h3>
+          <p class="muted" style="font-size:13px;margin:0 0 12px">Başkası adına gelme veya aynı cihazdan çoklu hesap girişimleri otomatik kaydedilir ve İdare'ye bildirilir.</p>
+          <div id="abuseLogsBox" class="muted" style="font-size:13px">Yükleniyor...</div>
         </div>
       </div>
-      <div class="card">
-        <div style="font-weight:900;margin-bottom:10px;">Kayıtlı Periyotlar</div>
-        <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px" id="dayPickerBar">
-  <button class="sm primary" data-dow="-1" onclick="selectPeriodDay(-1)">Varsayılan</button>
-  <button class="sm" data-dow="1" onclick="selectPeriodDay(1)">Pzt</button>
-  <button class="sm" data-dow="2" onclick="selectPeriodDay(2)">Sal</button>
-  <button class="sm" data-dow="3" onclick="selectPeriodDay(3)">Çar</button>
-  <button class="sm" data-dow="4" onclick="selectPeriodDay(4)">Per</button>
-  <button class="sm" data-dow="5" onclick="selectPeriodDay(5)">Cum</button>
-  <button class="sm" data-dow="6" onclick="selectPeriodDay(6)">Cmt</button>
-  <button class="sm" data-dow="0" onclick="selectPeriodDay(0)">Paz</button>
-  <button class="sm" onclick="copyCurrentDayToWeek()" style="margin-left:auto">Tüm Haftaya Kopyala</button>
-</div>
-<div id="periodsList"><div class="sub">Yükleniyor...</div></div>
-      </div>
-    </div>
+    </section>
 
-    <!-- TAB 3: UNUTULAN EŞYA BİLDİRİMİ -->
-    <div id="tabLost" style="display:none;">
-      <div class="card">
-        <div style="font-weight:900;margin-bottom:8px;">Unutulan Kıyafet / Eşya Bildirimi Gönder</div>
-        <div class="form-grid">
-          <select id="lostMachineSelect" onchange="onLostMachineChange()"></select>
-          <input id="lostMachineManual" type="text" placeholder="Veya manuel makine adı (örn: Yıkama #3)">
-          <input id="lostItemType" type="text" placeholder="Eşya / Kıyafet Türü (örn: Siyah kapüşonlu)">
-          <select id="lostTargetMode">
-            <option value="AUTO">Otomatik (Son kullanan öğrenci varsa ona, yoksa herkese)</option>
-            <option value="USER">Sadece son kullanan öğrenciye özel bildirim</option>
-            <option value="ALL">Tüm öğrencilere çamaşırhane duyurusu</option>
-          </select>
+    <section id="tab-bookings" class="panel">
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Günlük Randevular</h3>
+            <div class="row">
+              <input type="date" id="bookDate" style="width:160px" onchange="loadBookings()">
+              <input type="text" id="bookSearch" placeholder="Öğrenci / oda / makine ara..." style="width:220px" oninput="renderBookings()">
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Saat</th><th>Makine</th><th>Öğrenci</th><th>Oda</th><th>Durum</th><th>İşlemler</th></tr></thead>
+              <tbody id="bookingsTbody"></tbody>
+            </table>
+          </div>
         </div>
-        <div id="lastUserHint" class="sub" style="margin-bottom:8px;"></div>
-        <textarea id="lostDesc" rows="2" style="width:100%;margin-bottom:8px;" placeholder="Ayırt edici kısa açıklama (renk, marka, cep detayı vb.)"></textarea>
-        <div class="row" style="justify-content:space-between;">
-          <input id="lostPhoto" type="file" accept="image/*">
-          <button class="primary" onclick="submitLostItem()">Bildirim Gönder</button>
-        </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <div style="font-weight:900;margin-bottom:10px;">Unutulan Eşya Kayıtları</div>
-        <div id="lostList"><div class="sub">Yükleniyor...</div></div>
-      </div>
+      <!-- 2. MACHINES -->
+      <section id="tab-machines" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Yeni Makine Ekle</h3></div>
+            <form id="machineAddForm">
+              <div class="field"><label>Makine Türü</label>
+                <select id="mKind">
+                  <option value="WASHER">Çamaşır Makinesi</option>
+                  <option value="DRYER">Kurutma Makinesi</option>
+                </select>
+              </div>
+              <div class="field"><label>Makine Adı / Numarası</label>
+                <input type="text" id="mLabel" required placeholder="Örn: Çamaşır #4 veya Kurutma #2">
+              </div>
+              <div class="field"><label>Başlangıç Durumu</label>
+                <select id="mStatus">
+                  <option value="false">Aktif (Kullanıma Açık)</option>
+                  <option value="true">Bakımda / Arızalı</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-primary">Makineyi Ekle</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Kayıtlı Çamaşır &amp; Kurutma Makineleri</h3></div>
+            <div id="machinesList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. PERIODS -->
+      <section id="tab-periods" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Yeni Çamaşır Periyodu</h3></div>
+            <form id="periodAddForm">
+              <div class="field"><label>Gün</label>
+                <select id="pDow">
+                  <option value="-1">Her Gün (Varsayılan)</option>
+                  <option value="1">Pazartesi</option><option value="2">Salı</option><option value="3">Çarşamba</option>
+                  <option value="4">Perşembe</option><option value="5">Cuma</option><option value="6">Cumartesi</option><option value="0">Pazar</option>
+                </select>
+              </div>
+              <div class="field"><label>Seans Adı</label><input type="text" id="pLabel" placeholder="Örn: 09:00 - 10:00 Seansı"></div>
+              <div class="row">
+                <div class="field grow"><label>Başlangıç</label><input type="time" id="pStart" value="09:00" required></div>
+                <div class="field grow"><label>Bitiş</label><input type="time" id="pEnd" value="10:00" required></div>
+              </div>
+              <button type="submit" class="btn btn-primary">Periyot Ekle</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Tanımlı Saat Dilimleri</h3></div>
+            <div id="periodsList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. QUOTA RESET -->
+      <section id="tab-quota" class="panel">
+        <div class="card" style="max-width:560px">
+          <div class="card-head"><h3 class="card-title">Haftalık 1 Randevu Hakkını Sıfırla</h3></div>
+          <p class="muted" style="margin-top:0">Öğrencinin makine arızası veya özel durumu nedeniyle bu haftaki randevu hakkını tek tıkla yenileyin.</p>
+          <form id="quotaForm">
+            <div class="field"><label>Öğrenci Kullanıcı Adı</label><input type="text" id="qUser" required placeholder="Örn: ahmet123"></div>
+            <div class="field"><label>Açıklama / Neden</label><input type="text" id="qReason" value="Görevli istisna hak yenilemesi"></div>
+            <button type="submit" class="btn btn-primary">Hakkı Yenile &amp; Bildirim Gönder</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 5. LOST ITEMS -->
+      <section id="tab-lost" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Unutulan Eşya Bildirimi Oluştur</h3></div>
+            <form id="lostForm">
+              <div class="field"><label>Makine Seçin</label><select id="lMachine" onchange="updateLastUserHint()"></select></div>
+              <div id="lastUserHint" class="muted" style="margin:-6px 0 10px"></div>
+              <div class="field"><label>Eşya / Kıyafet Türü</label><input type="text" id="lType" required placeholder="Örn: Siyah Kapüşonlu / Çorap"></div>
+              <div class="field"><label>Açıklama</label><textarea id="lDesc" placeholder="Renk, marka veya ayırt edici detay..."></textarea></div>
+              <div class="field"><label>Bildirim Hedefi</label>
+                <select id="lTarget">
+                  <option value="AUTO">Otomatik (Son Kullanan Öğrenci / Yoksa Herkes)</option>
+                  <option value="USER">Sadece Son Kullanan Öğrenci</option>
+                  <option value="ALL">Tüm Öğrencilere Genel Duyuru</option>
+                </select>
+              </div>
+              <div class="field"><label>Fotoğraf (İsteğe bağlı)</label><input type="file" id="lPhoto" accept="image/*"></div>
+              <button type="submit" class="btn btn-primary">Bildirimi Yayınla</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Unutulan Eşya Kayıtları</h3></div>
+            <div id="lostList"></div>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 </div>
+
+<div id="modalBg" class="modal-bg" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="card-head">
+      <h3 class="card-title" id="modalTitle">Düzenle</h3>
+      <button class="btn btn-sm" onclick="closeModal()">Kapat</button>
+    </div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <script>
-const TOKEN_KEY = 'kyk_laundry_staff_token';
-let staffToken = localStorage.getItem(TOKEN_KEY) || '';
-let currentStaff = null;
-let refreshTimer = null;
-let activeTab = 'cal';
-let lastUsersMap = {};
+const TOKEN_KEY = 'kyk_laundry_token_v31';
+const THEME_KEY = 'kyk_laundry_theme_v31';
+let token = localStorage.getItem(TOKEN_KEY) || '';
+let bookingsCache = [];
+let machinesCache = [];
+let lastUsersByMachine = {};
+let ws = null;
 
-function showToast(msg) {
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.style.display = 'block';
-  clearTimeout(el._t);
-  el._t = setTimeout(() => { el.style.display = 'none'; }, 3000);
+  clearTimeout(window.__t);
+  window.__t = setTimeout(() => { el.style.display = 'none'; }, 3400);
 }
-
-function todayTr() {
-  const d = new Date(Date.now() + 3 * 3600 * 1000);
-  return d.toISOString().slice(0, 10);
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', cur);
+  localStorage.setItem(THEME_KEY, cur);
 }
-
-function esc(s) {
-  return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+(function () {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved) document.documentElement.setAttribute('data-theme', saved);
+})();
+function toggleSidebar(open) {
+  document.getElementById('sidebar').classList.toggle('open', open);
+  document.getElementById('backdrop').classList.toggle('open', open);
 }
+function openModal(title, html) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('modalBg').classList.add('open');
+}
+function closeModal() { document.getElementById('modalBg').classList.remove('open'); }
 
 async function api(path, opts = {}) {
-  const isForm = opts.body instanceof FormData;
-  const headers = Object.assign(isForm ? {} : { 'Content-Type': 'application/json' }, opts.headers || {});
-  if (staffToken) headers['Authorization'] = 'Bearer ' + staffToken;
+  const headers = Object.assign({}, opts.headers || {});
+  if (!(opts.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) headers.Authorization = 'Bearer ' + token;
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ('Hata ' + res.status));
+  if (res.status === 401) { logout(); throw new Error(data.error || 'Oturum süresi doldu.'); }
+  if (!res.ok) {
+    const err = new Error(data.error || ('Hata: ' + res.status));
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
-function switchTab(tab) {
-  activeTab = tab;
-  document.getElementById('tabCal').style.display = tab === 'cal' ? 'block' : 'none';
-  document.getElementById('tabPeriods').style.display = tab === 'periods' ? 'block' : 'none';
-  document.getElementById('tabLost').style.display = tab === 'lost' ? 'block' : 'none';
-  document.getElementById('tabBtnCal').className = 'tab-btn' + (tab === 'cal' ? ' active' : '');
-  document.getElementById('tabBtnPer').className = 'tab-btn' + (tab === 'periods' ? ' active' : '');
-  document.getElementById('tabBtnLost').className = 'tab-btn' + (tab === 'lost' ? ' active' : '');
-  refreshActiveTab();
+function logout() {
+  token = '';
+  localStorage.removeItem(TOKEN_KEY);
+  if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+  document.getElementById('appView').style.display = 'none';
+  document.getElementById('loginView').style.display = 'flex';
 }
 
-function refreshActiveTab() {
-  if (activeTab === 'cal') loadCalendar();
-  else if (activeTab === 'periods') loadPeriods();
-  else if (activeTab === 'lost') loadLostItems();
-}
-
-async function doLogin() {
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
   const errEl = document.getElementById('loginErr');
-  errEl.style.display = 'none';
+  errEl.textContent = '';
   try {
-    const username = document.getElementById('uInput').value.trim();
-    const password = document.getElementById('pInput').value;
     const data = await api('/api/v1/laundry/staff/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({
+        username: document.getElementById('loginUser').value.trim(),
+        password: document.getElementById('loginPass').value,
+      }),
     });
-    staffToken = data.token;
-    localStorage.setItem(TOKEN_KEY, staffToken);
-    currentStaff = data.staff;
-    enterApp();
-  } catch (e) {
-    errEl.textContent = e.message;
-    errEl.style.display = 'block';
-  }
-}
+    token = data.accessToken;
+    localStorage.setItem(TOKEN_KEY, token);
+    enterApp(data.staff);
+  } catch (err) { errEl.textContent = err.message; }
+});
 
-function logout() {
-  localStorage.removeItem(TOKEN_KEY);
-  staffToken = '';
-  clearInterval(refreshTimer);
-  document.getElementById('appView').style.display = 'none';
-  document.getElementById('loginView').style.display = 'block';
-}
-
-function enterApp() {
+function enterApp(staff) {
   document.getElementById('loginView').style.display = 'none';
-  document.getElementById('appView').style.display = 'block';
-  const dp = document.getElementById('datePicker');
-  if (!dp.value) dp.value = todayTr();
-  loadCalendar();
-  clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => { if (window.__wsConnected) return; if (activeTab === 'cal') loadCalendar(); }, 15000);
+  document.getElementById('appView').style.display = 'flex';
+  if (staff) document.getElementById('staffInfo').textContent = (staff.displayName || staff.display_name || staff.username) + ' · Görevli';
+  const today = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+  const bd = document.getElementById('bookDate');
+  if (bd && !bd.value) bd.value = today;
+  connectWs();
+  refreshAll();
 }
 
-async function toggleShift() {
-  const next = !(currentStaff && currentStaff.is_on_duty === 1);
-  try {
-    const r = await api('/api/v1/laundry/staff/shift', {
-      method: 'POST',
-      body: JSON.stringify({ onDuty: next }),
-    });
-    showToast(r.onDuty ? 'Vardiyan başlatıldı!' : 'Vardiyan sonlandırıldı.');
-    loadCalendar();
-  } catch (e) { showToast(e.message); }
+function connectWs() {
+  if (!token) return;
+  if (ws) { try { ws.close(); } catch (_) {} }
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws/realtime?token=${encodeURIComponent(token)}`);
+  ws.onopen = () => {
+    document.getElementById('wsDot').classList.add('on');
+    document.getElementById('wsText').textContent = 'Canlı Bağlı';
+  };
+  ws.onclose = () => {
+    document.getElementById('wsDot').classList.remove('on');
+    document.getElementById('wsText').textContent = 'Yeniden bağlanıyor';
+    if (token) setTimeout(connectWs, 4000);
+  };
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data || '{}');
+      if (m.section === 'LAUNDRY' || m.type === 'LAUNDRY_MACHINES_UPDATED') refreshAll();
+    } catch (_) {}
+  };
 }
 
-async function setStatus(bookingId, status) {
+const TAB_TITLES = {
+  bookings: 'Randevu Takvimi',
+  machines: 'Makine Yönetimi (Çamaşır & Kurutma)',
+  periods: 'Çamaşır Saatleri & Periyotlar',
+  quota: 'Haftalık Hak Sıfırlama',
+  lost: 'Unutulan Eşya Bildirimi',
+};
+document.querySelectorAll('.nav-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    const tab = b.dataset.tab;
+    document.querySelectorAll('.nav-btn').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
+    document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab));
+    document.getElementById('pageTitle').textContent = TAB_TITLES[tab] || 'Çamaşırhane';
+    toggleSidebar(false);
+  });
+});
+
+async function refreshAll() {
+  await Promise.allSettled([loadBookings(), loadMachines(), loadPeriods(), loadLostItems()]);
+  renderKpis();
+}
+
+function renderKpis() {
+  const activeMach = machinesCache.filter((m) => !m.isOutOfOrder).length;
+  const brokenMach = machinesCache.filter((m) => m.isOutOfOrder).length;
+  const activeBook = bookingsCache.filter((b) => !['CANCELLED', 'CANCELLED', 'CANCELLED_MAINTENANCE', 'NO_SHOW'].includes(b.status)).length;
+  document.getElementById('kpiGrid').innerHTML = [
+    ['Bugünkü Randevu', activeBook],
+    ['Aktif Makine', activeMach],
+    ['Bakımdaki Makine', brokenMach],
+    ['Toplam Makine', machinesCache.length],
+  ].map(([l, v]) => `<div class="stat-card"><div class="stat-label">${esc(l)}</div><div class="stat-val">${esc(v)}</div></div>`).join('');
+  document.getElementById('navBookCount').textContent = activeBook;
+  document.getElementById('navMachCount').textContent = machinesCache.length;
+}
+
+async function loadBookings() {
   try {
-    await api('/api/v1/laundry/staff/bookings/' + bookingId + '/status', {
+    const dt = document.getElementById('bookDate').value;
+    const d = await api('/api/v1/laundry/staff/calendar' + (dt ? '?date=' + encodeURIComponent(dt) : ''));
+    bookingsCache = d.bookings || [];
+    renderBookings();
+  } catch (err) { toast(err.message); }
+}
+
+function renderBookings() {
+  const q = (document.getElementById('bookSearch').value || '').trim().toLowerCase();
+  const list = bookingsCache.filter((b) => !q || JSON.stringify(b).toLowerCase().includes(q));
+  document.getElementById('bookingsTbody').innerHTML = list.length ? list.map((b) => `
+    <tr>
+      <td><strong>${esc(b.start_time)} - ${esc(b.end_time)}</strong></td>
+      <td>${esc(b.machine_label)}</td>
+      <td><strong>${esc(b.display_name || b.username)}</strong><div class="muted">@${esc(b.username)}</div></td>
+      <td>${esc(b.room_no || '—')}</td>
+      <td><span class="tag">${esc(b.status)}</span></td>
+      <td>
+        <div class="row" style="gap:5px">
+          <button class="btn btn-sm" onclick="setBookingStatus('${esc(b.id)}','WASHING')">Başlat</button>
+          <button class="btn btn-sm" onclick="setBookingStatus('${esc(b.id)}','COMPLETED')">Teslim</button>
+          <button class="btn btn-sm" onclick="nudgeBooking('${esc(b.id)}')">Bildir</button>
+          <button class="btn btn-sm btn-danger" onclick="setBookingStatus('${esc(b.id)}','CANCELLED')">İptal</button>
+        </div>
+      </td>
+    </tr>
+  `).join('') : '<tr><td colspan="6" class="muted">Bu tarihte randevu yok.</td></tr>';
+}
+
+async function setBookingStatus(id, status) {
+  try {
+    await api(`/api/v1/laundry/staff/bookings/${encodeURIComponent(id)}/status`, {
       method: 'POST',
       body: JSON.stringify({ status }),
     });
-    showToast('Randevu güncellendi ve öğrenciye bildirim gönderildi.');
-    loadCalendar();
-  } catch (e) { showToast(e.message); }
+    toast('Randevu güncellendi');
+    loadBookings();
+  } catch (err) { toast(err.message); }
 }
 
-async function resetUserQuota(userId, username) {
-  if (!confirm('@' + username + ' öğrencisinin bu haftaki 1 çamaşır randevu hakkı sıfırlansın mı?')) return;
+async function nudgeBooking(id) {
   try {
-    await api('/api/v1/laundry/staff/quota-reset', { method: 'POST', body: JSON.stringify({ userId, username, reason: 'Web paneli görevli istisna sıfırlaması' }) });
-    alert('@' + username + ' öğrencisinin haftalık randevu hakkı yenilendi.');
-    loadAll();
-  } catch (e) { alert('Hata: ' + e.message); }
+    await api(`/api/v1/laundry/staff/bookings/${encodeURIComponent(id)}/nudge`, { method: 'POST', body: '{}' });
+    toast('Öğrenciye bildirim gönderildi');
+  } catch (err) { toast(err.message); }
 }
 
-async function nudge(bookingId) {
+async function loadMachines() {
   try {
-    await api('/api/v1/laundry/staff/bookings/' + bookingId + '/nudge', { method: 'POST', body: '{}' });
-    showToast('Öğrenciye bildirim gönderildi.');
-  } catch (e) { showToast(e.message); }
+    const d = await api('/api/v1/laundry/staff/machines');
+    machinesCache = d.items || [];
+    document.getElementById('machinesList').innerHTML = machinesCache.length ? machinesCache.map((m) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <div>
+            <strong>${esc(m.label)}</strong>
+            <span class="muted">· ${m.kind === 'DRYER' ? 'Kurutma Makinesi' : 'Çamaşır Makinesi'}</span>
+          </div>
+          <div class="row" style="gap:6px">
+            ${m.activeBookingsCount > 0 ? `<span class="tag tag-warn">${m.activeBookingsCount} Aktif Randevu</span>` : ''}
+            <span class="tag ${m.isOutOfOrder ? 'tag-err' : 'tag-ok'}">${m.isOutOfOrder ? 'BAKIMDA' : 'AKTİF'}</span>
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" onclick="toggleMachineStatus('${esc(m.id)}', ${m.isOutOfOrder ? 'false' : 'true'})">
+            ${m.isOutOfOrder ? 'Aktife Al' : 'Bakıma Al'}
+          </button>
+          <button class="btn btn-sm" onclick="openEditMachine('${esc(m.id)}')">Düzenle</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteMachine('${esc(m.id)}')">Makineyi Çıkar</button>
+        </div>
+      </div>
+    `).join('') : '<div class="muted">Kayıtlı makine yok.</div>';
+    renderKpis();
+  } catch (err) { toast(err.message); }
 }
 
-async function toggleFault(machineId, currentOut) {
+document.getElementById('machineAddForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
   try {
-    await api('/api/v1/laundry/staff/machines/' + machineId + '/fault', {
-      method: 'PATCH',
-      body: JSON.stringify({ isOutOfOrder: !currentOut }),
+    await api('/api/v1/laundry/staff/machines', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: document.getElementById('mKind').value,
+        label: document.getElementById('mLabel').value.trim(),
+        isOutOfOrder: document.getElementById('mStatus').value === 'true',
+      }),
     });
-    showToast(!currentOut ? 'Makine arızalı işaretlendi.' : 'Makine tekrar aktif edildi.');
-    loadCalendar();
-  } catch (e) { showToast(e.message); }
-}
+    e.target.reset();
+    toast('Yeni makine eklendi ve KYKTagram\'a yansıtıldı');
+    loadMachines();
+    loadLostItems();
+  } catch (err) { toast(err.message); }
+});
 
-function statusLabel(s) {
-  const m = { BOOKED:'Bekliyor', WASHING:'Yıkamada', WASH_DONE:'Yıkama Bitti', DRYING:'Kurutmada', DONE:'Kurutma Bitti', COMPLETED:'Teslim Edildi', NO_SHOW:'Gelmedi' };
-  return m[s] || s;
-}
-
-async function loadCalendar() {
-  const date = document.getElementById('datePicker').value || todayTr();
+async function toggleMachineStatus(id, nextOutOfOrder) {
   try {
-    const data = await api('/api/v1/laundry/staff/calendar?date=' + encodeURIComponent(date));
-    currentStaff = data.staff;
-    const onDutyName = data.onDutyStaff ? data.onDutyStaff.displayName : 'Atanmadı';
-    document.getElementById('staffLine').textContent =
-      'Giriş yapan: ' + (currentStaff.display_name || currentStaff.username) + ' · Aktif nöbetçi: ' + onDutyName;
-
-    const sBtn = document.getElementById('shiftBtn');
-    const isMeOnDuty = currentStaff && (currentStaff.is_on_duty === 1);
-    sBtn.textContent = isMeOnDuty ? 'Vardiyayı Bitir (Nöbettesin)' : 'Vardiyayı Başlat';
-
-    document.getElementById('statusPills').innerHTML =
-      '<span class="badge inv">Tarih: ' + esc(data.date) + '</span>' +
-      '<span class="badge">Periyot: ' + data.slots.length + '</span>' +
-      '<span class="badge">Yıkama: ' + data.config.washMin + ' dk</span>' +
-      '<span class="badge">Kurutma: ' + data.config.dryMin + ' dk</span>' +
-      '<span class="badge">Randevu: ' + data.bookings.length + '</span>';
-
-    document.getElementById('machineStrip').innerHTML = data.machines.map((m) =>
-      '<button class="sm ' + (m.is_out_of_order ? 'primary' : '') + '" onclick="toggleFault(\'' + m.id + '\',' + Boolean(m.is_out_of_order) + ')">' +
-      esc(m.label) + (m.is_out_of_order ? ' · ARIZALI' : ' · Aktif') + '</button>'
-    ).join('');
-
-    document.getElementById('calHead').innerHTML = '<th class="slot-col">Periyot</th>' + data.machines.map((m) =>
-      '<th>' + esc(m.label) + '<div class="sub">' + (m.kind === 'DRYER' ? 'Kurutma' : 'Yıkama') + (m.is_out_of_order ? ' · ARIZALI' : '') + '</div></th>'
-    ).join('');
-
-    const bkMap = {};
-    for (const b of data.bookings) bkMap[b.start_time + '|' + b.machine_id] = b;
-
-    document.getElementById('calBody').innerHTML = data.slots.map((sl) => {
-      const cols = data.machines.map((m) => {
-        if (m.is_out_of_order) return '<td class="cell-broken">ARIZALI</td>';
-        const b = bkMap[sl.startTime + '|' + m.id];
-        if (!b) return '<td class="cell-empty">Boş</td>';
-        const isWash = b.kind === 'WASH';
-        const btns = [];
-        if (b.status === 'BOOKED') {
-          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'' + (isWash ? 'WASHING' : 'DRYING') + '\')">' + (isWash ? 'Yıkama Başlat' : 'Kurutma Başlat') + '</button>');
-          btns.push('<button class="sm" onclick="setStatus(\'' + b.id + '\',\'NO_SHOW\')">Gelmedi</button>');
-        } else if (b.status === 'WASHING') {
-          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'WASH_DONE\')">Yıkama Bitti</button>');
-        } else if (b.status === 'DRYING') {
-          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'DONE\')">Kurutma Bitti</button>');
-        } else if (b.status === 'WASH_DONE' || b.status === 'DONE') {
-          btns.push('<button class="sm primary" onclick="setStatus(\'' + b.id + '\',\'COMPLETED\')">Teslim Aldı</button>');
-          btns.push('<button class="sm" onclick="nudge(\'' + b.id + '\')">Çağır</button>');
-        btns.push('<button class="sm" onclick="setStatus(\'' + b.id + '\', \'CANCELLED_MAINTENANCE\')">Bakım İptal (Hak İade)</button>');
-        if (b.user_id) btns.push('<button class="sm" onclick="resetUserQuota(\'' + b.user_id + '\', \'' + esc(b.username || '') + '\')">Hak Sıfırla</button>');
-        }
-        return '<td><div class="bk-card ' + (b.status === 'WASHING' || b.status === 'DRYING' ? 'active' : '') + '">' +
-          '<div class="bk-name">' + esc(b.display_name) + ' (@' + esc(b.username) + ')</div>' +
-          '<div class="bk-meta">Oda: ' + esc(b.room_no || b.block_room || '-') + ' · ' + esc(statusLabel(b.status)) + '</div>' +
-          '<div class="bk-actions">' + btns.join('') + '</div></div></td>';
-      }).join('');
-      return '<tr><td class="slot-col">' + esc(sl.startTime) + ' - ' + esc(sl.endTime) + '<div class="sub">' + esc(sl.label || '') + '</div></td>' + cols + '</tr>';
-    }).join('');
-  } catch (e) {
-    if (e.message.includes('401') || e.message.includes('Oturum')) logout();
-    else showToast(e.message);
+    const res = await api('/api/v1/laundry/staff/machines/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: JSON.stringify({ isOutOfOrder: nextOutOfOrder, force: false }),
+    });
+    toast(nextOutOfOrder ? 'Makine bakıma alındı' : 'Makine aktife alındı');
+    loadMachines();
+    loadBookings();
+  } catch (err) {
+    if (err.status === 409 && err.data && err.data.code === 'HAS_ACTIVE_BOOKINGS') {
+      if (confirm(err.data.error + '\n\nOnaylıyor musunuz?')) {
+        const res2 = await api('/api/v1/laundry/staff/machines/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: JSON.stringify({ isOutOfOrder: nextOutOfOrder, force: true }),
+        });
+        toast(`Makine bakıma alındı (${res2.refundedCount} öğrencinin hakkı iade edildi)`);
+        loadMachines();
+        loadBookings();
+      }
+    } else { toast(err.message); }
   }
 }
 
-// === PERİYOT YÖNETİMİ (HAFTALIK GÜN DESTEKLİ) ===
-let selectedPeriodDay = -1;
-function selectPeriodDay(dow) {
-  selectedPeriodDay = dow;
-  document.querySelectorAll('#dayPickerBar button[data-dow]').forEach((b) => {
-    b.classList.toggle('primary', Number(b.getAttribute('data-dow')) === dow);
+function openEditMachine(id) {
+  const m = machinesCache.find((x) => x.id === id);
+  if (!m) return;
+  openModal('Makineyi Düzenle', `
+    <form id="editMachForm">
+      <div class="field"><label>Tür</label>
+        <select id="emKind">
+          <option value="WASHER" ${m.kind === 'WASHER' ? 'selected' : ''}>Çamaşır Makinesi</option>
+          <option value="DRYER" ${m.kind === 'DRYER' ? 'selected' : ''}>Kurutma Makinesi</option>
+        </select>
+      </div>
+      <div class="field"><label>Makine Adı / Numarası</label><input type="text" id="emLabel" value="${esc(m.label)}" required></div>
+      <button type="submit" class="btn btn-primary">Kaydet</button>
+    </form>
+  `);
+  document.getElementById('editMachForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/api/v1/laundry/staff/machines/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        body: JSON.stringify({
+          kind: document.getElementById('emKind').value,
+          label: document.getElementById('emLabel').value.trim(),
+        }),
+      });
+      closeModal();
+      toast('Makine güncellendi');
+      loadMachines();
+      loadLostItems();
+    } catch (err) { toast(err.message); }
   });
-  loadPeriods();
-}
-async function copyCurrentDayToWeek() {
-  if (!confirm('Seçili gündeki periyotlar tüm haftaya (Pzt–Paz) kopyalansın mı?')) return;
-  try {
-    const targets = [0,1,2,3,4,5,6].filter((d) => d !== selectedPeriodDay);
-    await api('/api/v1/laundry/staff/periods/copy-day', {
-      method: 'POST',
-      body: JSON.stringify({ fromDayOfWeek: selectedPeriodDay, toDayOfWeeks: targets }),
-    });
-    showToast('Tüm hafta güncellendi.');
-  } catch (e) { showToast(e.message); }
-}
-async function loadPeriods() {
-  try {
-    const data = await api('/api/v1/laundry/staff/periods?dayOfWeek=' + selectedPeriodDay);
-    const el = document.getElementById('periodsList');
-    if (!data.items.length) {
-      el.innerHTML = '<div class="sub">Bu gün için özel periyot yok (Varsayılan program geçerli). Yukarıdan ekleyebilirsiniz.</div>';
-      return;
-    }
-    el.innerHTML = data.items.map((p) => {
-      const active = p.is_active === 1;
-      return '<div class="list-item">' +
-        '<div><strong>' + esc(p.label) + '</strong> · <span class="badge ' + (active ? 'inv' : '') + '">' + esc(p.start_time) + ' - ' + esc(p.end_time) + '</span> ' +
-        '<span class="sub">Sıra: ' + p.sort_order + ' · ' + (active ? 'Aktif' : 'Pasif') + '</span></div>' +
-        '<div class="row">' +
-          '<button class="sm" onclick="editPeriod(\'' + p.id + '\',\'' + esc(p.label) + '\',\'' + p.start_time + '\',\'' + p.end_time + '\',' + p.sort_order + ')">Düzenle</button>' +
-          '<button class="sm ' + (active ? '' : 'primary') + '" onclick="togglePeriod(\'' + p.id + '\',' + !active + ')">' + (active ? 'Pasife Al' : 'Aktif Et') + '</button>' +
-          '<button class="sm" onclick="deletePeriod(\'' + p.id + '\')">Sil</button>' +
-        '</div></div>';
-    }).join('');
-  } catch (e) { showToast(e.message); }
 }
 
-async function addPeriod() {
-  const label = document.getElementById('perLabel').value.trim();
-  const startTime = document.getElementById('perStart').value;
-  const endTime = document.getElementById('perEnd').value;
-  const sortRaw = document.getElementById('perSort').value;
+async function deleteMachine(id) {
+  if (!confirm('Bu makineyi listeden çıkarmak istediğinize emin misiniz?')) return;
+  try {
+    await api('/api/v1/laundry/staff/machines/' + encodeURIComponent(id), { method: 'DELETE' });
+    toast('Makine listeden çıkarıldı');
+    loadMachines();
+    loadBookings();
+    loadLostItems();
+  } catch (err) {
+    if (err.status === 409 && err.data && err.data.code === 'HAS_ACTIVE_BOOKINGS') {
+      if (confirm(err.data.error + '\n\nSilme işlemini onaylıyor musunuz?')) {
+        const res2 = await api('/api/v1/laundry/staff/machines/' + encodeURIComponent(id) + '?force=true', { method: 'DELETE' });
+        toast(`Makine çıkarıldı (${res2.refundedCount} öğrencinin hakkı otomatik iade edildi)`);
+        loadMachines();
+        loadBookings();
+        loadLostItems();
+      }
+    } else { toast(err.message); }
+  }
+}
+
+const DOW_LABELS = { '-1': 'Her Gün', '0': 'Pazar', '1': 'Pazartesi', '2': 'Salı', '3': 'Çarşamba', '4': 'Perşembe', '5': 'Cuma', '6': 'Cumartesi' };
+
+async function loadPeriods() {
+  try {
+    const d = await api('/api/v1/laundry/staff/periods');
+    document.getElementById('periodsList').innerHTML = (d.items || []).length ? d.items.map((p) => `
+      <div class="row" style="justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border)">
+        <div>
+          <strong>${esc(p.label)}</strong>
+          <div class="muted">${esc(DOW_LABELS[String(p.day_of_week ?? -1)] || 'Her Gün')} · ${esc(p.start_time)} - ${esc(p.end_time)}</div>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" onclick="togglePeriod('${esc(p.id)}', ${p.is_active ? 'false' : 'true'})">${p.is_active ? 'Pasifleştir' : 'Aktifleştir'}</button>
+          <button class="btn btn-sm btn-danger" onclick="deletePeriod('${esc(p.id)}')">Sil</button>
+        </div>
+      </div>
+    `).join('') : '<div class="muted">Periyot tanımlı değil.</div>';
+  } catch (_) {}
+}
+
+document.getElementById('periodAddForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
   try {
     await api('/api/v1/laundry/staff/periods', {
       method: 'POST',
-      body: JSON.stringify({ label, startTime, endTime, dayOfWeek: selectedPeriodDay, isActive: true, sortOrder: sortRaw ? Number(sortRaw) : undefined }),
+      body: JSON.stringify({
+        dayOfWeek: Number(document.getElementById('pDow').value),
+        label: document.getElementById('pLabel').value.trim(),
+        startTime: document.getElementById('pStart').value,
+        endTime: document.getElementById('pEnd').value,
+      }),
     });
-    document.getElementById('perLabel').value = '';
-    showToast('Periyot eklendi ve KYKTagram takvimine yansıdı.');
+    e.target.reset();
+    toast('Periyot eklendi');
     loadPeriods();
-  } catch (e) { showToast(e.message); }
-}
-
-async function editPeriod(id, oldLabel, oldStart, oldEnd, oldSort) {
-  const label = prompt('Periyot adı:', oldLabel);
-  if (label === null) return;
-  const startTime = prompt('Başlangıç saati (HH:MM):', oldStart);
-  if (startTime === null) return;
-  const endTime = prompt('Bitiş saati (HH:MM):', oldEnd);
-  if (endTime === null) return;
-  const sortOrder = prompt('Sıra numarası:', String(oldSort));
-  if (sortOrder === null) return;
-  try {
-    await api('/api/v1/laundry/staff/periods/' + id, {
-      method: 'PATCH',
-      body: JSON.stringify({ label, startTime, endTime, sortOrder: Number(sortOrder) || oldSort }),
-    });
-    showToast('Periyot güncellendi.');
-    loadPeriods();
-  } catch (e) { showToast(e.message); }
-}
+  } catch (err) { toast(err.message); }
+});
 
 async function togglePeriod(id, nextActive) {
   try {
-    await api('/api/v1/laundry/staff/periods/' + id, {
+    await api('/api/v1/laundry/staff/periods/' + encodeURIComponent(id), {
       method: 'PATCH',
       body: JSON.stringify({ isActive: nextActive }),
     });
-    showToast(nextActive ? 'Periyot aktif edildi.' : 'Periyot pasife alındı.');
+    toast('Periyot güncellendi');
     loadPeriods();
-  } catch (e) { showToast(e.message); }
+  } catch (err) { toast(err.message); }
 }
 
 async function deletePeriod(id) {
-  if (!confirm('Bu periyodu kalıcı olarak silmek istediğinize emin misiniz?')) return;
+  if (!confirm('Periyot silinsin mi?')) return;
   try {
-    await api('/api/v1/laundry/staff/periods/' + id, { method: 'DELETE' });
-    showToast('Periyot silindi.');
+    await api('/api/v1/laundry/staff/periods/' + encodeURIComponent(id), { method: 'DELETE' });
+    toast('Periyot silindi');
     loadPeriods();
-  } catch (e) { showToast(e.message); }
+  } catch (err) { toast(err.message); }
 }
 
-// === UNUTULAN EŞYA ===
+document.getElementById('quotaForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const res = await api('/api/v1/laundry/staff/quota-reset', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: document.getElementById('qUser').value.trim(),
+        reason: document.getElementById('qReason').value.trim(),
+      }),
+    });
+    e.target.reset();
+    toast(`@${res.username} kullanıcısının haftalık hakkı yenilendi`);
+  } catch (err) { toast(err.message); }
+});
+
 async function loadLostItems() {
   try {
-    const data = await api('/api/v1/laundry/staff/lost-items');
-    lastUsersMap = data.lastUsersByMachine || {};
-    const sel = document.getElementById('lostMachineSelect');
-    sel.innerHTML = '<option value="">Makine Seçin (Opsiyonel)</option>' +
-      (data.machines || []).map((m) => '<option value="' + m.id + '">' + esc(m.label) + '</option>').join('');
-    onLostMachineChange();
-
-    const listEl = document.getElementById('lostList');
-    if (!data.items.length) {
-      listEl.innerHTML = '<div class="sub">Kayıtlı unutulan eşya yok.</div>';
-      return;
-    }
-    listEl.innerHTML = data.items.map((it) => {
-      const isOpen = it.status === 'OPEN';
-      const targetStr = it.target_mode === 'USER'
-        ? ('Özel: ' + esc(it.target_display_name || it.target_username || 'Öğrenci'))
-        : 'Tüm Öğrenciler';
-      return '<div class="list-item">' +
-        '<div class="row">' +
-          (it.photo_url ? '<img class="lost-thumb" src="' + esc(it.photo_url) + '">' : '') +
-          '<div><strong>' + esc(it.machine_label) + ' · ' + esc(it.item_type) + '</strong> ' +
-          '<span class="badge ' + (isOpen ? 'inv' : '') + '">' + (isOpen ? 'BEKLİYOR' : 'TESLİM EDİLDİ') + '</span>' +
-          '<div class="sub">' + esc(it.description || '-') + ' · Hedef: ' + targetStr + '</div></div>' +
-        '</div>' +
-        (isOpen ? '<button class="sm primary" onclick="deliverLostItem(\'' + it.id + '\')">Teslim Edildi</button>' : '<span class="sub">Teslim: ' + esc(it.delivered_by || '') + '</span>') +
-      '</div>';
-    }).join('');
-  } catch (e) { showToast(e.message); }
+    const d = await api('/api/v1/laundry/staff/lost-items');
+    lastUsersByMachine = d.lastUsersByMachine || {};
+    const sel = document.getElementById('lMachine');
+    sel.innerHTML = (d.machines || []).map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
+    updateLastUserHint();
+    const openCount = (d.items || []).filter((x) => x.status === 'OPEN').length;
+    document.getElementById('navLostCount').textContent = openCount;
+    document.getElementById('lostList').innerHTML = (d.items || []).length ? d.items.map((x) => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between">
+          <strong>${esc(x.item_type)}</strong>
+          <span class="tag ${x.status === 'OPEN' ? 'tag-warn' : 'tag-ok'}">${x.status === 'OPEN' ? 'BEKLİYOR' : 'TESLİM EDİLDİ'}</span>
+        </div>
+        <div class="muted" style="margin:4px 0">${esc(x.machine_label)} · ${esc(x.description || '')}</div>
+        ${x.target_username ? `<div class="muted">Hedef: @${esc(x.target_username)}</div>` : '<div class="muted">Hedef: Tüm Öğrenciler</div>'}
+        ${x.status === 'OPEN' ? `<button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="deliverLost('${esc(x.id)}')">Teslim Edildi İşaretle</button>` : ''}
+      </div>
+    `).join('') : '<div class="muted">Unutulan eşya kaydı yok.</div>';
+  } catch (_) {}
 }
 
-function onLostMachineChange() {
-  const mid = document.getElementById('lostMachineSelect').value;
-  const hint = document.getElementById('lastUserHint');
-  const lu = mid ? lastUsersMap[mid] : null;
-  if (lu) {
-    hint.textContent = 'Bu makinede son kayıtlı öğrenci: ' + lu.display_name + ' (@' + lu.username + (lu.block_room ? ', Oda: ' + lu.block_room : '') + ')';
-  } else if (mid) {
-    hint.textContent = 'Bu makinede son işlem yapan kayıtlı öğrenci bulunamadı (Tüm öğrencilere duyuru önerilir).';
-  } else {
-    hint.textContent = '';
+function updateLastUserHint() {
+  const id = document.getElementById('lMachine').value;
+  const u = lastUsersByMachine[id];
+  document.getElementById('lastUserHint').textContent = u
+    ? `Son kullanan öğrenci: ${u.display_name || u.username} (@${u.username}, Oda: ${u.block_room || '—'})`
+    : 'Bu makinede yakın zamanda kayıtlı kullanıcı bulunamadı.';
+}
+
+document.getElementById('lostForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const fd = new FormData();
+    fd.append('machineId', document.getElementById('lMachine').value);
+    fd.append('itemType', document.getElementById('lType').value.trim());
+    fd.append('description', document.getElementById('lDesc').value.trim());
+    fd.append('targetMode', document.getElementById('lTarget').value);
+    const f = document.getElementById('lPhoto').files[0];
+    if (f) fd.append('photo', f);
+    await api('/api/v1/laundry/staff/lost-items', { method: 'POST', body: fd });
+    e.target.reset();
+    toast('Unutulan eşya bildirimi gönderildi');
+    loadLostItems();
+  } catch (err) { toast(err.message); }
+});
+
+async function deliverLost(id) {
+  try {
+    await api(`/api/v1/laundry/staff/lost-items/${encodeURIComponent(id)}/deliver`, { method: 'PATCH', body: '{}' });
+    toast('Teslim edildi olarak işaretlendi');
+    loadLostItems();
+  } catch (err) { toast(err.message); }
+}
+
+if (token) {
+  api('/api/v1/laundry/staff/calendar').then(() => enterApp(null)).catch(() => logout());
+}
+
+let qrStream = null;
+let qrTimer = null;
+
+async function lookupCheckin(rawQr) {
+  const box = document.getElementById('checkinResult');
+  const inp = document.getElementById('checkinCodeInput');
+  const val = (rawQr || (inp && inp.value) || '').trim();
+  if (!val) { toast('Lütfen 6 haneli kod girin veya QR okutun.'); return; }
+  box.innerHTML = '<div class="muted">Doğrulanıyor...</div>';
+  try {
+    const body = val.startsWith('KYK-LND:') ? { qrPayload: val } : { code: val };
+    const r = await api('/api/v1/laundry/staff/checkin/lookup', { method: 'POST', body: JSON.stringify(body) });
+    const st = r.student || {};
+    const bk = r.booking || {};
+    const av = st.avatarUrl ? (st.avatarUrl.startsWith('http') ? st.avatarUrl : (location.origin + st.avatarUrl)) : '';
+    box.innerHTML = `
+      <div style="border:2px solid var(--accent);border-radius:12px;padding:14px;background:var(--surface-2)">
+        <div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">
+          ${av ? `<img src="${esc(av)}" style="width:76px;height:76px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)">` : `<div style="width:76px;height:76px;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:24px">${esc((st.displayName||st.username||'?')[0].toUpperCase())}</div>`}
+          <div>
+            <div style="font-size:17px;font-weight:900">${esc(st.displayName || st.username)}</div>
+            <div class="muted" style="font-size:13px">@${esc(st.username)} · Oda: <b>${esc(st.blockRoom || 'Belirtilmemiş')}</b></div>
+            <div style="margin-top:4px;font-size:13px"><b>${esc(bk.machineLabel)}</b> · ${esc(bk.bookingDate)} ${esc(bk.startTime)}–${esc(bk.endTime)}</div>
+            <div style="margin-top:2px;font-size:12px" class="muted">Kod: <b>${esc(bk.checkinCode)}</b> · Yöntem: ${esc(r.method)} ${bk.fromWaitlist ? '· <b>YEDEKTEN</b>' : ''}</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" style="flex:1" onclick="confirmCheckin('${esc(bk.id)}','${esc(r.method)}')">Teslim Al &amp; Başlat (Onayla)</button>
+          <button class="btn btn-danger" onclick="rejectCheckin('${esc(bk.id)}')">Başkası Geldi (Usulsüzlük)</button>
+        </div>
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div style="padding:10px;border-radius:8px;border:1px solid #dc2626;color:#dc2626;font-weight:700">${esc(e.message)}</div>`;
   }
 }
 
-async function submitLostItem() {
-  const machineId = document.getElementById('lostMachineSelect').value;
-  const manual = document.getElementById('lostMachineManual').value.trim();
-  const itemType = document.getElementById('lostItemType').value.trim();
-  const description = document.getElementById('lostDesc').value.trim();
-  const targetMode = document.getElementById('lostTargetMode').value;
-  const photoFile = document.getElementById('lostPhoto').files[0];
-
-  if (!machineId && !manual) return showToast('Makine seçin veya adını yazın.');
-  if (!itemType) return showToast('Eşya / kıyafet türünü yazın.');
-
-  const fd = new FormData();
-  if (machineId) fd.append('machineId', machineId);
-  if (manual) fd.append('machineLabel', manual);
-  fd.append('itemType', itemType);
-  fd.append('description', description);
-  fd.append('targetMode', targetMode);
-  if (photoFile) fd.append('photo', photoFile);
-
+async function confirmCheckin(bookingId, method) {
   try {
-    const r = await api('/api/v1/laundry/staff/lost-items', { method: 'POST', body: fd });
-    document.getElementById('lostItemType').value = '';
-    document.getElementById('lostDesc').value = '';
-    document.getElementById('lostMachineManual').value = '';
-    document.getElementById('lostPhoto').value = '';
-    showToast('Unutulan eşya bildirimi gönderildi (' + r.notifiedCount + ' kişiye iletildi).');
-    loadLostItems();
-  } catch (e) { showToast(e.message); }
+    await api('/api/v1/laundry/staff/checkin/confirm', { method: 'POST', body: JSON.stringify({ bookingId, method }) });
+    toast('Randevu onaylandı ve makine başlatıldı!');
+    document.getElementById('checkinResult').innerHTML = '<div style="padding:10px;border-radius:8px;border:1px solid #16a34a;color:#16a34a;font-weight:700">✓ Onaylandı ve başlatıldı.</div>';
+    document.getElementById('checkinCodeInput').value = '';
+    if (typeof refreshAll === 'function') refreshAll();
+  } catch (e) { toast(e.message); }
 }
 
-async function deliverLostItem(id) {
-  if (!confirm('Eşya sahibine teslim edildi olarak işaretlensin mi? Varsa fotoğraf diskten temizlenir.')) return;
+async function rejectCheckin(bookingId) {
+  const reason = prompt('Red / usulsüzlük nedeni:', 'Başkası adına işlem / kimlik uyuşmazlığı');
+  if (!reason) return;
   try {
-    await api('/api/v1/laundry/staff/lost-items/' + id + '/deliver', { method: 'PATCH', body: '{}' });
-    showToast('Eşya teslim edildi olarak kapatıldı.');
-    loadLostItems();
-  } catch (e) { showToast(e.message); }
+    await api('/api/v1/laundry/staff/checkin/reject', { method: 'POST', body: JSON.stringify({ bookingId, reason, isProxyFraud: true }) });
+    toast('Usulsüzlük kaydedildi, haftalık hak kapatıldı ve İdare\'ye bildirildi.');
+    document.getElementById('checkinResult').innerHTML = '';
+    loadAbuseLogs();
+    if (typeof refreshAll === 'function') refreshAll();
+  } catch (e) { toast(e.message); }
 }
 
-
-let liveWs = null;
-function connectLiveWs() {
-  if (!staffToken) return;
+async function loadAbuseLogs() {
+  const box = document.getElementById('abuseLogsBox');
+  if (!box) return;
   try {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    liveWs = new WebSocket(proto + '//' + location.host + '/ws/realtime?token=' + encodeURIComponent(staffToken));
-    liveWs.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (['V3_UPDATED', 'NOTIFICATION_NEW', 'LAUNDRY_UPDATED', 'SHUTTLE_UPDATED'].includes(msg.type)) {
-          if (typeof loadDashboard === 'function') loadDashboard();
-          if (typeof loadLostItems === 'function') loadLostItems();
-        }
-      } catch (_) {}
-    };
-    liveWs.onclose = () => { if (staffToken) setTimeout(connectLiveWs, 3000); };
+    const r = await api('/api/v1/laundry/staff/abuse-logs');
+    const items = r.items || [];
+    if (!items.length) { box.innerHTML = '<div class="muted">Henüz usulsüzlük kaydı yok.</div>'; return; }
+    box.innerHTML = items.map((x) => `<div style="padding:8px 0;border-bottom:1px solid var(--border)"><b>${esc(x.display_name || x.username || 'Öğrenci')}</b> (Oda ${esc(x.block_room || '-')})<br><span class="muted" style="font-size:12px">${esc(x.reason)} · ${esc((x.created_at||'').slice(0,16).replace('T',' '))}</span></div>`).join('');
   } catch (_) {}
 }
-if (staffToken) { enterApp(); connectLiveWs(); }
+
+async function toggleWebcamQr() {
+  const video = document.getElementById('qrVideo');
+  const st = document.getElementById('camStatus');
+  if (qrStream) {
+    qrStream.getTracks().forEach((t) => t.stop());
+    qrStream = null;
+    if (qrTimer) clearInterval(qrTimer);
+    video.style.display = 'none';
+    st.textContent = '';
+    return;
+  }
+  if (!('BarcodeDetector' in window)) {
+    st.textContent = 'Bu tarayıcıda canlı QR desteği yok; 6 haneli kodu yazabilirsiniz.';
+    return;
+  }
+  try {
+    qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    video.srcObject = qrStream;
+    video.style.display = 'block';
+    await video.play();
+    st.textContent = 'QR bekleniyor...';
+    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    qrTimer = setInterval(async () => {
+      try {
+        const codes = await detector.detect(video);
+        if (codes && codes.length) {
+          const raw = codes[0].rawValue;
+          toggleWebcamQr();
+          document.getElementById('checkinCodeInput').value = raw;
+          lookupCheckin(raw);
+        }
+      } catch (_) {}
+    }, 350);
+  } catch (e) {
+    st.textContent = 'Kamera açılamadı: ' + e.message;
+  }
+}
 
 </script>
 </body>
