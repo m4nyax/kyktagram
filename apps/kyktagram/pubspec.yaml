@@ -1,6 +1,6 @@
 name: kyktagram
-description: KYKTagram v2.0.0 — Ahmet Bican Erkek KYK Öğrenci Sosyal, İlan, Etkinlik, Menü ve Yurt Merkezi Uygulaması
-version: 3.2.0+13
+description: KYKTagram v4.0.0 — Ahmet Bican Erkek KYK Öğrenci Sosyal, İlan, Etkinlik, Menü ve Yurt Merkezi Uygulaması
+version: 4.0.0+14
 publish_to: none
 
 environment:
