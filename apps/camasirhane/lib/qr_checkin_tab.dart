@@ -36,7 +36,9 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
     _scannerCtrl?.dispose();
     _scannerCtrl = MobileScannerController(
       detectionSpeed: DetectionSpeed.normal,
+      detectionTimeoutMs: 650,
       facing: CameraFacing.back,
+      formats: const [BarcodeFormat.qrCode],
       autoStart: true,
     );
     setState(() {
@@ -278,13 +280,27 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                   const Expanded(
                     child: Text('QR Kod ile Hızlı Onay', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                   ),
-                  if (_cameraActive)
-                    IconButton(
-                      icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
-                      tooltip: 'Fener',
-                      onPressed: () {
-                        _scannerCtrl?.toggleTorch();
-                        setState(() => _torchOn = !_torchOn);
+                  if (_cameraActive && _scannerCtrl != null)
+                    ValueListenableBuilder<MobileScannerState>(
+                      valueListenable: _scannerCtrl!,
+                      builder: (_, state, __) {
+                        final isOn = state.torchState == TorchState.on;
+                        return IconButton.filledTonal(
+                          icon: Icon(isOn ? Icons.flash_on_rounded : Icons.flash_off_rounded),
+                          tooltip: isOn ? 'Flaşı Kapat' : 'Flaşı Aç',
+                          onPressed: () async {
+                            try {
+                              await _scannerCtrl?.toggleTorch();
+                              if (mounted) setState(() => _torchOn = !isOn);
+                            } catch (_) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Bu cihazda kamera flaşı desteklenmiyor veya henüz hazır değil.')),
+                                );
+                              }
+                            }
+                          },
+                        );
                       },
                     ),
                 ],
@@ -319,7 +335,7 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                                     const SizedBox(height: 8),
                                     Text(
                                       denied
-                                          ? 'Kamera izni verilmedi.\nAyarlar > Uygulamalar > KYK Çamaşır Görevlisi > İzinler bölümünden Kamera iznini açın.'
+                                          ? 'Kamera izni verilmedi.\nAyarlar > Uygulamalar > PersonelPanel > İzinler bölümünden Kamera iznini açın.'
                                           : 'Kamera başlatılamadı (${error.errorCode.name}). Tekrar deneyin veya 6 haneli kod girin.',
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(color: Colors.white, fontSize: 12.5),

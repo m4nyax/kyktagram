@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'weekly_report_pdf.dart';
+import 'floor_channels_screen.dart';
+import 'v5_idare_modules.dart';
 import 'role_screens.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
@@ -162,7 +164,11 @@ class IdareHomeMenu extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     final items = <Map<String, dynamic>>[
-      {'icon': Icons.analytics_outlined, 'title': 'Canlı İstatistikler', 'sub': 'Öğrenci, arıza, anket ve kullanım özetleri', 'id': 'stats'},
+      {'icon': Icons.layers_outlined, 'title': 'Kat Kanalları (0, 1, 2, 3)', 'sub': 'Görevli & idare resimli kat sohbet kanalları', 'id': 'floor_channels'},
+      {'icon': Icons.analytics_outlined, 'title': 'Canlı İstatistikler & Rapor', 'sub': '%100 Türkçe öğrenci, arıza, çamaşırhane ve AI özetleri', 'id': 'stats_v5'},
+      {'icon': Icons.storefront_outlined, 'title': 'Esnaf, Onaylı Kodlar & İstatistik', 'sub': 'Biga esnaf yönetimi, kullanılan kuponlar ve trendler', 'id': 'merchants_v5'},
+      {'icon': Icons.auto_awesome_outlined, 'title': 'KYK AI Soru Havuzu', 'sub': 'Öğrencilerin KYK AI sorularını incele & bilgi tabanına ekle', 'id': 'kyk_ai_pool'},
+      {'icon': Icons.groups_2_outlined, 'title': 'Ekip, İdare & Esnaf Rehberi', 'sub': 'Görevli kategorileri, kat/blok atamaları ve aktif/pasif kontrolü', 'id': 'team_dir'},
       {'icon': Icons.apartment_outlined, 'title': 'Bina / Kat / Blok & Görevli Atama', 'sub': 'Dinamik blok, kat, personel ve kat sorumlusu eşleştirme', 'id': 'building_config'},
       {'icon': Icons.engineering_outlined, 'title': 'Teknik Bakım Kuyruğu', 'sub': 'Yeni → İnceleniyor → İşlemde → Parça Bekliyor / Çözüldü', 'id': 'tech_queue'},
       {'icon': Icons.restaurant_outlined, 'title': 'Yemekhane Kalite (Salt-Okunur)', 'sub': 'Günlük/haftalık menü, yıldız ortalamaları ve yorumlar', 'id': 'kitchen_ro'},
@@ -204,7 +210,17 @@ class IdareHomeMenu extends StatelessWidget {
               onTap: () {
                 final id = it['id'] as String;
                 Widget target;
-                if (id == 'building_config') {
+                if (id == 'floor_channels') {
+                  target = FloorChannelsScreen(api: api);
+                } else if (id == 'stats_v5') {
+                  target = Scaffold(appBar: AppBar(title: const Text('Canlı İstatistikler & Rapor')), body: TurkishStatsAndReportsScreen(api: api));
+                } else if (id == 'merchants_v5') {
+                  target = MerchantsManageAndStatsScreen(api: api);
+                } else if (id == 'kyk_ai_pool') {
+                  target = KykAiQuestionPoolScreen(api: api);
+                } else if (id == 'team_dir') {
+                  target = TeamDirectoryScreen(api: api);
+                } else if (id == 'building_config') {
                   target = BuildingAndStaffSettingsScreen(api: api);
                 } else if (id == 'tech_queue') {
                   target = TechnicalMaintenanceScreen(api: api, roleTitle: 'Teknik Bakım Kuyruğu');

@@ -1,6 +1,6 @@
 name: idare
 description: KYK Yurt İdaresi Yönetim Uygulaması — Salyasümükoğulları Studio (v4.0.0)
-version: 4.0.0+14
+version: 5.0.0+15
 publish_to: none
 
 environment:

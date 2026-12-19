@@ -1,6 +1,6 @@
-name: camasirhane
-description: KYK Çamaşırhane Görevlisi — Salyasümükoğulları Studio (v4.0.0)
-version: 4.0.0+14
+name: personelpanel
+description: PersonelPanel v5.0.0 — Tüm Yurt Görevlileri İçin Birleşik Mobil Uygulama
+version: 5.0.0+15
 publish_to: none
 
 environment:

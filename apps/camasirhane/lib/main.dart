@@ -5,10 +5,12 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'services/update_dialog.dart';
 import 'qr_checkin_tab.dart';
+import 'floor_channels_screen.dart';
+import 'role_modules_tab.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SalyaPushService.init(appName: 'camasirhane');
+  await SalyaPushService.init(appName: 'personelpanel');
   final api = SalyaApiClient();
   await api.init();
   runApp(CamasirhaneApp(api: api));
@@ -35,7 +37,7 @@ class _CamasirhaneAppState extends State<CamasirhaneApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'KYK Çamaşır Görevlisi',
+      title: 'PersonelPanel',
       debugShowCheckedModeBanner: false,
       themeMode: _mode,
       theme: SalyaTheme.light(),
@@ -86,12 +88,13 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       _error = null;
     });
     try {
-      final res = await widget.api.post('/api/v1/laundry/staff/login', {
+      final res = await widget.api.post('/api/v1/personel/auth/login', {
         'username': _userCtrl.text.trim(),
         'password': _passCtrl.text,
       });
       final token = (res['accessToken'] ?? res['token']) as String?;
-      final staff = (res['staff'] as Map<String, dynamic>?) ?? {'username': _userCtrl.text.trim(), 'role': 'LAUNDRY_STAFF'};
+      final personel = (res['personel'] as Map<String, dynamic>?) ?? (res['staff'] as Map<String, dynamic>?) ?? {'username': _userCtrl.text.trim(), 'roleCategory': 'LAUNDRY'};
+      final staff = {...personel, 'role': personel['role'] ?? 'STAFF'};
       if (token == null || token.isEmpty) throw Exception('Giriş anahtarı alınamadı.');
       await widget.api.saveSession(token, staff);
       widget.onLoggedIn();
@@ -178,10 +181,60 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     {'v': 0, 'l': 'Paz'},
   ];
 
+  String get _roleCategory {
+    final u = widget.api.currentUser ?? {};
+    final cat = (u['roleCategory'] ?? '').toString().toUpperCase();
+    if (cat.isNotEmpty) return cat;
+    final role = (u['role'] ?? '').toString().toUpperCase();
+    if (role == 'SUPER_ADMIN' || role == 'MODERATOR') return 'SUPER_ADMIN';
+    return 'LAUNDRY';
+  }
+
+  String get _roleHeaderTitle {
+    switch (_roleCategory) {
+      case 'SUPER_ADMIN': return 'PersonelPanel · Süper Yönetici';
+      case 'DORM_OFFICER': return 'PersonelPanel · İdare';
+      case 'FLOOR_REP': return 'PersonelPanel · Kat Sorumlusu';
+      case 'TECHNICAL': return 'PersonelPanel · Teknik Bakım';
+      case 'KITCHEN': return 'PersonelPanel · Yemekhane';
+      default: return 'PersonelPanel · Çamaşırhane';
+    }
+  }
+
+  List<String> _tabsForRole() {
+    switch (_roleCategory) {
+      case 'FLOOR_REP':
+        return ['KAT_KANALLARI', 'ARIZA'];
+      case 'TECHNICAL':
+        return ['ARIZA', 'KAT_KANALLARI'];
+      case 'KITCHEN':
+        return ['YEMEKHANE', 'KAT_KANALLARI'];
+      case 'SUPER_ADMIN':
+      case 'DORM_OFFICER':
+        return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
+      default:
+        return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN', 'KAT_KANALLARI'];
+    }
+  }
+
+  Tab _buildTabItem(String key) {
+    switch (key) {
+      case 'QR': return const Tab(icon: Icon(Icons.qr_code_scanner, size: 18), text: 'QR Onay');
+      case 'TAKVIM': return const Tab(icon: Icon(Icons.calendar_today_outlined, size: 18), text: 'Takvim');
+      case 'MAKINELER': return const Tab(icon: Icon(Icons.local_laundry_service_outlined, size: 18), text: 'Makineler');
+      case 'PERIYOTLAR': return const Tab(icon: Icon(Icons.schedule_outlined, size: 18), text: 'Periyotlar');
+      case 'UNUTULAN': return const Tab(icon: Icon(Icons.checkroom_outlined, size: 18), text: 'Unutulan');
+      case 'ARIZA': return const Tab(icon: Icon(Icons.build_outlined, size: 18), text: 'Arızalar');
+      case 'YEMEKHANE': return const Tab(icon: Icon(Icons.restaurant_outlined, size: 18), text: 'Yemekhane');
+      case 'KAT_KANALLARI': return const Tab(icon: Icon(Icons.layers_outlined, size: 18), text: 'Kat Kanalları');
+      default: return const Tab(text: 'Panel');
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 5, vsync: this);
+    _tab = TabController(length: _tabsForRole().length, vsync: this);
     _load();
     _realtime = SalyaRealtimeClient(widget.api)..connect();
     _realtime!.events.listen((ev) {
@@ -189,9 +242,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
         if (mounted) _load();
       }
     });
-    SalyaPushService.syncToken(api: widget.api, appName: 'camasirhane');
+    SalyaPushService.syncToken(api: widget.api, appName: 'personelpanel');
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'camasirhane', silentIfUpToDate: true);
+      if (mounted) showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'personelpanel', silentIfUpToDate: true);
     });
   }
 
@@ -203,6 +256,10 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
   }
 
   Future<void> _load() async {
+    if (!['LAUNDRY', 'SUPER_ADMIN', 'DORM_OFFICER'].contains(_roleCategory)) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     setState(() => _loading = true);
     try {
       final res = await Future.wait([
@@ -574,10 +631,10 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Çamaşırhane Görevlisi'),
+        title: Text(_roleHeaderTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
         actions: [
           IconButton(icon: Icon(widget.themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: widget.onToggleTheme),
-          IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'camasirhane')),
+          IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'personelpanel')),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
         ],
@@ -585,13 +642,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
           controller: _tab,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
-          tabs: const [
-            Tab(icon: Icon(Icons.qr_code_scanner, size: 18), text: 'QR Onay'),
-            Tab(icon: Icon(Icons.calendar_today_outlined, size: 18), text: 'Takvim'),
-            Tab(icon: Icon(Icons.local_laundry_service_outlined, size: 18), text: 'Makineler'),
-            Tab(icon: Icon(Icons.schedule_outlined, size: 18), text: 'Periyotlar'),
-            Tab(icon: Icon(Icons.checkroom_outlined, size: 18), text: 'Unutulan'),
-          ],
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: _tabsForRole().map(_buildTabItem).toList(),
         ),
       ),
       body: SafeArea(
@@ -601,12 +654,11 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
             ? const Center(child: CircularProgressIndicator())
             : TabBarView(
                 controller: _tab,
-                children: [
-                  // 0. Canlı QR & 6 Haneli Onay Kodu
-                  QrCheckinTab(api: widget.api, onConfirmed: _load),
+                children: (() {
+                  final map = <String, Widget>{
+                    'QR': QrCheckinTab(api: widget.api, onConfirmed: _load),
 
-                  // 1. Takvim & Nöbet
-                  ListView(
+                    'TAKVIM': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
                     children: [
                       SalyaCard(
@@ -655,8 +707,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                     ],
                   ),
 
-                  // 2. Makine Yönetimi (Ekle / Düzenle / Bakıma Al / Güvenli Silme)
-                  ListView(
+                    'MAKINELER': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
                     children: [
                       SalyaButton(label: '+ Yeni Makine Ekle', icon: Icons.add, onPressed: () => _addOrEditMachineDialog()),
@@ -795,8 +846,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                     ],
                   ),
 
-                  // 4. Unutulan Eşyalar
-                  ListView(
+                    'UNUTULAN': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
                     children: [
                       SalyaButton(label: '+ Unutulan Eşya Bildir', icon: Icons.add, onPressed: _addLostItemDialog),
@@ -835,7 +885,12 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                       }),
                     ],
                   ),
-                ],
+                    'ARIZA': PersonelTicketsTab(api: widget.api),
+                    'YEMEKHANE': PersonelKitchenTab(api: widget.api),
+                    'KAT_KANALLARI': FloorChannelsScreen(api: widget.api, embedded: true),
+                  };
+                  return _tabsForRole().map((k) => map[k] ?? const SizedBox.shrink()).toList();
+                })(),
               ),
       ),
     );
