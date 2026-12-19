@@ -1,4 +1,4 @@
-name: Build & Release KYKTagram Ekosistemi v3.0.0 APKs (4 App)
+name: Build & Release KYKTagram Ekosistemi v3.2.0 APKs (4 App)
 
 on:
   workflow_dispatch:
@@ -69,6 +69,8 @@ jobs:
                   'android.permission.POST_NOTIFICATIONS',
                   'android.permission.CAMERA',
                   'android.permission.REQUEST_INSTALL_PACKAGES',
+                  'android.permission.SCHEDULE_EXACT_ALARM',
+                  'android.permission.RECEIVE_BOOT_COMPLETED',
               ]
               for p in perms:
                   if p not in m:
@@ -76,6 +78,20 @@ jobs:
               if 'default_notification_channel_id' not in m:
                   meta = '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="kyktagram_default_sound_v3" />\n    </application>'
                   m = m.replace('</application>', meta, 1)
+              if 'ScheduledNotificationBootReceiver' not in m:
+                  receivers = (
+                      '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />\n'
+                      '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">\n'
+                      '            <intent-filter>\n'
+                      '                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'
+                      '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n'
+                      '                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>\n'
+                      '                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>\n'
+                      '            </intent-filter>\n'
+                      '        </receiver>\n'
+                      '    </application>'
+                  )
+                  m = m.replace('</application>', receivers, 1)
               open(manifest, 'w', encoding='utf-8').write(m)
 
           # 2. Özel Bildirim Sesi (res/raw/kyktagram_notify.wav)
@@ -166,10 +182,21 @@ jobs:
                           '<item name="android:windowBackground">@drawable/launch_background</item>',
                           '<item name="android:windowBackground">@drawable/launch_background</item>\n'
                           '        <item name="android:windowSplashScreenBackground">#0A0A0A</item>\n'
-                          '        <item name="android:statusBarColor">#0A0A0A</item>',
+                          '        <item name="android:statusBarColor">#0A0A0A</item>\n'
+                          '        <item name="android:navigationBarColor">#0A0A0A</item>',
                           1
                       )
+                  if 'android:navigationBarColor' not in st:
+                      st = st.replace('</style>', '        <item name="android:navigationBarColor">#0A0A0A</item>\n    </style>')
                   open(st_path, 'w', encoding='utf-8').write(st)
+                  # Android 15+ (API 35) 3-tuşlu navigasyon çakışma koruması
+                  v35_dir = os.path.join(res_dir, f'{sub}-v35')
+                  os.makedirs(v35_dir, exist_ok=True)
+                  st_v35 = st.replace(
+                      '</style>',
+                      '        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>\n    </style>'
+                  )
+                  open(os.path.join(v35_dir, 'styles.xml'), 'w', encoding='utf-8').write(st_v35)
 
           # 5. Kalıcı Release İmza (SALYA_KEYSTORE_BASE64)
           if has_ks and os.path.exists('/tmp/salya-release.jks'):
@@ -270,7 +297,7 @@ jobs:
 
           EOF
 
-      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v3.0.0)
+      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v3.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -280,9 +307,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v3.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v3.2.0.apk
 
-      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v3.0.0)
+      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v3.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -292,9 +319,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v3.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v3.2.0.apk
 
-      - name: Çamaşırhane Görevlisi Android İskeleti, Analyze & APK Derleme (v3.0.0)
+      - name: Çamaşırhane Görevlisi Android İskeleti, Analyze & APK Derleme (v3.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -304,9 +331,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Camasirhane-v3.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Camasirhane-v3.2.0.apk
 
-      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v3.0.0)
+      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v3.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -316,46 +343,46 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v3.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v3.2.0.apk
 
       - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-v3.0.0-APK
-          path: KYKTagram-v3.0.0.apk
+          name: KYKTagram-v3.2.0-APK
+          path: KYKTagram-v3.2.0.apk
 
       - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-v3.0.0-APK
-          path: PanelTagram-v3.0.0.apk
+          name: PanelTagram-v3.2.0-APK
+          path: PanelTagram-v3.2.0.apk
 
       - name: Çamaşırhane APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Camasirhane-v3.0.0-APK
-          path: Camasirhane-v3.0.0.apk
+          name: Camasirhane-v3.2.0-APK
+          path: Camasirhane-v3.2.0.apk
 
       - name: İdare APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Idare-v3.0.0-APK
-          path: Idare-v3.0.0.apk
+          name: Idare-v3.2.0-APK
+          path: Idare-v3.2.0.apk
 
-      - name: GitHub Releases OTA Sürümü Yayınla (v3.0.0)
+      - name: GitHub Releases OTA Sürümü Yayınla (v3.2.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.0
-          name: KYKTagram Ekosistemi v3.0.0 (4 APK)
+          tag_name: v3.2.0
+          name: KYKTagram Ekosistemi v3.2.0 (4 APK)
           body: |
-            ## KYKTagram Ekosistemi v3.0.0 (Salyasümükoğulları Studio)
+            ## KYKTagram Ekosistemi v3.2.0 (Salyasümükoğulları Studio)
             - **Çamaşır Saatleri & Periyot Yönetimi**: Görevli panelinden periyot ekleme, düzenleme, aktif/pasif yapma, silme ve çakışma (`409`) kontrolü; KYKTagram takvimine anlık yansıma.
             - **Çamaşırhanede Unutulan Eşya Bildirimi**: Makine seçimi (son kullanan öğrenci otomatik tespiti), eşya türü + açıklama + fotoğraf, özel veya genel FCM + uygulama içi bildirim ve "Teslim Edildi" ile disk temizliği.
             - **"Profil Bulunamadı" Kökten Çözüm**: `@username`, büyük/küçük harf, `user_id` ve `me` desteği; ağ hatasında gerçek hata + Tekrar Dene butonu.
             - **6 Tür Kullanıcı İçerik Silme Yetkisi**: Post, Post Yorumu, Hikaye, İlan, Gel Etkinliği ve Menü Yorumunda onaylı kalıcı silme, `403` sahiplik koruması ve otomatik disk medya temizliği.
             - **Marka Kimliği**: Resmi Siyah-Beyaz Bina+K Adaptive Launcher ikonu, 60fps Bina+K birleşimli animasyonlu açılış ekranı (Android 12+ beyaz parlamasız) ve `kyktagram_default_sound_v3` versiyonlu özel bildirim sesi (`kyktagram_notify.wav`).
           files: |
-            KYKTagram-v3.0.0.apk
-            PanelTagram-v3.0.0.apk
-            Camasirhane-v3.0.0.apk
-            Idare-v3.0.0.apk
+            KYKTagram-v3.2.0.apk
+            PanelTagram-v3.2.0.apk
+            Camasirhane-v3.2.0.apk
+            Idare-v3.2.0.apk
