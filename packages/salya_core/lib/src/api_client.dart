@@ -265,4 +265,12 @@ class SalyaApiClient {
     final res = await http.Response.fromStream(streamed);
     return _handle(res);
   }
+
+  String mediaUrl(String path) {
+    final p = path.trim();
+    if (p.isEmpty) return '';
+    if (p.startsWith('http://') || p.startsWith('https://')) return p;
+    final cleanBase = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    return p.startsWith('/') ? '$cleanBase$p' : '$cleanBase/$p';
+  }
 }
