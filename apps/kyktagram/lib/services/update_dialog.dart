@@ -4,7 +4,8 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// P1.6: GitHub Releases üzerinden uygulama içi APK indir & kur diyaloğu
+/// v5.0.0: GitHub Releases üzerinden gerçek kurulu sürüm (package_info_plus) ile
+/// SemVer+buildNumber karşılaştırmalı, FileProvider uyumlu OTA APK indirici.
 Future<void> showSalyaUpdateDialog(
   BuildContext context, {
   required SalyaApiClient api,
@@ -45,26 +46,30 @@ Future<void> showSalyaUpdateDialog(
     barrierDismissible: !info.isMandatory,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSt) => AlertDialog(
-        title: Text(info.isMandatory ? 'Zorunlu Güncelleme (${info.latestVersion})' : 'Yeni Sürüm Mevcut (${info.latestVersion})'),
+        title: Text(info.isMandatory
+            ? 'Zorunlu Güncelleme (v${info.latestVersion})'
+            : 'Yeni Sürüm Mevcut (v${info.latestVersion})'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Mevcut sürüm: v${info.currentVersion}', style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 6),
-            const Text('Not: Eski test sürümünden v2.4.0 kalıcı imzalı sürüme geçerken Android paket çakışması verirse eski sürümü bir kez kaldırıp yeni APK\'yı kurmanız yeterlidir. Sonraki tüm güncellemeler doğrudan üzerine kurulur.', style: TextStyle(fontSize: 11)),
+            Text('Kurulu sürüm: v${info.currentVersion} → Yeni sürüm: v${info.latestVersion}',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 160),
+              constraints: const BoxConstraints(maxHeight: 170),
               child: SingleChildScrollView(
                 child: Text(info.releaseNotes, style: const TextStyle(fontSize: 13)),
               ),
             ),
-            if (downloading) ...[
+            if (downloading || statusText != null) ...[
               const SizedBox(height: 14),
-              LinearProgressIndicator(value: progress > 0 ? progress : null),
+              if (downloading) LinearProgressIndicator(value: progress > 0 ? progress : null),
               const SizedBox(height: 6),
-              Text(statusText ?? 'İndiriliyor... %${(progress * 100).round()}', style: const TextStyle(fontSize: 12)),
+              Text(
+                statusText ?? 'İndiriliyor... %${(progress * 100).round()}',
+                style: const TextStyle(fontSize: 12),
+              ),
             ],
           ],
         ),
@@ -84,18 +89,33 @@ Future<void> showSalyaUpdateDialog(
                 try {
                   final file = await SalyaUpdater.downloadApk(
                     url: info.apkDownloadUrl!,
-                    fileName: '${appKeyword}_${info.latestVersion}.apk',
-                    onProgress: (p) => setSt(() => progress = p),
+                    fileName: '${appKeyword}_v${info.latestVersion}.apk',
+                    onProgress: (p) => setSt(() {
+                      progress = p;
+                      statusText = 'İndiriliyor... %${(p * 100).round()}';
+                    }),
                   );
-                  setSt(() => statusText = 'Kurulum açılıyor...');
-                  final res = await OpenFilex.open(file.path);
-                  if (res.type != ResultType.done && info.htmlUrl != null) {
-                    await launchUrl(Uri.parse(info.htmlUrl!), mode: LaunchMode.externalApplication);
+                  setSt(() => statusText = 'Kurulum paketi açılıyor...');
+                  final res = await OpenFilex.open(
+                    file.path,
+                    type: 'application/vnd.android.package-archive',
+                  );
+                  if (res.type != ResultType.done) {
+                    setSt(() {
+                      downloading = false;
+                      statusText = 'Kurulum başlatılamadı (${res.message}). Tarayıcıdan indiriliyor...';
+                    });
+                    await launchUrl(
+                      Uri.parse(info.apkDownloadUrl!),
+                      mode: LaunchMode.externalApplication,
+                    );
+                  } else {
+                    setSt(() => downloading = false);
                   }
                 } catch (e) {
                   setSt(() {
                     downloading = false;
-                    statusText = 'Hata: $e';
+                    statusText = 'İndirme hatası: $e';
                   });
                 }
               },

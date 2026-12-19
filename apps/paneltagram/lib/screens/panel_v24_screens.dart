@@ -497,8 +497,24 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                               Switch(
                                 value: isActive,
                                 onChanged: (v) async {
-                                  await widget.api.patch('/api/v1/admin/laundry/staff/${s['id']}', {'isActive': v});
-                                  _load();
+                                  try {
+                                    await widget.api.patch('/api/v1/admin/laundry/staff/${s['id']}', {
+                                      'isActive': v,
+                                      'is_active': v,
+                                    });
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text(v ? 'Görevli aktif yapıldı.' : 'Görevli pasife alındı.')),
+                                      );
+                                    }
+                                    _load();
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Durum değiştirilemedi: $e')),
+                                      );
+                                    }
+                                  }
                                 },
                               ),
                               IconButton(

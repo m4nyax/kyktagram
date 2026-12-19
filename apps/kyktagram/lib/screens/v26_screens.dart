@@ -620,63 +620,67 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                         ? cs.onSurface.withValues(alpha: 0.14)
                                         : cs.onSurface.withValues(alpha: 0.35);
 
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: bgColor,
-                                    border: Border.all(color: borderColor, width: isNext ? 1.8 : 1),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        timeStr,
-                                        style: TextStyle(
-                                          color: fgColor,
-                                          fontSize: 15,
-                                          fontWeight: isNext ? FontWeight.w900 : FontWeight.w700,
-                                          decoration: !active ? TextDecoration.lineThrough : null,
-                                        ),
+                                final routeName = '${selectedRoute?['name'] ?? selectedRoute?['route_name'] ?? 'Ring'}';
+                                final hasAlarm = _reminderFor(routeName, timeStr) != null;
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: active ? () => _openReminderSheet(routeName, timeStr) : null,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: bgColor,
+                                      border: Border.all(
+                                        color: hasAlarm ? cs.onSurface : borderColor,
+                                        width: (isNext || hasAlarm) ? 1.8 : 1,
                                       ),
-                                      if (noteStr.isNotEmpty || !active)
-                                        Text(
-                                          !active ? 'İptal' : noteStr,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: fgColor.withValues(alpha: isNext ? 0.85 : 0.75),
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              timeStr,
+                                              style: TextStyle(
+                                                color: fgColor,
+                                                fontSize: 14.5,
+                                                fontWeight: isNext ? FontWeight.w900 : FontWeight.w700,
+                                                decoration: !active ? TextDecoration.lineThrough : null,
+                                              ),
+                                            ),
+                                            if (active) ...[
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                hasAlarm ? Icons.notifications_active : Icons.alarm_add_outlined,
+                                                size: 14,
+                                                color: hasAlarm
+                                                    ? fgColor
+                                                    : fgColor.withValues(alpha: isNext ? 0.85 : 0.55),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                    ],
+                                        if (noteStr.isNotEmpty || !active)
+                                          Text(
+                                            !active ? 'İptal' : noteStr,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: fgColor.withValues(alpha: isNext ? 0.85 : 0.75),
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 );
                               },
                             ),
-                          if ('${selectedRoute?['note'] ?? ''}'.trim().isNotEmpty) ...[
-                            const SizedBox(height: 14),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: cs.onSurface.withValues(alpha: 0.18)),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.info_outline, size: 18, color: cs.onSurface.withValues(alpha: 0.7)),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      '${selectedRoute!['note']}',
-                                      style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.75)),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+
                         ],
                       ),
                     ),

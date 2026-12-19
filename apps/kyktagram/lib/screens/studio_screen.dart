@@ -139,6 +139,16 @@ class _StudioScreenState extends State<StudioScreen> {
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 4),
                   const Text('sayinenes66123@gmail.com', style: TextStyle(fontSize: 13, color: Colors.grey)),
+                  const SizedBox(height: 6),
+                  const Text.rich(
+                    TextSpan(
+                      style: TextStyle(fontSize: 14, letterSpacing: 0.2),
+                      children: [
+                        TextSpan(text: 'Muhammed Enes ', style: TextStyle(fontWeight: FontWeight.w500)),
+                        TextSpan(text: 'SAYIN', style: TextStyle(fontWeight: FontWeight.w900)),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   SalyaButton(
                     label: 'Stüdyoya E-posta / Bildirim Gönder',

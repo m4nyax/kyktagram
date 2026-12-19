@@ -251,7 +251,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final menuItems = <Map<String, dynamic>>[
-      {'page': 'bican_ai', 'icon': Icons.auto_awesome, 'title': 'Bican AI Asistan', 'subtitle': 'Menü, otobüs, çamaşırhane ve yurt kuralları için anlık cevap'},
+      {'page': 'bican_ai', 'icon': Icons.auto_awesome, 'title': 'KYK AI Asistan', 'subtitle': 'Menü, otobüs, çamaşırhane ve yurt kuralları için anlık cevap'},
       {'page': 'merchants', 'icon': Icons.local_offer_outlined, 'title': 'Biga Esnaf İndirimleri', 'subtitle': 'Anlaşmalı işletmelerde 30 sn dinamik QR & 6 haneli kupon'},
       {'page': 'academic_notes', 'icon': Icons.menu_book_outlined, 'title': 'Ders Notu & Çıkmış Havuzu', 'subtitle': 'Bölüm bazlı vize/final notları ve çıkmış soru arşivi'},
       {'page': 'tournaments', 'icon': Icons.emoji_events_outlined, 'title': 'Yurt Turnuvaları & Lig', 'subtitle': 'Satranç, masa tenisi, FIFA turnuvaları ve canlı puan tablosu'},
@@ -262,7 +262,6 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
       {'icon': Icons.campaign_outlined, 'title': 'Duyurular', 'subtitle': 'Resmi yurt duyuruları ve bilgilendirmeler', 'idx': 5},
       {'icon': Icons.groups_outlined, 'title': 'Canlı Yoğunluk', 'subtitle': 'Yemekhane, etüt ve çamaşırhane doluluk durumu', 'idx': 0},
       {'icon': Icons.search_outlined, 'title': 'Kayıp / Buluntu', 'subtitle': 'Kaybedilen veya bulunan yurt eşyaları', 'idx': 1},
-      {'icon': Icons.forum_outlined, 'title': 'Blok Kanalları', 'subtitle': 'Blok bazlı topluluk sohbet odaları', 'idx': 2},
       {'icon': Icons.poll_outlined, 'title': 'Anketler', 'subtitle': 'Yurt içi oylamalar ve sonuçlar', 'idx': 3},
       {'icon': Icons.menu_book_outlined, 'title': 'Ders Notları', 'subtitle': 'Ders notu ve çıkmış soru paylaşımı', 'idx': 4},
       {'icon': Icons.shopping_bag_outlined, 'title': 'Ortak Sipariş', 'subtitle': 'Grup sipariş ve kargo paylaşımı', 'idx': 7},
@@ -369,26 +368,61 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
                       final a = _crowd[i] as Map<String, dynamic>;
-                      final lvl = a['currentLevel'] as String? ?? 'BILINMIYOR';
-                      final label = lvl == 'BOS' ? 'BOŞ' : (lvl == 'ORTA' ? 'ORTA' : (lvl == 'DOLU' ? 'DOLU' : 'Veri Yok'));
+                      final lvl = a['currentLevel'] as String? ?? 'BOS';
+                      final score = (a['score'] as num?)?.toInt() ?? 20;
+                      final confidence = (a['confidence'] as String?) ?? 'Tahmini';
+                      final signalSummary = (a['liveSignalSummary'] as String?) ?? '';
+                      final label = lvl == 'BOS' ? 'SAKİN' : (lvl == 'ORTA' ? 'ORTA' : 'YOĞUN');
                       return SalyaCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Expanded(child: Text((a['label'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-                                SalyaBadge('$label (${a['reportCount'] ?? 0})'),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((a['label'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                                      if (signalSummary.isNotEmpty)
+                                        Text(signalSummary, style: TextStyle(fontSize: 11.5, color: cs.onSurface.withValues(alpha: 0.65))),
+                                    ],
+                                  ),
+                                ),
+                                SalyaBadge('$label · %$score'),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(begin: 0, end: (score / 100.0).clamp(0.05, 1.0)),
+                                duration: const Duration(milliseconds: 550),
+                                curve: Curves.easeOutCubic,
+                                builder: (_, val, __) => LinearProgressIndicator(
+                                  value: val,
+                                  minHeight: 7,
+                                  backgroundColor: cs.outline.withValues(alpha: 0.25),
+                                  color: cs.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('Güven: $confidence · ${a['reportCount'] ?? 0} öğrenci bildirimi',
+                                    style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
                               ],
                             ),
                             const SizedBox(height: 10),
                             Row(
                               children: [
-                                Expanded(child: SalyaButton(label: 'Boş', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'BOS'))),
+                                Expanded(child: SalyaButton(label: 'Sakin', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'BOS'))),
                                 const SizedBox(width: 6),
                                 Expanded(child: SalyaButton(label: 'Orta', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'ORTA'))),
                                 const SizedBox(width: 6),
-                                Expanded(child: SalyaButton(label: 'Dolu', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'DOLU'))),
+                                Expanded(child: SalyaButton(label: 'Yoğun', outlined: true, onPressed: () => _reportCrowd(a['area'] as String, 'DOLU'))),
                               ],
                             ),
                           ],
@@ -501,44 +535,123 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                             final p = _polls[i] as Map<String, dynamic>;
                             final opts = (p['options'] as List?) ?? [];
                             final myVote = p['myVote'];
+                            final endsAtStr = (p['ends_at'] ?? p['endsAt'] ?? '').toString();
+                            String expiryLabel = 'Aktif Oylama';
+                            if (endsAtStr.isNotEmpty) {
+                              final dt = DateTime.tryParse(endsAtStr);
+                              if (dt != null) {
+                                final diff = dt.difference(DateTime.now());
+                                if (diff.isNegative) {
+                                  expiryLabel = 'Süresi Doldu';
+                                } else if (diff.inDays > 0) {
+                                  expiryLabel = '${diff.inDays} gün kaldı';
+                                } else if (diff.inHours > 0) {
+                                  expiryLabel = '${diff.inHours} saat kaldı';
+                                } else {
+                                  expiryLabel = '${diff.inMinutes.clamp(1, 59)} dk kaldı';
+                                }
+                              }
+                            }
                             return SalyaCard(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text((p['question'] as String?) ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                                  Text('${p['totalVotes'] ?? 0} oy', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
+                                  Row(
+                                    children: [
+                                      SalyaBadge(expiryLabel),
+                                      const Spacer(),
+                                      Icon(Icons.people_outline, size: 14, color: cs.onSurface.withValues(alpha: 0.65)),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${p['totalVotes'] ?? 0} katılımcı',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: cs.onSurface.withValues(alpha: 0.7)),
+                                      ),
+                                    ],
+                                  ),
                                   const SizedBox(height: 10),
+                                  Text((p['question'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, height: 1.3)),
+                                  const SizedBox(height: 12),
                                   ...opts.map((raw) {
                                     final o = raw as Map<String, dynamic>;
                                     final idx = o['index'] as int;
                                     final pct = (o['percent'] as num?)?.toInt() ?? 0;
                                     final selected = myVote == idx;
                                     return Padding(
-                                      padding: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.only(bottom: 9),
                                       child: InkWell(
+                                        borderRadius: BorderRadius.circular(12),
                                         onTap: () async {
                                           await widget.api.post('/api/v1/v3/polls/${p['id']}/vote', {'optionIndex': idx});
                                           _loadAll(silent: true);
                                         },
-                                        child: Container(
-                                          padding: const EdgeInsets.all(10),
+                                        child: AnimatedContainer(
+                                          duration: const Duration(milliseconds: 220),
                                           decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(10),
-                                            border: Border.all(color: selected ? cs.primary : cs.outline, width: selected ? 2 : 1),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: selected ? cs.primary : cs.outline.withValues(alpha: 0.55),
+                                              width: selected ? 2.0 : 1.0,
+                                            ),
                                           ),
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                                children: [
-                                                  Expanded(child: Text((o['text'] as String?) ?? '', style: TextStyle(fontWeight: selected ? FontWeight.w800 : FontWeight.w500))),
-                                                  Text('%$pct (${o['votes']})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 6),
-                                              LinearProgressIndicator(value: pct / 100.0, minHeight: 5),
-                                            ],
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(10.5),
+                                            child: Stack(
+                                              children: [
+                                                Positioned.fill(
+                                                  child: TweenAnimationBuilder<double>(
+                                                    tween: Tween(begin: 0.0, end: (pct / 100.0).clamp(0.0, 1.0)),
+                                                    duration: const Duration(milliseconds: 520),
+                                                    curve: Curves.easeOutCubic,
+                                                    builder: (_, val, __) => FractionallySizedBox(
+                                                      alignment: Alignment.centerLeft,
+                                                      widthFactor: val,
+                                                      child: Container(
+                                                        color: cs.primary.withValues(alpha: selected ? 0.22 : 0.09),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(
+                                                        selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                                                        size: 18,
+                                                        color: selected ? cs.primary : cs.onSurface.withValues(alpha: 0.45),
+                                                      ),
+                                                      const SizedBox(width: 9),
+                                                      Expanded(
+                                                        child: Text(
+                                                          (o['text'] as String?) ?? '',
+                                                          style: TextStyle(
+                                                            fontSize: 13.5,
+                                                            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 8),
+                                                      Text(
+                                                        '%$pct',
+                                                        style: TextStyle(
+                                                          fontSize: 13,
+                                                          fontWeight: FontWeight.w900,
+                                                          color: selected ? cs.primary : cs.onSurface,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      Text(
+                                                        '(${o['votes']})',
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          color: cs.onSurface.withValues(alpha: 0.6),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),

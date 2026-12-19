@@ -1,9 +1,13 @@
-import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-/// V3.2.1: Eski birleşme mantığını koruyan, sıfır kaymalı 60fps üst düzey monokrom açılış animasyonu (~2.15 sn)
-/// İki simetrik monokrom kanat + karşıt yörünge yayları ekranın iki yanından merkeze doğru ivmelenerek
-/// tam merkezde birleşir; birleşme anında monokrom ışık dalgası (shockwave) ve logo parlamasıyla KYKTagram doğar.
+/// KYKTagram v5.0.0 — Revize B 60fps Yaratıcı Mimari Açılış Animasyonu (~2.05 sn)
+/// 0.00–0.45 sn : Sol mimari kule aşağıdan yukarı inşa olur, 4 kat × 4 bölmeli pencereler ritmikçe açılır.
+/// 0.45–0.95 sn : 3D pahlı K kolları Cubic(0.16, 1, 0.3, 1) eğrisiyle açılır, sağ kamera kadraj köşebentleri
+///                dışarıdan merkeze kamera otofokusu gibi kilitlenir (HapticFeedback.lightImpact).
+/// 0.95–1.45 sn : Logo üzerinden çapraz tek bir parlak ışık süpürmesi (ShaderMask linear gradient sweep) geçer.
+/// 1.45–2.05 sn : Logo zarifçe yukarı kayar, altta "KYKTagram" ve "SALYASÜMÜKOĞULLARI STUDIO" belirir.
 class AnimatedSplashScreen extends StatefulWidget {
   final Future<void> Function() onInit;
   final VoidCallback onFinished;
@@ -21,19 +25,15 @@ class AnimatedSplashScreen extends StatefulWidget {
 class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
-  late final Animation<double> _converge;
-  late final Animation<double> _wingsOpacity;
-  late final Animation<double> _impactFlash;
-  late final Animation<double> _shockwave;
-  late final Animation<double> _logoReveal;
-  late final Animation<double> _logoScale;
+  late final Animation<double> _towerBuild;
+  late final Animation<double> _kAndBrackets;
   late final Animation<double> _sheenSweep;
-  late final Animation<double> _titleOpacity;
-  late final Animation<double> _titleSlide;
-  late final Animation<double> _footerOpacity;
+  late final Animation<double> _logoLift;
+  late final Animation<double> _brandOpacity;
 
   bool _initDone = false;
   bool _animDone = false;
+  bool _hapticFired = false;
   bool _navigated = false;
 
   @override
@@ -41,84 +41,44 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2150),
+      duration: const Duration(milliseconds: 2050),
     );
 
-    // 0.00 -> 0.44: İki kanat + yörünge yayları dıştan tam merkeze hızlanarak birleşir
-    _converge = CurvedAnimation(
+    // 0.00 -> 0.45 sn (0.000 -> 0.220)
+    _towerBuild = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.0, 0.44, curve: Curves.easeInOutExpo),
+      curve: const Interval(0.0, 0.22, curve: Curves.easeOutCubic),
     );
-    _wingsOpacity = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeOut)),
-        weight: 18,
-      ),
-      TweenSequenceItem(tween: ConstantTween<double>(1.0), weight: 24),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeIn)),
-        weight: 10,
-      ),
-      TweenSequenceItem(tween: ConstantTween<double>(0.0), weight: 48),
-    ]).animate(_ctrl);
 
-    // 0.40 -> 0.62: Tam birleşme anındaki kısa monokrom enerji parlaması + şok halkası
-    _impactFlash = TweenSequence<double>([
-      TweenSequenceItem(tween: ConstantTween<double>(0.0), weight: 38),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeOut)),
-        weight: 8,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeOutCubic)),
-        weight: 18,
-      ),
-      TweenSequenceItem(tween: ConstantTween<double>(0.0), weight: 36),
-    ]).animate(_ctrl);
-
-    _shockwave = CurvedAnimation(
+    // 0.45 -> 0.95 sn (0.220 -> 0.463)
+    _kAndBrackets = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.42, 0.80, curve: Curves.easeOutQuart),
+      curve: const Interval(0.22, 0.463, curve: Cubic(0.16, 1.0, 0.3, 1.0)),
     );
 
-    // 0.41 -> 0.66: Birleşme noktasından logonun pürüzsüz doğuşu (zero-shift)
-    _logoReveal = CurvedAnimation(
-      parent: _ctrl,
-      curve: const Interval(0.41, 0.64, curve: Curves.easeOutCubic),
-    );
-    _logoScale = TweenSequence<double>([
-      TweenSequenceItem(tween: ConstantTween<double>(0.78), weight: 41),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.78, end: 1.04).chain(CurveTween(curve: Curves.easeOutBack)),
-        weight: 18,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.04, end: 1.0).chain(CurveTween(curve: Curves.easeInOut)),
-        weight: 14,
-      ),
-      TweenSequenceItem(tween: ConstantTween<double>(1.0), weight: 27),
-    ]).animate(_ctrl);
-
-    // 0.56 -> 0.86: Logo üzerinde çapraz cam parlama geçişi
+    // 0.95 -> 1.45 sn (0.463 -> 0.707)
     _sheenSweep = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.56, 0.88, curve: Curves.easeInOutCubic),
+      curve: const Interval(0.463, 0.707, curve: Curves.easeInOut),
     );
 
-    // 0.54 -> 0.86: Marka başlığı ve yurt alt başlığı
-    _titleOpacity = CurvedAnimation(
+    // 1.45 -> 2.05 sn (0.707 -> 1.000)
+    _logoLift = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.54, 0.84, curve: Curves.easeOut),
-    );
-    _titleSlide = Tween<double>(begin: 14, end: 0).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0.54, 0.86, curve: Curves.easeOutCubic)),
+      curve: const Interval(0.707, 0.94, curve: Curves.easeOutCubic),
     );
 
-    // 0.70 -> 1.00: Alt stüdyo imzası
-    _footerOpacity = CurvedAnimation(
+    _brandOpacity = CurvedAnimation(
       parent: _ctrl,
-      curve: const Interval(0.70, 1.0, curve: Curves.easeOut),
+      curve: const Interval(0.74, 0.98, curve: Curves.easeOut),
     );
+
+    _ctrl.addListener(() {
+      if (!_hapticFired && _ctrl.value >= 0.45) {
+        _hapticFired = true;
+        HapticFeedback.lightImpact();
+      }
+    });
 
     _ctrl.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
@@ -127,11 +87,13 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
       }
     });
 
-    _ctrl.forward();
+    // Oturum kontrolünü paralel başlat
     widget.onInit().whenComplete(() {
       _initDone = true;
       _tryFinish();
     });
+
+    _ctrl.forward();
   }
 
   void _tryFinish() {
@@ -150,350 +112,293 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF050505) : const Color(0xFFFFFFFF);
-    final fg = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF0A0A0A);
-    final muted = isDark ? const Color(0xFF8A8A8A) : const Color(0xFF666666);
+    final bgColor = isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+    final fgColor = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: bgColor,
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (context, _) {
-            final conv = _converge.value;
-            final wingAlpha = _wingsOpacity.value;
-            final flash = _impactFlash.value;
-            final wave = _shockwave.value;
-            final logoOp = _logoReveal.value;
-            final sheen = _sheenSweep.value;
+        child: Center(
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (context, _) {
+              final liftOffset = -18.0 * _logoLift.value;
+              final sweepPos = _sheenSweep.value;
+              final showSweep = _ctrl.value >= 0.463 && _ctrl.value <= 0.72;
 
-            return Stack(
-              children: [
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 240,
-                        height: 176,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            // 1) İki yandan merkeze birleşen kanatlar, yörünge yayları & birleşme şok dalgası
-                            CustomPaint(
-                              size: const Size(240, 176),
-                              painter: _ConvergenceElitePainter(
-                                converge: conv,
-                                wingOpacity: wingAlpha,
-                                impactFlash: flash,
-                                shockwave: wave,
-                                logoReveal: logoOp,
-                                fg: fg,
-                                bg: bg,
-                                isDark: isDark,
-                              ),
-                            ),
-
-                            // 2) Birleşme merkezinden doğan KYKTagram logosu + cam parlama şeridi
-                            if (logoOp > 0.001)
-                              Opacity(
-                                opacity: logoOp.clamp(0.0, 1.0),
-                                child: Transform.scale(
-                                  scale: _logoScale.value,
-                                  child: Container(
-                                    width: 112,
-                                    height: 112,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(28),
-                                      border: Border.all(
-                                        color: fg.withValues(alpha: isDark ? 0.22 : 0.14),
-                                        width: 1.2,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: fg.withValues(
-                                            alpha: (isDark ? 0.22 : 0.12) * logoOp + (0.20 * flash),
-                                          ),
-                                          blurRadius: 28 + (16 * flash),
-                                          spreadRadius: 1 + (2 * flash),
-                                        ),
-                                      ],
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(27),
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          Image.asset(
-                                            'assets/logos/kyktagram_logo.jpg',
-                                            fit: BoxFit.cover,
-                                          ),
-                                          // Çapraz monokrom cam parlaması
-                                          if (sheen > 0.0 && sheen < 1.0)
-                                            Transform.translate(
-                                              offset: Offset((sheen * 2.6 - 1.3) * 112, 0),
-                                              child: Transform.rotate(
-                                                angle: -0.45,
-                                                child: Container(
-                                                  width: 34,
-                                                  decoration: BoxDecoration(
-                                                    gradient: LinearGradient(
-                                                      colors: [
-                                                        Colors.white.withValues(alpha: 0.0),
-                                                        Colors.white.withValues(alpha: isDark ? 0.34 : 0.45),
-                                                        Colors.white.withValues(alpha: 0.0),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Opacity(
-                        opacity: _titleOpacity.value,
-                        child: Transform.translate(
-                          offset: Offset(0, _titleSlide.value),
-                          child: Column(
-                            children: [
-                              Text(
-                                'KYKTagram',
-                                style: TextStyle(
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.w900,
-                                  color: fg,
-                                  letterSpacing: 3.2 - (2.4 * _titleOpacity.value),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'AHMET BİCAN ERKEK KYK',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: muted,
-                                  letterSpacing: 2.4,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+              Widget emblem = SizedBox(
+                width: 196,
+                height: 196,
+                child: CustomPaint(
+                  painter: _RevizeBLogoPainter(
+                    fgColor: fgColor,
+                    bgColor: bgColor,
+                    towerProgress: _towerBuild.value,
+                    kProgress: _kAndBrackets.value,
                   ),
                 ),
+              );
 
-                // Alt imza
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 24,
-                  child: Opacity(
-                    opacity: _footerOpacity.value,
-                    child: Text(
-                      'SALYASÜMÜKOĞULLARI STUDIO',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 2.2,
-                        color: muted,
+              if (showSweep) {
+                final beginX = -1.6 + (sweepPos * 3.2);
+                emblem = ShaderMask(
+                  blendMode: BlendMode.srcATop,
+                  shaderCallback: (bounds) => ui.Gradient.linear(
+                    Offset(bounds.width * beginX, 0),
+                    Offset(bounds.width * (beginX + 0.55), bounds.height),
+                    [
+                      fgColor.withOpacity(0.0),
+                      fgColor.withOpacity(isDark ? 0.85 : 0.45),
+                      fgColor.withOpacity(0.0),
+                    ],
+                    const [0.0, 0.5, 1.0],
+                  ),
+                  child: emblem,
+                );
+              }
+
+              return Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Transform.translate(
+                    offset: Offset(0, liftOffset),
+                    child: emblem,
+                  ),
+                  const SizedBox(height: 18),
+                  Opacity(
+                    opacity: _brandOpacity.value,
+                    child: Transform.translate(
+                      offset: Offset(0, 10 * (1 - _brandOpacity.value)),
+                      child: Column(
+                        children: [
+                          Text(
+                            'KYKTagram',
+                            style: TextStyle(
+                              color: fgColor,
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'SALYASÜMÜKOĞULLARI STUDIO',
+                            style: TextStyle(
+                              color: fgColor.withOpacity(0.58),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 2.6,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
   }
 }
 
-class _ConvergenceElitePainter extends CustomPainter {
-  final double converge;
-  final double wingOpacity;
-  final double impactFlash;
-  final double shockwave;
-  final double logoReveal;
-  final Color fg;
-  final Color bg;
-  final bool isDark;
+/// Revize B Resmi Logosu — 4 Kat × 4 Bölmeli Mimari Kule + 3D Pahlı K Kolları + Kamera Kadraj Köşebentleri
+class _RevizeBLogoPainter extends CustomPainter {
+  final Color fgColor;
+  final Color bgColor;
+  final double towerProgress;
+  final double kProgress;
 
-  _ConvergenceElitePainter({
-    required this.converge,
-    required this.wingOpacity,
-    required this.impactFlash,
-    required this.shockwave,
-    required this.logoReveal,
-    required this.fg,
-    required this.bg,
-    required this.isDark,
+  _RevizeBLogoPainter({
+    required this.fgColor,
+    required this.bgColor,
+    required this.towerProgress,
+    required this.kProgress,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
+    final s = size.width / 512.0;
+    canvas.save();
+    canvas.scale(s, s);
 
-    // 1) İki simetrik parçanın dıştan merkeze birleşme fazı
-    if (wingOpacity > 0.001) {
-      final offsetDist = (1.0 - converge) * 84.0;
-      final bladeW = 46.0 + (10.0 * converge);
-      final bladeH = 104.0 + (8.0 * converge);
+    final fillPaint = Paint()
+      ..color = fgColor
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
 
-      // Sol ve sağ hareket izi (motion trail çizgileri)
-      if (converge > 0.05 && converge < 0.96) {
-        final trailAlpha = (wingOpacity * (1.0 - converge) * 0.35).clamp(0.0, 0.4);
-        final trailPaint = Paint()
-          ..strokeWidth = 1.6
-          ..strokeCap = StrokeCap.round
-          ..color = fg.withValues(alpha: trailAlpha);
-        for (final dy in [-26.0, 0.0, 26.0]) {
-          canvas.drawLine(
-            Offset(center.dx - offsetDist - bladeW - 22, center.dy + dy),
-            Offset(center.dx - offsetDist - bladeW * 0.5, center.dy + dy),
-            trailPaint,
-          );
-          canvas.drawLine(
-            Offset(center.dx + offsetDist + bladeW * 0.5, center.dy + dy),
-            Offset(center.dx + offsetDist + bladeW + 22, center.dy + dy),
-            trailPaint,
-          );
+    final bgPaint = Paint()
+      ..color = bgColor
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    final strokePaint = Paint()
+      ..color = fgColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5.0
+      ..strokeJoin = StrokeJoin.miter
+      ..isAntiAlias = true;
+
+    final innerLinePaint = Paint()
+      ..color = bgColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..isAntiAlias = true;
+
+    // 1) SOL MİMARİ KULE (Aşağıdan yukarı yükselir + 4 kat × 4 pencere sırayla açılır)
+    if (towerProgress > 0.001) {
+      canvas.save();
+      const towerBottom = 416.0;
+      const towerTop = 94.0;
+      final curTop = towerBottom - (towerBottom - towerTop) * towerProgress;
+      canvas.clipRect(Rect.fromLTRB(90, curTop, 250, towerBottom + 4));
+
+      // Kule tepesi (3 kademeli mimari çatı)
+      canvas.drawRect(const Rect.fromLTWH(142, 98, 60, 14), fillPaint);
+      canvas.drawRect(const Rect.fromLTWH(128, 114, 88, 16), fillPaint);
+      canvas.drawRect(const Rect.fromLTWH(112, 132, 120, 284), fillPaint);
+
+      // Sol ve sağ dikey mimari oluklar
+      canvas.drawLine(const Offset(122, 136), const Offset(122, 414), innerLinePaint);
+      canvas.drawLine(const Offset(132, 136), const Offset(132, 414), innerLinePaint);
+      canvas.drawLine(const Offset(212, 136), const Offset(212, 414), innerLinePaint);
+      canvas.drawLine(const Offset(222, 136), const Offset(222, 414), innerLinePaint);
+
+      // 4 Kat × 4 Bölmeli Pencereler (alttan üste 0 -> 1 -> 2 -> 3 ritmik açılış)
+      const floorYs = [334.0, 272.0, 210.0, 148.0];
+      for (int f = 0; f < 4; f++) {
+        final floorStart = f * 0.18;
+        final fp = ((towerProgress - floorStart) / 0.34).clamp(0.0, 1.0);
+        if (fp > 0.01) {
+          final fy = floorYs[f];
+          // Pencere şeridi çerçevesi
+          canvas.drawRect(Rect.fromLTWH(141, fy, 62, 34 * fp), bgPaint);
+          // 4 bölme sütunu
+          for (int p = 0; p < 4; p++) {
+            final px = 144.0 + p * 14.5;
+            final paneAlpha = ((fp - p * 0.12) / 0.6).clamp(0.0, 1.0);
+            if (paneAlpha > 0) {
+              canvas.drawRect(
+                Rect.fromLTWH(px, fy + 4, 10.5, 25 * paneAlpha),
+                Paint()..color = bgColor.withOpacity(paneAlpha),
+              );
+              // İnce iç dikey çizgi vurgusu
+              if (p < 3) {
+                canvas.drawRect(Rect.fromLTWH(px + 10.5, fy + 2, 4.0, 30 * fp), fillPaint);
+              }
+            }
+          }
         }
       }
+      // Zemin giriş kapısı
+      canvas.drawRect(const Rect.fromLTWH(145, 382, 54, 34), fillPaint);
+      canvas.drawLine(const Offset(145, 380), const Offset(199, 380), innerLinePaint);
 
-      // Sol yarım kenetlenen monokrom blok (yuvarlatılmış sol köşeler)
-      final leftRect = RRect.fromRectAndCorners(
-        Rect.fromCenter(
-          center: Offset(center.dx - offsetDist - (bladeW * 0.5 * (1.0 - converge * 0.35)), center.dy),
-          width: bladeW,
-          height: bladeH,
-        ),
-        topLeft: const Radius.circular(26),
-        bottomLeft: const Radius.circular(26),
-        topRight: Radius.circular(6 + 10 * converge),
-        bottomRight: Radius.circular(6 + 10 * converge),
-      );
-      // Sağ yarım kenetlenen monokrom blok (yuvarlatılmış sağ köşeler)
-      final rightRect = RRect.fromRectAndCorners(
-        Rect.fromCenter(
-          center: Offset(center.dx + offsetDist + (bladeW * 0.5 * (1.0 - converge * 0.35)), center.dy),
-          width: bladeW,
-          height: bladeH,
-        ),
-        topRight: const Radius.circular(26),
-        bottomRight: const Radius.circular(26),
-        topLeft: Radius.circular(6 + 10 * converge),
-        bottomLeft: Radius.circular(6 + 10 * converge),
-      );
+      canvas.restore();
+    }
 
-      final fillPaint = Paint()
-        ..color = fg.withValues(alpha: (isDark ? 0.14 : 0.09) * wingOpacity)
-        ..style = PaintingStyle.fill;
-      final strokePaint = Paint()
-        ..color = fg.withValues(alpha: 0.85 * wingOpacity)
+    // 2) 3D PAHLI K KOLLARI (Cubic(0.16, 1, 0.3, 1) ile kuleden açılır)
+    if (kProgress > 0.001) {
+      final kp = kProgress;
+
+      // Üst K Kolu (ana beyaz yüzey + 3D alt pah yüzeyi)
+      final upperTop = Path()
+        ..moveTo(234, 254)
+        ..lineTo(234 + (302 - 234) * kp, 254 - (254 - 166) * kp)
+        ..lineTo(234 + (354 - 234) * kp, 254 - (254 - 166) * kp)
+        ..lineTo(234 + (278 - 234) * kp, 254)
+        ..close();
+      canvas.drawPath(upperTop, fillPaint);
+
+      // Üst K Kolu 3D pah çizgisi
+      final upperBevel = Path()
+        ..moveTo(234 + (278 - 234) * kp, 254)
+        ..lineTo(234 + (354 - 234) * kp, 254 - (254 - 166) * kp)
+        ..lineTo(234 + (354 - 234) * kp, 254 - (254 - 186) * kp)
+        ..lineTo(234 + (292 - 234) * kp, 254)
+        ..close();
+      canvas.drawPath(upperBevel, bgPaint);
+      canvas.drawPath(upperBevel, strokePaint);
+
+      // Alt K Kolu (ana beyaz yüzey + 3D pah)
+      final lowerMain = Path()
+        ..moveTo(234, 258)
+        ..lineTo(234 + (278 - 234) * kp, 258)
+        ..lineTo(234 + (354 - 234) * kp, 258 + (360 - 258) * kp)
+        ..lineTo(234 + (302 - 234) * kp, 258 + (360 - 258) * kp)
+        ..close();
+      canvas.drawPath(lowerMain, fillPaint);
+
+      final lowerBevel = Path()
+        ..moveTo(234, 272)
+        ..lineTo(234 + (302 - 234) * kp, 258 + (360 - 258) * kp)
+        ..lineTo(234 + (354 - 234) * kp, 258 + (360 - 258) * kp)
+        ..lineTo(234 + (354 - 234) * kp, 258 + (342 - 258) * kp)
+        ..close();
+      canvas.drawPath(lowerBevel, strokePaint);
+
+      // 3) SAĞ KAMERA KADRAJ KÖŞEBENTLERİ (Dışarıdan içeri otofokus kilitlenmesi!)
+      final offset = 46.0 * (1.0 - kp);
+      final bracketAlpha = (kp * 1.4).clamp(0.0, 1.0);
+      final bFill = Paint()
+        ..color = fgColor.withOpacity(bracketAlpha)
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true;
+      final bStroke = Paint()
+        ..color = bgColor.withOpacity(bracketAlpha)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0;
+        ..strokeWidth = 3.0
+        ..isAntiAlias = true;
 
-      canvas.drawRRect(leftRect, fillPaint);
-      canvas.drawRRect(leftRect, strokePaint);
-      canvas.drawRRect(rightRect, fillPaint);
-      canvas.drawRRect(rightRect, strokePaint);
+      // Üst-Sağ L köşebent
+      canvas.save();
+      canvas.translate(offset, -offset);
+      final trOuter = Path()
+        ..moveTo(312, 108)
+        ..lineTo(408, 108)
+        ..lineTo(408, 204)
+        ..lineTo(380, 204)
+        ..lineTo(380, 136)
+        ..lineTo(312, 136)
+        ..close();
+      canvas.drawPath(trOuter, bFill);
+      // 3D iç pah çizgileri
+      canvas.drawLine(const Offset(312, 108), const Offset(324, 122), bStroke);
+      canvas.drawLine(const Offset(408, 108), const Offset(394, 122), bStroke);
+      canvas.drawLine(const Offset(408, 204), const Offset(394, 190), bStroke);
+      canvas.drawLine(const Offset(324, 122), const Offset(394, 122), bStroke);
+      canvas.drawLine(const Offset(394, 122), const Offset(394, 190), bStroke);
+      canvas.restore();
 
-      // Karşıt yönlü iki yörünge yayı birleşirken tam daireye kapanır
-      final orbitRadius = 64.0 + (18.0 * (1.0 - converge));
-      final orbitPaint = Paint()
-        ..color = fg.withValues(alpha: 0.45 * wingOpacity)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round;
-      final sweep = math.pi * (0.45 + 0.55 * converge);
-      final rotOffset = (1.0 - converge) * 0.65;
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: orbitRadius),
-        math.pi - (sweep / 2) - rotOffset,
-        sweep,
-        false,
-        orbitPaint,
-      );
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: orbitRadius),
-        -(sweep / 2) + rotOffset,
-        sweep,
-        false,
-        orbitPaint,
-      );
+      // Alt-Sağ L köşebent
+      canvas.save();
+      canvas.translate(offset, offset);
+      final brOuter = Path()
+        ..moveTo(312, 412)
+        ..lineTo(408, 412)
+        ..lineTo(408, 316)
+        ..lineTo(380, 316)
+        ..lineTo(380, 384)
+        ..lineTo(312, 384)
+        ..close();
+      canvas.drawPath(brOuter, bFill);
+      canvas.drawLine(const Offset(312, 412), const Offset(324, 398), bStroke);
+      canvas.drawLine(const Offset(408, 412), const Offset(394, 398), bStroke);
+      canvas.drawLine(const Offset(408, 316), const Offset(394, 330), bStroke);
+      canvas.drawLine(const Offset(324, 398), const Offset(394, 398), bStroke);
+      canvas.drawLine(const Offset(394, 398), const Offset(394, 330), bStroke);
+      canvas.restore();
     }
 
-    // 2) Birleşme anında merkezden yayılan çift monokrom şok halkası
-    if (shockwave > 0.001 && shockwave < 1.0) {
-      final r1 = 56.0 + (54.0 * shockwave);
-      final a1 = ((1.0 - shockwave) * (isDark ? 0.48 : 0.34)).clamp(0.0, 1.0);
-      canvas.drawCircle(
-        center,
-        r1,
-        Paint()
-          ..color = fg.withValues(alpha: a1)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (2.4 * (1.0 - shockwave)).clamp(0.6, 2.4),
-      );
-
-      final r2 = 54.0 + (32.0 * shockwave);
-      final a2 = ((1.0 - shockwave) * (isDark ? 0.24 : 0.16)).clamp(0.0, 1.0);
-      canvas.drawCircle(
-        center,
-        r2,
-        Paint()
-          ..color = fg.withValues(alpha: a2)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2,
-      );
-    }
-
-    // 3) Birleşme dikey ışık dikişi (seam flash)
-    if (impactFlash > 0.001) {
-      final seamPaint = Paint()
-        ..color = fg.withValues(alpha: (0.65 * impactFlash).clamp(0.0, 0.7))
-        ..strokeWidth = 2.5 * impactFlash
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-      final halfH = 66.0 * (0.6 + 0.4 * impactFlash);
-      canvas.drawLine(
-        Offset(center.dx, center.dy - halfH),
-        Offset(center.dx, center.dy + halfH),
-        seamPaint,
-      );
-    }
-
-    // 4) Logo yerleştikten sonra etrafında çok zarif statik çerçeve halkası
-    if (logoReveal > 0.2) {
-      final ringAlpha = ((logoReveal - 0.2) / 0.8) * (isDark ? 0.14 : 0.10);
-      canvas.drawCircle(
-        center,
-        74,
-        Paint()
-          ..color = fg.withValues(alpha: ringAlpha.clamp(0.0, 0.16))
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2,
-      );
-    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _ConvergenceElitePainter old) =>
-      old.converge != converge ||
-      old.wingOpacity != wingOpacity ||
-      old.impactFlash != impactFlash ||
-      old.shockwave != shockwave ||
-      old.logoReveal != logoReveal ||
-      old.fg != fg;
+  bool shouldRepaint(covariant _RevizeBLogoPainter old) =>
+      old.towerProgress != towerProgress ||
+      old.kProgress != kProgress ||
+      old.fgColor != fgColor ||
+      old.bgColor != bgColor;
 }

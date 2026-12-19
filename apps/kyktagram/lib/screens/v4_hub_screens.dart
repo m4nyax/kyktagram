@@ -222,7 +222,7 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
   final List<Map<String, dynamic>> _messages = [
     {
       'from': 'ai',
-      'text': 'Merhaba! Ben Bican AI — Ahmet Bican Erkek KYK Akıllı Yurt Asistanı. Bugünkü yemek menüsü, Biga otobüs saatleri, boş çamaşır makinesi, arıza kaydın, esnaf indirimleri veya yurt kuralları hakkında her şeyi sorabilirsin.',
+      'text': 'Merhaba! Ben KYK AI — Ahmet Bican Erkek KYK Akıllı Yurt Asistanı. Bugünkü yemek menüsü, Biga otobüs saatleri, boş çamaşır makinesi, arıza kaydın, esnaf indirimleri veya yurt kuralları hakkında her şeyi sorabilirsin.',
       'source': 'SYSTEM',
       'actions': <dynamic>[],
     },
@@ -237,7 +237,7 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
 
   Future<void> _loadSuggestions() async {
     try {
-      final res = await widget.api.get('/api/v1/v4/bican-ai/suggestions');
+      final res = await widget.api.get('/api/v1/v5/kyk-ai/suggestions');
       if (mounted) {
         setState(() => _suggestions = ((res['suggestions'] as List?) ?? []).map((e) => e.toString()).toList());
       }
@@ -254,7 +254,7 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
     });
     _scrollToBottom();
     try {
-      final res = await widget.api.post('/api/v1/v4/bican-ai/ask', {'query': q});
+      final res = await widget.api.post('/api/v1/v5/kyk-ai/ask', {'query': q});
       if (mounted) {
         setState(() {
           _messages.add({
@@ -295,7 +295,7 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
     if (logId == null) return;
     setState(() => _messages[idx]['helpful'] = helpful);
     try {
-      await widget.api.post('/api/v1/v4/bican-ai/feedback', {'logId': logId, 'helpful': helpful});
+      await widget.api.post('/api/v1/v5/kyk-ai/feedback', {'logId': logId, 'helpful': helpful});
     } catch (_) {}
   }
 
@@ -334,7 +334,7 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Bican AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            Text('KYK AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             Text('Ahmet Bican Erkek KYK Asistanı', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
           ],
         ),
@@ -366,7 +366,7 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
                     alignment: Alignment.centerLeft,
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text('Bican AI yanıt hazırlıyor...', style: TextStyle(fontSize: 12)),
+                      child: Text('KYK AI yanıt hazırlıyor...', style: TextStyle(fontSize: 12)),
                     ),
                   );
                 }
@@ -453,7 +453,7 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
                     child: TextField(
                       controller: _ctrl,
                       onSubmitted: _ask,
-                      decoration: const InputDecoration(hintText: 'Bican AI’ya bir şey sor...'),
+                      decoration: const InputDecoration(hintText: 'KYK AI’ya bir şey sor...'),
                     ),
                   ),
                   const SizedBox(width: 8),

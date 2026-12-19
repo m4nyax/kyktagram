@@ -4,10 +4,13 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-Future<void> showPanelUpdateDialog(
+/// v5.0.0: GitHub Releases üzerinden gerçek kurulu sürüm (package_info_plus) ile
+/// SemVer+buildNumber karşılaştırmalı, FileProvider uyumlu OTA APK indirici.
+Future<void> showSalyaUpdateDialog(
   BuildContext context, {
   required SalyaApiClient api,
   required String currentVersion,
+  required String appKeyword,
   bool silentIfUpToDate = false,
 }) async {
   SalyaUpdateInfo info;
@@ -15,7 +18,7 @@ Future<void> showPanelUpdateDialog(
     info = await SalyaUpdater.checkForUpdate(
       api: api,
       currentVersion: currentVersion,
-      appKeyword: 'paneltagram',
+      appKeyword: appKeyword,
     );
   } catch (e) {
     if (!silentIfUpToDate && context.mounted) {
@@ -23,32 +26,50 @@ Future<void> showPanelUpdateDialog(
     }
     return;
   }
+
   if (!context.mounted) return;
   if (!info.hasUpdate) {
     if (!silentIfUpToDate) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PanelTagram güncel (v${info.currentVersion}).')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Uygulama güncel (v${info.currentVersion}).')),
+      );
     }
     return;
   }
 
   double progress = 0;
   bool downloading = false;
+  String? statusText;
+
   await showDialog(
     context: context,
     barrierDismissible: !info.isMandatory,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSt) => AlertDialog(
-        title: Text('PanelTagram Güncelleme (${info.latestVersion})'),
+        title: Text(info.isMandatory
+            ? 'Zorunlu Güncelleme (v${info.latestVersion})'
+            : 'Yeni Sürüm Mevcut (v${info.latestVersion})'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${info.releaseNotes}\n\nNot: Eski test sürümünden v2.4.0 kalıcı imzalı sürüme geçerken Android paket çakışması uyarısı verirse eski PanelTagram\'ı bir kez kaldırıp yeni APK\'yı kurmanız yeterlidir. Sonraki tüm güncellemeler doğrudan üzerine kurulur.', style: const TextStyle(fontSize: 13)),
-            if (downloading) ...[
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: progress > 0 ? progress : null),
-              const SizedBox(height: 4),
-              Text('İndiriliyor... %${(progress * 100).round()}', style: const TextStyle(fontSize: 12)),
+            Text('Kurulu sürüm: v${info.currentVersion} → Yeni sürüm: v${info.latestVersion}',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 170),
+              child: SingleChildScrollView(
+                child: Text(info.releaseNotes, style: const TextStyle(fontSize: 13)),
+              ),
+            ),
+            if (downloading || statusText != null) ...[
+              const SizedBox(height: 14),
+              if (downloading) LinearProgressIndicator(value: progress > 0 ? progress : null),
+              const SizedBox(height: 6),
+              Text(
+                statusText ?? 'İndiriliyor... %${(progress * 100).round()}',
+                style: const TextStyle(fontSize: 12),
+              ),
             ],
           ],
         ),
@@ -60,21 +81,49 @@ Future<void> showPanelUpdateDialog(
               label: downloading ? 'İndiriliyor...' : 'İndir ve Kur',
               loading: downloading,
               onPressed: () async {
-                setSt(() => downloading = true);
+                setSt(() {
+                  downloading = true;
+                  progress = 0;
+                  statusText = 'GitHub Releases üzerinden indiriliyor...';
+                });
                 try {
-                  final f = await SalyaUpdater.downloadApk(
+                  final file = await SalyaUpdater.downloadApk(
                     url: info.apkDownloadUrl!,
-                    fileName: 'paneltagram_${info.latestVersion}.apk',
-                    onProgress: (p) => setSt(() => progress = p),
+                    fileName: '${appKeyword}_v${info.latestVersion}.apk',
+                    onProgress: (p) => setSt(() {
+                      progress = p;
+                      statusText = 'İndiriliyor... %${(p * 100).round()}';
+                    }),
                   );
-                  final res = await OpenFilex.open(f.path);
-                  if (res.type != ResultType.done && info.htmlUrl != null) {
-                    await launchUrl(Uri.parse(info.htmlUrl!), mode: LaunchMode.externalApplication);
+                  setSt(() => statusText = 'Kurulum paketi açılıyor...');
+                  final res = await OpenFilex.open(
+                    file.path,
+                    type: 'application/vnd.android.package-archive',
+                  );
+                  if (res.type != ResultType.done) {
+                    setSt(() {
+                      downloading = false;
+                      statusText = 'Kurulum başlatılamadı (${res.message}). Tarayıcıdan indiriliyor...';
+                    });
+                    await launchUrl(
+                      Uri.parse(info.apkDownloadUrl!),
+                      mode: LaunchMode.externalApplication,
+                    );
+                  } else {
+                    setSt(() => downloading = false);
                   }
-                } catch (_) {
-                  setSt(() => downloading = false);
+                } catch (e) {
+                  setSt(() {
+                    downloading = false;
+                    statusText = 'İndirme hatası: $e';
+                  });
                 }
               },
+            )
+          else if (info.htmlUrl != null)
+            SalyaButton(
+              label: 'GitHub Sayfasını Aç',
+              onPressed: () => launchUrl(Uri.parse(info.htmlUrl!), mode: LaunchMode.externalApplication),
             ),
         ],
       ),

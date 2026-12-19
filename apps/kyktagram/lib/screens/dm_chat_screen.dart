@@ -34,6 +34,8 @@ class _DmChatScreenState extends State<DmChatScreen> {
   final _scrollCtrl = ScrollController();
   List<Map<String, dynamic>> _messages = [];
   bool _loading = true;
+  Map<String, dynamic>? _replyingTo;
+  String? _highlightedMsgId;
   StreamSubscription? _wsSub;
 
   String get _myId => (widget.api.currentUser?['id'] as String?) ?? '';
@@ -49,6 +51,14 @@ class _DmChatScreenState extends State<DmChatScreen> {
     final type = ev['type'];
     if (type == 'CONNECTED') {
       _syncMissed();
+      return;
+    }
+    if (type == 'DM_DELETED') {
+      final tid = evt['threadId']?.toString();
+      final mid = evt['messageId']?.toString();
+      if (tid == widget.threadId && mid != null && mounted) {
+        setState(() => _messages.removeWhere((m) => m['id']?.toString() == mid));
+      }
       return;
     }
     if (type == 'DM_NEW') {
@@ -138,7 +148,10 @@ class _DmChatScreenState extends State<DmChatScreen> {
     _scrollToBottom();
 
     try {
+      final replyTo = _replyingTo;
+      if (mounted && replyTo != null) setState(() => _replyingTo = null);
       final res = await widget.api.post('/api/v1/dm/send', {
+        if (replyTo != null) 'replyToId': replyTo['id'],
         'recipientId': widget.peerId,
         'body': text,
         'clientMessageId': clientMid,
@@ -165,6 +178,39 @@ class _DmChatScreenState extends State<DmChatScreen> {
     _msgCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _deleteMessage(Map<String, dynamic> m) async {
+    final mid = m['id']?.toString();
+    if (mid == null || mid.isEmpty) return;
+    try {
+      await widget.api.delete('/api/v1/dm/threads/${widget.threadId}/messages/$mid');
+      if (mounted) {
+        setState(() => _messages.removeWhere((x) => x['id']?.toString() == mid));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Mesaj silinemedi: $e')));
+      }
+    }
+  }
+
+  void _jumpToMessage(String? targetId) {
+    if (targetId == null) return;
+    final idx = _messages.indexWhere((x) => x['id']?.toString() == targetId);
+    if (idx >= 0 && _scrollCtrl.hasClients) {
+      setState(() => _highlightedMsgId = targetId);
+      _scrollCtrl.animateTo(
+        (idx * 68.0).clamp(0.0, _scrollCtrl.position.maxScrollExtent),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+      Future.delayed(const Duration(milliseconds: 1100), () {
+        if (mounted && _highlightedMsgId == targetId) {
+          setState(() => _highlightedMsgId = null);
+        }
+      });
+    }
   }
 
   @override
@@ -223,42 +269,82 @@ class _DmChatScreenState extends State<DmChatScreen> {
                           final senderId = (m['sender_id'] ?? m['senderId'])?.toString() ?? '';
                           final isMe = senderId == _myId;
                           final isPending = m['_pending'] == true;
-                          return Align(
-                            alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
-                              decoration: BoxDecoration(
-                                color: isMe ? cs.primary : cs.surface,
-                                borderRadius: BorderRadius.circular(14),
-                                border: isMe ? null : Border.all(color: cs.outline),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      (m['body'] as String?) ?? '',
-                                      style: TextStyle(color: isMe ? cs.onPrimary : cs.onSurface, fontSize: 14),
+                          final replyBody = (m['reply_body'] ?? '').toString();
+                          final replySender = (m['reply_sender_name'] ?? '').toString();
+                          final replyToId = m['reply_to_id']?.toString();
+                          final isHighlighted = _highlightedMsgId != null && _highlightedMsgId == m['id']?.toString();
+                          return GestureDetector(
+                            onLongPress: isPending
+                                ? null
+                                : () => showSalyaMessageActionsSheet(
+                                      context: context,
+                                      messagePreview: (m['body'] as String?) ?? '',
+                                      senderName: isMe ? 'Sen' : widget.peerDisplayName,
+                                      canDelete: isMe,
+                                      onReply: () => setState(() => _replyingTo = m),
+                                      onDelete: isMe ? () => _deleteMessage(m) : null,
                                     ),
-                                  ),
-                                  if (isMe) ...[
-                                    const SizedBox(width: 6),
-                                    Icon(
-                                      isPending ? Icons.access_time : Icons.done_all,
-                                      size: 13,
-                                      color: cs.onPrimary.withValues(alpha: 0.75),
+                            child: Align(
+                              alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 240),
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+                                decoration: BoxDecoration(
+                                  color: isHighlighted
+                                      ? cs.primary.withValues(alpha: 0.45)
+                                      : (isMe ? cs.primary : cs.surface),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: isMe && !isHighlighted ? null : Border.all(color: isHighlighted ? cs.primary : cs.outline, width: isHighlighted ? 2 : 1),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (replyBody.isNotEmpty)
+                                      SalyaQuotedReplyBox(
+                                        senderName: replySender.isNotEmpty ? replySender : 'Mesaj',
+                                        bodyText: replyBody,
+                                        isMine: isMe,
+                                        onTap: () => _jumpToMessage(replyToId),
+                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            (m['body'] as String?) ?? '',
+                                            style: TextStyle(color: isMe ? cs.onPrimary : cs.onSurface, fontSize: 14),
+                                          ),
+                                        ),
+                                        if (isMe) ...[
+                                          const SizedBox(width: 6),
+                                          Icon(
+                                            isPending ? Icons.access_time : Icons.done_all,
+                                            size: 13,
+                                            color: cs.onPrimary.withValues(alpha: 0.75),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           );
                         },
                       ),
           ),
+          if (_replyingTo != null)
+            SalyaReplyPreviewBar(
+              senderName: (_replyingTo!['sender_id'] ?? _replyingTo!['senderId'])?.toString() == _myId
+                  ? 'Sen'
+                  : widget.peerDisplayName,
+              previewText: (_replyingTo!['body'] as String?) ?? '',
+              onCancel: () => setState(() => _replyingTo = null),
+            ),
           SafeArea(
             top: false,
             bottom: true,

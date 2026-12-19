@@ -1,3 +1,4 @@
+import 'v5_admin_modules.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
@@ -652,6 +653,8 @@ class _PanelCampusTabState extends State<PanelCampusTab> {
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+                SalyaCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('v5.0 Yönetim Merkezi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)), const SizedBox(height: 8), V5QuickToolsBar(api: widget.api, showTeamDirectory: true)])),
+                const SizedBox(height: 12),
           // Toplu Bildirim (Telemetrili)
           SalyaCard(
             child: Column(

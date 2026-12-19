@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  
+  <!-- 4-Floor Architectural Tower (Left) -->
+  <g stroke="#000000" stroke-width="8" stroke-linejoin="miter" fill="none">
+    <!-- Stepped Roof -->
+    <polygon points="300,256 410,256 410,278 300,278" fill="#000000" stroke="none"/>
+    <polygon points="274,278 436,278 436,304 274,304" fill="#000000" stroke="none"/>
+    <rect x="278" y="304" width="154" height="464" fill="#000000" stroke="none"/>
+    <!-- Left & Right Vertical Flutes -->
+    <rect x="248" y="320" width="24" height="448" fill="#000000" stroke="none"/>
+    <rect x="438" y="320" width="24" height="448" fill="#000000" stroke="none"/>
+    <line x1="258" y1="320" x2="258" y2="768" stroke="#FFFFFF" stroke-width="5"/>
+    <line x1="450" y1="320" x2="450" y2="768" stroke="#FFFFFF" stroke-width="5"/>
+    <!-- 4 Floors x 4 Window Panes -->
+    <g fill="#FFFFFF" stroke="none">
+      <!-- Floor 3 (Top) -->
+      <rect x="298" y="340" width="24" height="48"/><rect x="328" y="340" width="24" height="48"/>
+      <rect x="358" y="340" width="24" height="48"/><rect x="388" y="340" width="24" height="48"/>
+      <!-- Floor 2 -->
+      <rect x="298" y="438" width="24" height="48"/><rect x="328" y="438" width="24" height="48"/>
+      <rect x="358" y="438" width="24" height="48"/><rect x="388" y="438" width="24" height="48"/>
+      <!-- Floor 1 -->
+      <rect x="298" y="536" width="24" height="48"/><rect x="328" y="536" width="24" height="48"/>
+      <rect x="358" y="536" width="24" height="48"/><rect x="388" y="536" width="24" height="48"/>
+      <!-- Floor 0 (Ground) -->
+      <rect x="298" y="634" width="24" height="48"/><rect x="328" y="634" width="24" height="48"/>
+      <rect x="358" y="634" width="24" height="48"/><rect x="388" y="634" width="24" height="48"/>
+    </g>
+    <!-- Entrance Base -->
+    <rect x="312" y="700" width="86" height="68" fill="#000000" stroke="#FFFFFF" stroke-width="5"/>
+  </g>
+  <!-- 3D Faceted Beveled K Arms (Center) -->
+  <g stroke="#FFFFFF" stroke-width="5" stroke-linejoin="bevel">
+    <!-- Upper Arm -->
+    <polygon points="462,508 584,344 686,344 534,508" fill="#000000"/>
+    <polygon points="584,344 686,344 534,508 510,508" fill="#000000" fill-opacity="0.82"/>
+    <!-- Lower Arm -->
+    <polygon points="462,516 534,516 686,680 584,680" fill="#000000"/>
+    <polygon points="462,516 510,516 648,680 584,680" fill="#000000" fill-opacity="0.78"/>
+  </g>
+  <!-- 3D Beveled Camera Viewfinder Brackets (Right) -->
+  <g fill="#000000" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="bevel">
+    <!-- Top-Right Bracket -->
+    <polygon points="604,256 774,256 742,292 624,292"/>
+    <polygon points="774,256 774,424 738,404 738,292"/>
+    <!-- Bottom-Right Bracket -->
+    <polygon points="774,600 774,768 738,732 738,620"/>
+    <polygon points="604,768 774,768 742,732 624,732"/>
+  </g>
+</svg>
