@@ -54,8 +54,8 @@ class _DmChatScreenState extends State<DmChatScreen> {
       return;
     }
     if (type == 'DM_DELETED') {
-      final tid = evt['threadId']?.toString();
-      final mid = evt['messageId']?.toString();
+      final tid = ev['threadId']?.toString();
+      final mid = ev['messageId']?.toString();
       if (tid == widget.threadId && mid != null && mounted) {
         setState(() => _messages.removeWhere((m) => m['id']?.toString() == mid));
       }
@@ -279,7 +279,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
                                 : () => showSalyaMessageActionsSheet(
                                       context: context,
                                       messagePreview: (m['body'] as String?) ?? '',
-                                      senderName: isMe ? 'Sen' : widget.peerDisplayName,
+                                      senderName: isMe ? 'Sen' : (widget.peerDisplayName ?? widget.peerUsername),
                                       canDelete: isMe,
                                       onReply: () => setState(() => _replyingTo = m),
                                       onDelete: isMe ? () => _deleteMessage(m) : null,
@@ -341,7 +341,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
             SalyaReplyPreviewBar(
               senderName: (_replyingTo!['sender_id'] ?? _replyingTo!['senderId'])?.toString() == _myId
                   ? 'Sen'
-                  : widget.peerDisplayName,
+                  : (widget.peerDisplayName ?? widget.peerUsername),
               previewText: (_replyingTo!['body'] as String?) ?? '',
               onCancel: () => setState(() => _replyingTo = null),
             ),
