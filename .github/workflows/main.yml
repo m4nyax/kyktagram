@@ -329,7 +329,7 @@ jobs:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
           cd apps/camasirhane
-         flutter create . --platforms=android --org com.salyasumukogullari --project-name camasirhane
+          flutter create . --platforms=android --org com.salyasumukogullari --project-name camasirhane
           python3 /tmp/patch_android.py .
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
