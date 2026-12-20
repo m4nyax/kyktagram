@@ -642,8 +642,6 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
           controller: _tab,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
           tabs: _tabsForRole().map(_buildTabItem).toList(),
         ),
       ),
@@ -771,7 +769,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                   ),
 
                   // 3. Haftalık Periyotlar
-                  ListView(
+  'PERIYOTLAR': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
                     children: [
                       SingleChildScrollView(
