@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'updater.dart';
 
 class SalyaApiException implements Exception {
   final int statusCode;
@@ -17,6 +19,7 @@ class SalyaApiException implements Exception {
 class SalyaApiClient {
   static const _kBaseUrlKey = 'salya_api_base_url';
   static const _kAccessTokenKey = 'salya_access_token';
+  static const _kRefreshTokenKey = 'salya_refresh_token';
   static const _kThemeModeKey = 'salya_theme_mode';
   static const _kUserJsonKey = 'salya_user_json';
 
@@ -28,7 +31,9 @@ class SalyaApiClient {
 
   String baseUrl;
   String? accessToken;
+  String? refreshToken;
   Map<String, dynamic>? currentUser;
+  Future<bool>? _refreshInFlight;
 
   SalyaApiClient({this.baseUrl = permanentDefaultUrl});
 
@@ -49,9 +54,17 @@ class SalyaApiClient {
       baseUrl = saved;
     }
     accessToken = prefs.getString(_kAccessTokenKey);
+    refreshToken = prefs.getString(_kRefreshTokenKey);
     final rawUser = prefs.getString(_kUserJsonKey);
-    if (rawUser != null) {
-      currentUser = jsonDecode(rawUser) as Map<String, dynamic>;
+    if (rawUser != null && rawUser.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawUser);
+        if (decoded is Map<String, dynamic>) {
+          currentUser = decoded;
+        }
+      } catch (_) {
+        await prefs.remove(_kUserJsonKey);
+      }
     }
     await discoverServerUrl(apply: true);
   }
@@ -63,7 +76,8 @@ class SalyaApiClient {
           .timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        final found = (data['api_base_url'] as String?)?.trim().replaceAll(RegExp(r'/$'), '');
+        final raw = (data['api_base_url'] as String?) ?? (data['apiBaseUrl'] as String?);
+        final found = raw?.trim().replaceAll(RegExp(r'/$'), '');
         if (found != null &&
             (found.startsWith('https://') || found.startsWith('http://')) &&
             !found.toLowerCase().contains('api.trycloudflare.com')) {
@@ -83,12 +97,20 @@ class SalyaApiClient {
     await prefs.setString(_kBaseUrlKey, baseUrl);
   }
 
-  Future<void> saveSession(String token, Map<String, dynamic> user) async {
+  Future<void> saveSession(
+    String token,
+    Map<String, dynamic> user, {
+    String? refreshToken,
+  }) async {
     accessToken = token;
     currentUser = user;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kAccessTokenKey, token);
     await prefs.setString(_kUserJsonKey, jsonEncode(user));
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      this.refreshToken = refreshToken;
+      await prefs.setString(_kRefreshTokenKey, refreshToken);
+    }
   }
 
   Future<void> updateCachedUser(Map<String, dynamic> patch) async {
@@ -99,9 +121,11 @@ class SalyaApiClient {
 
   Future<void> clearSession() async {
     accessToken = null;
+    refreshToken = null;
     currentUser = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kAccessTokenKey);
+    await prefs.remove(_kRefreshTokenKey);
     await prefs.remove(_kUserJsonKey);
   }
 
@@ -138,6 +162,72 @@ class SalyaApiClient {
     return h;
   }
 
+  Uri _buildUri(String path, [Map<String, String>? query]) {
+    final parsed = Uri.parse('$baseUrl$path');
+    if (query == null || query.isEmpty) return parsed;
+    final merged = <String, String>{...parsed.queryParameters, ...query};
+    return parsed.replace(queryParameters: merged);
+  }
+
+  Future<bool> _tryRefreshAccessToken() async {
+    final rt = refreshToken;
+    if (rt == null || rt.isEmpty) return false;
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    final future = () async {
+      try {
+        final uri = Uri.parse('$baseUrl/api/v1/auth/refresh');
+        final res = await http
+            .post(
+              uri,
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({'refreshToken': rt}),
+            )
+            .timeout(const Duration(seconds: 15));
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(utf8.decode(res.bodyBytes));
+          if (data is Map<String, dynamic>) {
+            final newAccess = (data['accessToken'] as String?)?.trim();
+            final newRefresh = (data['refreshToken'] as String?)?.trim();
+            if (newAccess != null && newAccess.isNotEmpty) {
+              accessToken = newAccess;
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString(_kAccessTokenKey, newAccess);
+              if (newRefresh != null && newRefresh.isNotEmpty) {
+                refreshToken = newRefresh;
+                await prefs.setString(_kRefreshTokenKey, newRefresh);
+              }
+              return true;
+            }
+          }
+        }
+      } catch (_) {}
+      return false;
+    }();
+    _refreshInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_refreshInFlight, future)) _refreshInFlight = null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _withAutoRefresh(
+    String path,
+    Future<http.Response> Function() send,
+  ) async {
+    var res = await send();
+    if (res.statusCode == 401 &&
+        !path.contains('/auth/login') &&
+        !path.contains('/auth/refresh') &&
+        !path.contains('/auth/register')) {
+      final refreshed = await _tryRefreshAccessToken();
+      if (refreshed) {
+        res = await send();
+      }
+    }
+    return _handle(res);
+  }
+
   Future<Map<String, dynamic>> _handle(http.Response res) async {
     Map<String, dynamic> data = {};
     try {
@@ -160,9 +250,11 @@ class SalyaApiClient {
   }
 
   Future<Map<String, dynamic>> get(String path, [Map<String, String>? query]) async {
-    final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
-    final res = await http.get(uri, headers: _headers()).timeout(const Duration(seconds: 20));
-    return _handle(res);
+    final uri = _buildUri(path, query);
+    return _withAutoRefresh(
+      path,
+      () => http.get(uri, headers: _headers(json: false)).timeout(const Duration(seconds: 20)),
+    );
   }
 
   /// Çevrimdışı önbellekli GET: canlı veriyi alır ve SharedPreferences'a kaydeder;
@@ -205,7 +297,7 @@ class SalyaApiClient {
     try {
       await post('/api/v1/client-errors', {
         'appName': appName,
-        'appVersion': appVersion ?? '4.0.0',
+        'appVersion': appVersion ?? kSalyaAppVersion,
         'platform': Platform.operatingSystem,
         'screen': screen ?? '',
         'errorMessage': errorMessage,
@@ -216,34 +308,46 @@ class SalyaApiClient {
 
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
     final uri = Uri.parse('$baseUrl$path');
-    final res = await http
-        .post(uri, headers: _headers(), body: jsonEncode(body ?? {}))
-        .timeout(const Duration(seconds: 20));
-    return _handle(res);
+    return _withAutoRefresh(
+      path,
+      () => http
+          .post(uri, headers: _headers(json: true), body: jsonEncode(body ?? {}))
+          .timeout(const Duration(seconds: 20)),
+    );
   }
 
   Future<Map<String, dynamic>> put(String path, [Map<String, dynamic>? body]) async {
     final uri = Uri.parse('$baseUrl$path');
-    final res = await http
-        .put(uri, headers: _headers(), body: jsonEncode(body ?? {}))
-        .timeout(const Duration(seconds: 20));
-    return _handle(res);
+    return _withAutoRefresh(
+      path,
+      () => http
+          .put(uri, headers: _headers(json: true), body: jsonEncode(body ?? {}))
+          .timeout(const Duration(seconds: 20)),
+    );
   }
 
   Future<Map<String, dynamic>> patch(String path, [Map<String, dynamic>? body]) async {
     final uri = Uri.parse('$baseUrl$path');
-    final res = await http
-        .patch(uri, headers: _headers(), body: jsonEncode(body ?? {}))
-        .timeout(const Duration(seconds: 20));
-    return _handle(res);
+    return _withAutoRefresh(
+      path,
+      () => http
+          .patch(uri, headers: _headers(json: true), body: jsonEncode(body ?? {}))
+          .timeout(const Duration(seconds: 20)),
+    );
   }
 
   Future<Map<String, dynamic>> delete(String path, [Map<String, dynamic>? body]) async {
     final uri = Uri.parse('$baseUrl$path');
-    final res = await http
-        .delete(uri, headers: _headers(), body: body != null ? jsonEncode(body) : null)
-        .timeout(const Duration(seconds: 20));
-    return _handle(res);
+    return _withAutoRefresh(
+      path,
+      () => http
+          .delete(
+            uri,
+            headers: _headers(json: body != null),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(const Duration(seconds: 20)),
+    );
   }
 
   Future<Map<String, dynamic>> postMultipart(
@@ -253,17 +357,20 @@ class SalyaApiClient {
     String fileField = 'photos',
   }) async {
     final uri = Uri.parse('$baseUrl$path');
-    final req = http.MultipartRequest('POST', uri);
-    if (accessToken != null && accessToken!.isNotEmpty) {
-      req.headers['Authorization'] = 'Bearer $accessToken';
+    Future<http.Response> sendOnce() async {
+      final req = http.MultipartRequest('POST', uri);
+      if (accessToken != null && accessToken!.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer $accessToken';
+      }
+      req.fields.addAll(fields);
+      for (final f in imageFiles) {
+        req.files.add(await http.MultipartFile.fromPath(fileField, f.path));
+      }
+      final streamed = await req.send().timeout(const Duration(seconds: 45));
+      return http.Response.fromStream(streamed);
     }
-    req.fields.addAll(fields);
-    for (final f in imageFiles) {
-      req.files.add(await http.MultipartFile.fromPath(fileField, f.path));
-    }
-    final streamed = await req.send().timeout(const Duration(seconds: 45));
-    final res = await http.Response.fromStream(streamed);
-    return _handle(res);
+
+    return _withAutoRefresh(path, sendOnce);
   }
 
   String mediaUrl(String path) {

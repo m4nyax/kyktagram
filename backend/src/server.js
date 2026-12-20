@@ -9,7 +9,8 @@ const websocket = require('@fastify/websocket');
 const jwt = require('jsonwebtoken');
 
 const config = require('./config');
-const { initDatabase, getDb } = require('./db/database');
+const PKG_VERSION = require('../package.json').version || '5.1.0';
+const { initDatabase, getDb, closeDatabase } = require('./db/database');
 const {
   incrementRequestCounter,
   getServerHealth,
@@ -32,6 +33,7 @@ const { laundryMgmtRoutes, checkLaundryBookingNotifications } = require('./modul
 const { v26Routes, checkFavoriteMealNotifications } = require('./modules/v26Routes');
 const { dormAdminRoutes } = require('./modules/dormAdminRoutes');
 const { v4FeaturesRoutes } = require('./modules/v4FeaturesRoutes');
+const { v5Routes } = require('./modules/v5Routes');
 
 const LAUNDRY_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'laundryStaffPanel.html'), 'utf8');
 const DORM_MGMT_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'dormManagementPanel.html'), 'utf8');
@@ -42,7 +44,7 @@ function handleRealtimeSocket(socket, req) {
     const token = (req.query && req.query.token) || '';
     const payload = jwt.verify(token, config.jwtAccessSecret);
     const tokType = payload.typ || payload.type;
-    const role = tokType === 'LAUNDRY_STAFF' ? 'LAUNDRY_STAFF' : (tokType === 'DORM_ADMIN' ? 'DORM_ADMIN' : (payload.role || 'STUDENT'));
+    const role = tokType === 'LAUNDRY_STAFF' ? 'LAUNDRY_STAFF' : (tokType === 'DORM_ADMIN' ? 'DORM_ADMIN' : (tokType === 'PERSONEL' ? (payload.staffRole || 'PERSONEL') : (payload.role || 'STUDENT')));
     registerSocket({ userId: payload.sub, role, socket });
     socket.send(JSON.stringify({ type: 'CONNECTED', userId: payload.sub, role, serverTime: nowIso() }));
   } catch {
@@ -63,15 +65,17 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
   await fastify.register(cors, {
     origin: (origin, cb) => {
       if (!origin) return cb(null, true); // Mobil APK / curl
-      const allowed = [
-        'https://kyktagram.duckdns.org',
-        'https://m4nyax.github.io',
-        'http://localhost',
-        'http://127.0.0.1',
-      ];
-      if (allowed.some((a) => origin.startsWith(a)) || config.nodeEnv !== 'production') {
-        return cb(null, true);
-      }
+      if (config.nodeEnv !== 'production') return cb(null, true);
+      try {
+        const u = new URL(origin);
+        const exactAllowed = new Set([
+          'https://kyktagram.duckdns.org',
+          'https://m4nyax.github.io',
+        ]);
+        if (exactAllowed.has(u.origin) || u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+          return cb(null, true);
+        }
+      } catch (_) {}
       return cb(null, false);
     },
   });
@@ -135,6 +139,10 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     }
   });
 
+  fastify.addHook('onClose', async () => {
+    closeDatabase();
+  });
+
   fastify.setErrorHandler((error, request, reply) => {
     const code = error.statusCode || 500;
     pushLog({
@@ -144,12 +152,16 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
       statusCode: code,
       message: error.message || 'Sunucu hatası',
     });
-    reply.code(code).send({ error: error.message || 'Beklenmeyen sunucu hatası.' });
+    const publicMessage =
+      code >= 500 && config.nodeEnv === 'production'
+        ? 'Beklenmeyen sunucu hatası. Lütfen daha sonra tekrar deneyin.'
+        : (error.message || 'Beklenmeyen sunucu hatası.');
+    return reply.code(code).send({ error: publicMessage });
   });
 
   fastify.get('/health', async () => ({
     ok: true,
-    version: '3.2.0',
+    version: PKG_VERSION,
     service: 'kyktagram-backend',
     dorm: config.defaultDorm,
   }));
@@ -186,26 +198,41 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
   });
 
   fastify.get('/camasirhane-ekrani', async (request, reply) => {
-    reply.type('text/html; charset=utf-8').send(LAUNDRY_PANEL_HTML);
+    return reply.type('text/html; charset=utf-8').send(LAUNDRY_PANEL_HTML);
   });
 
   fastify.get('/yurt-yonetimi', async (request, reply) => {
-    reply.type('text/html; charset=utf-8').send(DORM_MGMT_PANEL_HTML);
+    return reply.type('text/html; charset=utf-8').send(DORM_MGMT_PANEL_HTML);
   });
 
   fastify.get('/esnaf-dogrulama', async (request, reply) => {
-    reply.type('text/html; charset=utf-8').send(MERCHANT_VERIFY_HTML);
+    return reply.type('text/html; charset=utf-8').send(MERCHANT_VERIFY_HTML);
   });
 
   fastify.get('/local-status', async (request, reply) => {
+    const ip = String(request.ip || '');
+    const isLoopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+    if (!isLoopback && config.nodeEnv === 'production') {
+      let authorized = false;
+      const authHeader = request.headers && request.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        try {
+          const decoded = jwt.verify(authHeader.slice(7).trim(), config.jwtAccessSecret);
+          if (decoded && ['SUPER_ADMIN', 'MODERATOR'].includes(decoded.role)) authorized = true;
+        } catch (_) {}
+      }
+      if (!authorized) {
+        return reply.code(403).send({ error: 'Yerel durum sayfası yalnızca sunucu cihazından veya yönetici yetkisiyle görüntülenebilir.' });
+      }
+    }
     const h = getServerHealth(getDb());
-    reply.type('text/html; charset=utf-8').send(`<!DOCTYPE html>
+    return reply.type('text/html; charset=utf-8').send(`<!DOCTYPE html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KYKTagram Sunucu Durumu v3.2.0</title>
+<title>KYKTagram Sunucu Durumu v${PKG_VERSION}</title>
 <style>body{background:#000;color:#fff;font-family:monospace;padding:20px;max-width:560px;margin:auto}
 .card{border:1px solid #333;padding:14px;margin-bottom:12px;border-radius:8px}h1{font-size:18px;letter-spacing:1px}
 .k{color:#999}.v{font-weight:bold}</style></head><body>
-<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v3.2.0</h1>
+<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v${PKG_VERSION}</h1>
 <div class="card"><div class="k">Yurt:</div><div class="v">${config.defaultDorm}</div>
 <div class="k">Uptime / Çevrimiçi:</div><div class="v">${h.uptimeSeconds} sn · ${h.stats.onlineUsers} çevrimiçi</div>
 <div class="k">RAM (Node RSS):</div><div class="v">${h.memory.processRssMb} MB / Sistem ${h.memory.systemUsedMb}/${h.memory.systemTotalMb} MB</div>
@@ -228,6 +255,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
   await fastify.register(v26Routes);
   await fastify.register(dormAdminRoutes);
   await fastify.register(v4FeaturesRoutes);
+  await fastify.register(v5Routes);
 
   return fastify;
 }
@@ -265,7 +293,7 @@ function checkAutoMenuSyncSchedule(db) {
 
 async function checkFinishedLaundryMachines(db) {
   const now = nowIso();
-  const finished = db.prepare("SELECT * FROM laundry_machines WHERE status = 'RUNNING' AND ends_at <= ? AND notified_done = 0").all(now);
+  const finished = db.prepare("SELECT * FROM laundry_machines WHERE status IN ('RUNNING', 'DONE') AND ends_at <= ? AND notified_done = 0").all(now);
   for (const m of finished) {
     db.prepare("UPDATE laundry_machines SET status = 'DONE', notified_done = 1, updated_at = ? WHERE id = ?").run(now, m.id);
     if (m.user_id) {

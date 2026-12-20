@@ -33,6 +33,7 @@ class _PersonelTicketsTabState extends State<PersonelTicketsTab> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -199,6 +200,7 @@ class _PersonelKitchenTabState extends State<PersonelKitchenTab> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -237,11 +239,20 @@ class _PersonelKitchenTabState extends State<PersonelKitchenTab> {
       );
     }
     final d = _data ?? {};
-    final todayMenu = (d['todayMenu'] as Map<String, dynamic>?) ?? {};
+    final todayKey = (d['today'] ?? '').toString();
+    final menus = (d['menus'] as List?) ?? const [];
+    Map<String, dynamic> todayMenu = (d['todayMenu'] as Map<String, dynamic>?) ?? {};
+    if (todayMenu.isEmpty && menus.isNotEmpty) {
+      final matched = menus.cast<Map<String, dynamic>>().where(
+        (m) => (m['menuDate'] ?? m['menu_date'] ?? '').toString() == todayKey,
+      );
+      todayMenu = matched.isNotEmpty ? matched.first : (menus.first as Map<String, dynamic>);
+    }
     final bf = (todayMenu['breakfast'] as List?) ?? [];
     final dn = (todayMenu['dinner'] as List?) ?? [];
-    final willEat = d['willEatToday'] ?? d['attendanceCount'] ?? 0;
-    final avgRating = d['avgRating'] ?? '-';
+    final todaySummary = (d['todaySummary'] as Map<String, dynamic>?) ?? {};
+    final willEat = todaySummary['votes'] ?? d['willEatToday'] ?? d['attendanceCount'] ?? 0;
+    final avgRating = todaySummary['avgStars'] ?? d['avgRating'] ?? '-';
 
     return RefreshIndicator(
       onRefresh: _load,

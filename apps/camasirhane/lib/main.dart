@@ -93,13 +93,13 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
         'password': _passCtrl.text,
       });
       final token = (res['accessToken'] ?? res['token']) as String?;
-      final personel = (res['personel'] as Map<String, dynamic>?) ?? (res['staff'] as Map<String, dynamic>?) ?? {'username': _userCtrl.text.trim(), 'roleCategory': 'LAUNDRY'};
+      final personel = (res['personel'] as Map<String, dynamic>?) ?? (res['staff'] as Map<String, dynamic>?) ?? {'username': _userCtrl.text.trim(), 'roleCategory': 'UNKNOWN'};
       final staff = {...personel, 'role': personel['role'] ?? 'STAFF'};
       if (token == null || token.isEmpty) throw Exception('Giriş anahtarı alınamadı.');
-      await widget.api.saveSession(token, staff);
+      await widget.api.saveSession(token, staff, refreshToken: res['refreshToken'] as String?);
       widget.onLoggedIn();
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -118,11 +118,11 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.local_laundry_service_outlined, size: 56, color: cs.onSurface),
+                Icon(Icons.badge_outlined, size: 56, color: cs.onSurface),
                 const SizedBox(height: 12),
-                Text('KYK Çamaşır Görevlisi', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
+                Text('PersonelPanel', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
                 const SizedBox(height: 4),
-                Text('Salyasümükoğulları Studio · Görevli Paneli', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                Text('Salyasümükoğulları Studio · Yurt Personel Sistemi', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                 const SizedBox(height: 24),
                 TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'Görevli Kullanıcı Adı')),
                 const SizedBox(height: 12),
@@ -159,7 +159,7 @@ class StaffHomeScreen extends StatefulWidget {
   State<StaffHomeScreen> createState() => _StaffHomeScreenState();
 }
 
-class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProviderStateMixin {
+class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderStateMixin {
   late TabController _tab;
   SalyaRealtimeClient? _realtime;
   bool _loading = true;
@@ -181,39 +181,82 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     {'v': 0, 'l': 'Paz'},
   ];
 
-  String get _roleCategory {
+  String? _superAdminModule;
+
+  String get _rawRoleCategory {
     final u = widget.api.currentUser ?? {};
-    final cat = (u['roleCategory'] ?? '').toString().toUpperCase();
-    if (cat.isNotEmpty) return cat;
     final role = (u['role'] ?? '').toString().toUpperCase();
     if (role == 'SUPER_ADMIN' || role == 'MODERATOR') return 'SUPER_ADMIN';
-    return 'LAUNDRY';
+    final cat = (u['roleCategory'] ?? '').toString().toUpperCase();
+    if (cat.isNotEmpty) return cat;
+    final sr = (u['staffRole'] ?? u['staff_role'] ?? '').toString().toUpperCase();
+    if (sr == 'LAUNDRY_STAFF' || sr == 'LAUNDRY') return 'LAUNDRY';
+    if (sr == 'FLOOR_REP') return 'FLOOR_REP';
+    if (sr == 'TECHNICAL_STAFF' || sr == 'TECH_STAFF') return 'TECHNICAL';
+    if (sr == 'KITCHEN_STAFF') return 'KITCHEN';
+    if (sr == 'DORM_OFFICER' || sr == 'DORM_ADMIN') return 'DORM_OFFICER';
+    return 'UNKNOWN';
   }
+
+  bool get _isSuperAdmin => _rawRoleCategory == 'SUPER_ADMIN';
+
+  String get _roleCategory {
+    if (_isSuperAdmin) return _superAdminModule ?? 'SUPER_ADMIN_SELECTOR';
+    return _rawRoleCategory;
+  }
+
+  bool get _isReadOnlyLaundry => _roleCategory == 'DORM_OFFICER' && !_isSuperAdmin;
 
   String get _roleHeaderTitle {
     switch (_roleCategory) {
-      case 'SUPER_ADMIN': return 'PersonelPanel · Süper Yönetici';
-      case 'DORM_OFFICER': return 'PersonelPanel · İdare';
-      case 'FLOOR_REP': return 'PersonelPanel · Kat Sorumlusu';
-      case 'TECHNICAL': return 'PersonelPanel · Teknik Bakım';
-      case 'KITCHEN': return 'PersonelPanel · Yemekhane';
-      default: return 'PersonelPanel · Çamaşırhane';
+      case 'SUPER_ADMIN_SELECTOR': return 'PersonelPanel · Modül Seçimi';
+      case 'DORM_OFFICER': return _isSuperAdmin ? 'Süper Admin · İdare' : 'PersonelPanel · İdare';
+      case 'FLOOR_REP': return _isSuperAdmin ? 'Süper Admin · Kat Sorumlusu' : 'Kat Sorumlusu';
+      case 'TECHNICAL': return _isSuperAdmin ? 'Süper Admin · Teknik Bakım' : 'Teknik Bakım';
+      case 'KITCHEN': return _isSuperAdmin ? 'Süper Admin · Yemekhane' : 'Yemekhane';
+      case 'LAUNDRY': return _isSuperAdmin ? 'Süper Admin · Çamaşırhane' : 'Çamaşırhane';
+      default: return 'PersonelPanel';
     }
   }
 
   List<String> _tabsForRole() {
     switch (_roleCategory) {
+      case 'LAUNDRY':
+        return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN'];
       case 'FLOOR_REP':
         return ['KAT_KANALLARI', 'ARIZA'];
       case 'TECHNICAL':
-        return ['ARIZA', 'KAT_KANALLARI'];
+        return ['ARIZA'];
       case 'KITCHEN':
-        return ['YEMEKHANE', 'KAT_KANALLARI'];
-      case 'SUPER_ADMIN':
+        return ['YEMEKHANE'];
       case 'DORM_OFFICER':
-        return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
+        return ['TAKVIM', 'MAKINELER', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
       default:
-        return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN', 'KAT_KANALLARI'];
+        return [];
+    }
+  }
+
+  void _selectSuperAdminModule(String? moduleKey) {
+    final oldTab = _tab;
+    final nextModule = moduleKey;
+    final nextTabs = (() {
+      switch (nextModule ?? 'SUPER_ADMIN_SELECTOR') {
+        case 'LAUNDRY': return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN'];
+        case 'FLOOR_REP': return ['KAT_KANALLARI', 'ARIZA'];
+        case 'TECHNICAL': return ['ARIZA'];
+        case 'KITCHEN': return ['YEMEKHANE'];
+        case 'DORM_OFFICER': return ['TAKVIM', 'MAKINELER', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
+        default: return <String>[];
+      }
+    })();
+    final nextTab = TabController(length: nextTabs.isEmpty ? 1 : nextTabs.length, vsync: this);
+    setState(() {
+      _superAdminModule = nextModule;
+      _tab = nextTab;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => oldTab.dispose());
+    if (moduleKey == 'LAUNDRY' || moduleKey == 'DORM_OFFICER') {
+      _load();
     }
   }
 
@@ -234,12 +277,13 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: _tabsForRole().length, vsync: this);
+    final initTabs = _tabsForRole();
+    _tab = TabController(length: initTabs.isEmpty ? 1 : initTabs.length, vsync: this);
     _load();
     _realtime = SalyaRealtimeClient(widget.api)..connect();
     _realtime!.events.listen((ev) {
-      if ((ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY') || ev['type'] == 'LAUNDRY_MACHINES_UPDATED') {
-        if (mounted) _load();
+      if (ev['type'] == 'laundry:state_changed' || (ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY') || ev['type'] == 'LAUNDRY_MACHINES_UPDATED') {
+        if (mounted) _load(silent: true);
       }
     });
     SalyaPushService.syncToken(api: widget.api, appName: 'personelpanel');
@@ -255,12 +299,12 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     super.dispose();
   }
 
-  Future<void> _load() async {
-    if (!['LAUNDRY', 'SUPER_ADMIN', 'DORM_OFFICER'].contains(_roleCategory)) {
-      if (mounted) setState(() => _loading = false);
+  Future<void> _load({bool silent = false}) async {
+    if (!['LAUNDRY', 'DORM_OFFICER'].contains(_roleCategory)) {
+      if (mounted && !silent) setState(() => _loading = false);
       return;
     }
-    setState(() => _loading = true);
+    if (!silent && mounted) setState(() => _loading = true);
     try {
       final res = await Future.wait([
         widget.api.get('/api/v1/laundry/staff/calendar'),
@@ -271,7 +315,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
       if (mounted) {
         setState(() {
           _bookings = (res[0]['bookings'] as List?) ?? [];
-          _onDuty = res[0]['me']?['is_on_duty'] == 1;
+          _onDuty = (res[0]['staff']?['is_on_duty'] ?? res[0]['me']?['is_on_duty']) == 1;
           _machines = (res[1]['items'] as List?) ?? [];
           _periods = (res[2]['items'] as List?) ?? [];
           _lostItems = (res[3]['items'] as List?) ?? [];
@@ -572,7 +616,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                         label: Text(pickedPhoto == null ? 'Fotoğraf Çek' : 'Fotoğraf Değiştir'),
                         onPressed: () async {
                           final xf = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 80);
-                          if (xf != null) setSt(() => pickedPhoto = File(xf.path));
+                          if (xf != null && ctx.mounted) setSt(() => pickedPhoto = File(xf.path));
                         },
                       ),
                     ),
@@ -582,7 +626,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                       tooltip: 'Galeriden Seç',
                       onPressed: () async {
                         final xf = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 80);
-                        if (xf != null) setSt(() => pickedPhoto = File(xf.path));
+                        if (xf != null && ctx.mounted) setSt(() => pickedPhoto = File(xf.path));
                       },
                     ),
                   ],
@@ -625,25 +669,144 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
     );
   }
 
+  Widget _buildSuperAdminSelector(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
+    const modules = [
+      {'k': 'LAUNDRY', 't': 'Çamaşırhane Görevlisi', 's': 'QR onay, makineler, periyotlar, unutulan eşya ve randevu takvimi', 'i': Icons.local_laundry_service_outlined},
+      {'k': 'FLOOR_REP', 't': 'Kat Sorumlusu', 's': 'Kat kanalları, öğrenci iletişimi ve kat arıza takibi', 'i': Icons.layers_outlined},
+      {'k': 'TECHNICAL', 't': 'Teknik Bakım', 's': 'Yurt içi teknik arıza kayıtları, parça bekleme ve çözüm akışı', 'i': Icons.build_outlined},
+      {'k': 'KITCHEN', 't': 'Yemekhane / Aşçıbaşı', 's': 'Günlük kahvaltı-akşam menüsü ve öğrenci yemek değerlendirmeleri', 'i': Icons.restaurant_outlined},
+      {'k': 'DORM_OFFICER', 't': 'Yurt İdaresi Görünümü', 's': 'Çamaşırhane salt-okunur takip + arıza, yemekhane ve kat kanalları', 'i': Icons.admin_panel_settings_outlined},
+    ];
+    return ListView(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + bottomPad),
+      children: [
+        SalyaCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SalyaBadge('SÜPER ADMİN MODU', inverted: true),
+              const SizedBox(height: 10),
+              Text('Görev / Modül Seçin', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: cs.onSurface)),
+              const SizedBox(height: 4),
+              Text(
+                'Yalnızca Süper Admin hesabına açık modül seçici. İstediğiniz personel arayüzüne tek dokunuşla geçebilirsiniz.',
+                style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.72)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...modules.map((m) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _selectSuperAdminModule(m['k'] as String),
+                child: SalyaCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: cs.onSurface.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(m['i'] as IconData, color: cs.onSurface),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(m['t'] as String, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                            const SizedBox(height: 2),
+                            Text(m['s'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.68))),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: cs.onSurface.withValues(alpha: 0.55)),
+                    ],
+                  ),
+                ),
+              ),
+            )),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
+    final tabs = _tabsForRole();
+
+    if (_roleCategory == 'SUPER_ADMIN_SELECTOR') {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(_roleHeaderTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          actions: [
+            IconButton(icon: Icon(widget.themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: widget.onToggleTheme),
+            IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'personelpanel')),
+            IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
+          ],
+        ),
+        body: SafeArea(top: false, bottom: true, child: _buildSuperAdminSelector(context)),
+      );
+    }
+
+    if (tabs.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('PersonelPanel', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          actions: [IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)],
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SalyaEmptyState(
+                  icon: Icons.lock_outline,
+                  title: 'Tanımlı Görev Bulunamadı',
+                  subtitle: 'Bu hesap için yetkilendirilmiş bir personel rolü atanmamış. Yurt İdaresi ile iletişime geçin.',
+                ),
+                const SizedBox(height: 16),
+                SalyaButton(label: 'Çıkış Yap', icon: Icons.logout, onPressed: widget.onLogout),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(_roleHeaderTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+        title: Text(_roleHeaderTitle, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900), overflow: TextOverflow.ellipsis),
         actions: [
+          if (_isSuperAdmin)
+            IconButton(
+              icon: const Icon(Icons.grid_view_rounded),
+              tooltip: 'Modül Değiştir',
+              onPressed: () => _selectSuperAdminModule(null),
+            ),
           IconButton(icon: Icon(widget.themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: widget.onToggleTheme),
           IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'personelpanel')),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
         ],
-        bottom: TabBar(
-          controller: _tab,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: _tabsForRole().map(_buildTabItem).toList(),
-        ),
+        bottom: tabs.length > 1
+            ? TabBar(
+                controller: _tab,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: tabs.map(_buildTabItem).toList(),
+              )
+            : null,
       ),
       body: SafeArea(
         top: false,
@@ -654,7 +817,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                 controller: _tab,
                 children: (() {
                   final map = <String, Widget>{
-                    'QR': QrCheckinTab(api: widget.api, onConfirmed: _load),
+                    'QR': QrCheckinTab(api: widget.api, onConfirmed: () => _load(silent: true)),
 
                     'TAKVIM': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
@@ -665,7 +828,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                           title: const Text('Nöbet Durumu', style: TextStyle(fontWeight: FontWeight.w800)),
                           subtitle: Text(_onDuty ? 'Aktif nöbettesin (öğrencilerde görünür)' : 'Nöbet dışısın'),
                           value: _onDuty,
-                          onChanged: (_) => _toggleShift(),
+                          onChanged: _isReadOnlyLaundry ? null : (_) => _toggleShift(),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -686,12 +849,12 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text('${b['start_time']} · ${b['machine_label']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                                        Text('Oda ${b['room_no'] ?? '-'} · @${b['username'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                                        Text('Oda ${b['room_no'] ?? b['block_room'] ?? '-'} · @${b['username'] ?? ''}', style: const TextStyle(fontSize: 12)),
                                       ],
                                     ),
                                   ),
                                   SalyaBadge('${b['status']}'),
-                                  if (b['user_id'] != null)
+                                  if (b['user_id'] != null && !_isReadOnlyLaundry)
                                     IconButton(
                                       icon: const Icon(Icons.restart_alt, size: 20),
                                       tooltip: 'Haftalık Hakkı Sıfırla',
@@ -708,7 +871,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                     'MAKINELER': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
                     children: [
-                      SalyaButton(label: '+ Yeni Makine Ekle', icon: Icons.add, onPressed: () => _addOrEditMachineDialog()),
+                      if (!_isReadOnlyLaundry) SalyaButton(label: '+ Yeni Makine Ekle', icon: Icons.add, onPressed: () => _addOrEditMachineDialog()),
                       const SizedBox(height: 10),
                       if (_machines.isEmpty)
                         const SalyaEmptyState(icon: Icons.local_laundry_service_outlined, title: 'Makine yok', subtitle: 'Çamaşır veya kurutma makinesi ekleyin.')
@@ -743,7 +906,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                                     ],
                                   ),
                                   const SizedBox(height: 10),
-                                  Wrap(
+                                  if (!_isReadOnlyLaundry) Wrap(
                                     spacing: 8,
                                     children: [
                                       OutlinedButton(
@@ -768,8 +931,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                     ],
                   ),
 
-                  // 3. Haftalık Periyotlar
-  'PERIYOTLAR': ListView(
+                    'PERIYOTLAR': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
                     children: [
                       SingleChildScrollView(
@@ -847,7 +1009,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                     'UNUTULAN': ListView(
                     padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + bottomPad),
                     children: [
-                      SalyaButton(label: '+ Unutulan Eşya Bildir', icon: Icons.add, onPressed: _addLostItemDialog),
+                      if (!_isReadOnlyLaundry) SalyaButton(label: '+ Unutulan Eşya Bildir', icon: Icons.add, onPressed: _addLostItemDialog),
                       const SizedBox(height: 10),
                       ..._lostItems.map((raw) {
                         final it = raw as Map<String, dynamic>;
@@ -865,7 +1027,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with SingleTickerProv
                                   ],
                                 ),
                                 if ((it['description'] as String?)?.isNotEmpty == true) Text('${it['description']}'),
-                                if (isOpen) ...[
+                                if (isOpen && !_isReadOnlyLaundry) ...[
                                   const SizedBox(height: 8),
                                   SalyaButton(
                                     label: 'Teslim Edildi',

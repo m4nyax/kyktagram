@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 
@@ -18,55 +19,137 @@ class QrCheckinTab extends StatefulWidget {
   State<QrCheckinTab> createState() => _QrCheckinTabState();
 }
 
-class _QrCheckinTabState extends State<QrCheckinTab> {
+class _QrCheckinTabState extends State<QrCheckinTab> with WidgetsBindingObserver {
   final _codeCtrl = TextEditingController();
   MobileScannerController? _scannerCtrl;
   bool _cameraActive = false;
-  bool _torchOn = false;
+  bool _startingCamera = false;
+  bool _permPermanentlyDenied = false;
+  String? _cameraErr;
   bool _busy = false;
   List<dynamic> _abuseLogs = [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAbuseLogs();
   }
 
-  void _openCamera() {
-    _scannerCtrl?.dispose();
-    _scannerCtrl = MobileScannerController(
-      detectionSpeed: DetectionSpeed.normal,
-      detectionTimeoutMs: 650,
-      facing: CameraFacing.back,
-      formats: const [BarcodeFormat.qrCode],
-      autoStart: true,
-    );
-    setState(() {
-      _cameraActive = true;
-      _torchOn = false;
-    });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final ctrl = _scannerCtrl;
+    if (!_cameraActive || ctrl == null) return;
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      ctrl.stop().catchError((_) {});
+    } else if (state == AppLifecycleState.resumed) {
+      ctrl.start().catchError((_) {});
+    }
   }
 
-  void _closeCamera() {
+  Future<void> _openCamera() async {
+    if (_startingCamera) return;
+    setState(() {
+      _startingCamera = true;
+      _cameraErr = null;
+      _permPermanentlyDenied = false;
+    });
+
+    try {
+      var status = await Permission.camera.status;
+      if (!status.isGranted) {
+        status = await Permission.camera.request();
+      }
+      if (!status.isGranted) {
+        if (mounted) {
+          setState(() {
+            _startingCamera = false;
+            _cameraActive = false;
+            _permPermanentlyDenied = status.isPermanentlyDenied;
+            _cameraErr = status.isPermanentlyDenied
+                ? 'Kamera izni kalıcı olarak reddedildi. Uygulama ayarlarından Kamera iznini açın.'
+                : 'QR taramak için kamera izni verilmelidir.';
+          });
+        }
+        return;
+      }
+
+      final old = _scannerCtrl;
+      _scannerCtrl = null;
+      if (old != null) {
+        try {
+          await old.stop();
+        } catch (_) {}
+        try {
+          await old.dispose();
+        } catch (_) {}
+      }
+
+      final ctrl = MobileScannerController(
+        detectionSpeed: DetectionSpeed.normal,
+        detectionTimeoutMs: 650,
+        facing: CameraFacing.back,
+        formats: const [BarcodeFormat.qrCode],
+        autoStart: false,
+      );
+      if (!mounted) {
+        await ctrl.dispose();
+        return;
+      }
+      setState(() {
+        _scannerCtrl = ctrl;
+        _cameraActive = true;
+      });
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!mounted || _scannerCtrl != ctrl) return;
+      try {
+        await ctrl.start();
+      } catch (e) {
+        if (_scannerCtrl == ctrl) _scannerCtrl = null;
+        try {
+          await ctrl.dispose();
+        } catch (_) {}
+        if (mounted) {
+          setState(() {
+            _cameraActive = false;
+            _cameraErr = 'Kamera başlatılamadı: ${e.toString().replaceFirst("Exception: ", "")}';
+          });
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _startingCamera = false);
+    }
+  }
+
+  Future<void> _closeCamera() async {
     final old = _scannerCtrl;
     _scannerCtrl = null;
     if (mounted) {
       setState(() {
         _cameraActive = false;
-        _torchOn = false;
+        _cameraErr = null;
       });
     } else {
       _cameraActive = false;
-      _torchOn = false;
     }
-    old?.dispose();
+    if (old != null) {
+      try {
+        await old.stop();
+      } catch (_) {}
+      try {
+        await old.dispose();
+      } catch (_) {}
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _codeCtrl.dispose();
-    _scannerCtrl?.dispose();
+    final old = _scannerCtrl;
     _scannerCtrl = null;
+    old?.stop().catchError((_) {}).whenComplete(() => old.dispose());
     super.dispose();
   }
 
@@ -94,7 +177,9 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
     });
 
     try {
-      final body = cleanQr.startsWith('KYK-LND:') ? {'qrPayload': cleanQr} : {'code': cleanCode};
+      final body = cleanQr.startsWith('KYK-LND:')
+          ? {'qrPayload': cleanQr}
+          : {'code': cleanQr.isNotEmpty ? cleanQr.toUpperCase() : cleanCode};
       final res = await widget.api.post('/api/v1/laundry/staff/checkin/lookup', body);
       if (!mounted) return;
       await _showVerificationModal(res);
@@ -213,7 +298,7 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                         }
                         widget.onConfirmed();
                       } catch (e) {
-                        setSt(() => working = false);
+                        if (ctx.mounted) setSt(() => working = false);
                         if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
                       }
                     },
@@ -247,7 +332,7 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                               _loadAbuseLogs();
                               widget.onConfirmed();
                             } catch (e) {
-                              setSt(() => working = false);
+                              if (ctx.mounted) setSt(() => working = false);
                               if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
                             }
                           },
@@ -285,21 +370,40 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                       valueListenable: _scannerCtrl!,
                       builder: (_, state, __) {
                         final isOn = state.torchState == TorchState.on;
+                        final unavailable = state.torchState == TorchState.unavailable;
+                        final ready = state.isInitialized && state.isRunning && !unavailable;
                         return IconButton.filledTonal(
-                          icon: Icon(isOn ? Icons.flash_on_rounded : Icons.flash_off_rounded),
-                          tooltip: isOn ? 'Flaşı Kapat' : 'Flaşı Aç',
-                          onPressed: () async {
-                            try {
-                              await _scannerCtrl?.toggleTorch();
-                              if (mounted) setState(() => _torchOn = !isOn);
-                            } catch (_) {
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Bu cihazda kamera flaşı desteklenmiyor veya henüz hazır değil.')),
-                                );
-                              }
-                            }
-                          },
+                          icon: Icon(
+                            unavailable
+                                ? Icons.no_flash_rounded
+                                : (isOn ? Icons.flash_on_rounded : Icons.flash_off_rounded),
+                          ),
+                          tooltip: unavailable
+                              ? 'Flaş desteklenmiyor'
+                              : (isOn ? 'Flaşı Kapat' : 'Flaşı Aç'),
+                          onPressed: !ready
+                              ? () {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        unavailable
+                                            ? 'Bu cihazın arka kamerasında flaş desteklenmiyor.'
+                                            : 'Kamera hazır olduğunda flaş aktif olacaktır.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              : () async {
+                                  try {
+                                    await _scannerCtrl?.toggleTorch();
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Flaş açılamadı: $e')),
+                                      );
+                                    }
+                                  }
+                                },
                         );
                       },
                     ),
@@ -311,6 +415,30 @@ class _QrCheckinTabState extends State<QrCheckinTab> {
                 style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.72)),
               ),
               const SizedBox(height: 12),
+              if (_cameraErr != null && !_cameraActive) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: cs.errorContainer.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(_cameraErr!, style: TextStyle(fontSize: 12.5, color: cs.onSurface)),
+                      if (_permPermanentlyDenied) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => openAppSettings(),
+                          icon: const Icon(Icons.settings_outlined, size: 18),
+                          label: const Text('Uygulama İzin Ayarlarını Aç'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
               if (_cameraActive) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),

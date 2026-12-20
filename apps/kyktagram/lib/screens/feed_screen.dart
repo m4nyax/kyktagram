@@ -344,6 +344,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final ctrl = TextEditingController();
     List<dynamic> comments = [];
     bool loading = true;
+    bool fetchTriggered = false;
 
     await showModalBottomSheet(
       context: context,
@@ -351,7 +352,8 @@ class _FeedScreenState extends State<FeedScreen> {
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) {
-          if (loading) {
+          if (loading && !fetchTriggered) {
+            fetchTriggered = true;
             widget.api.get('/api/v1/posts/$postId/comments').then((res) {
               if (ctx.mounted) {
                 setSt(() {
@@ -420,7 +422,12 @@ class _FeedScreenState extends State<FeedScreen> {
                           ctrl.clear();
                           try {
                             await widget.api.post('/api/v1/posts/$postId/comments', {'body': body});
-                            setSt(() => loading = true);
+                            if (ctx.mounted) {
+                              setSt(() {
+                                loading = true;
+                                fetchTriggered = false;
+                              });
+                            }
                             _load(silent: true);
                           } catch (e) {
                             if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
@@ -657,6 +664,7 @@ class _FeedScreenState extends State<FeedScreen> {
                       final accentColor = isUrgent
                           ? const Color(0xFFE53935)
                           : (isImportant ? const Color(0xFFF59E0B) : cs.primary);
+                      final accentFg = (isUrgent || isImportant) ? Colors.white : cs.onPrimary;
                       final badgeText = isUrgent
                           ? 'ACİL · YURT İDARESİ'
                           : (isImportant ? 'ÖNEMLİ · YURT İDARESİ' : 'RESMİ DUYURU · YURT İDARESİ');
@@ -687,7 +695,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                           color: accentColor,
                                           borderRadius: BorderRadius.circular(6),
                                         ),
-                                        child: Text(badgeText, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                                        child: Text(badgeText, style: TextStyle(color: accentFg, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
                                       ),
                                       const SizedBox(height: 12),
                                       Text('${ann['title'] ?? ''}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
@@ -727,7 +735,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                     child: Icon(
                                       isUrgent ? Icons.warning_amber_rounded : Icons.campaign_rounded,
                                       size: 20,
-                                      color: Colors.white,
+                                      color: accentFg,
                                     ),
                                   ),
                                   const SizedBox(width: 12),

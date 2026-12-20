@@ -6,8 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
 /// Ekosistem tek sürüm sabiti (4 APK + güncelleyici tam senkron)
-const String kSalyaAppVersion = '5.0.0';
-const int kSalyaBuildNumber = 15;
+const String kSalyaAppVersion = '5.1.1';
+const int kSalyaBuildNumber = 17;
 
 class SalyaUpdateInfo {
   final bool hasUpdate;
@@ -92,13 +92,11 @@ class SalyaUpdater {
     String minRequired = '1.0.0';
     try {
       final cfg = await api.get('/api/v1/app/update-config');
-      if (cfg is Map<String, dynamic>) {
-        final cfgRepo = (cfg['githubRepo'] as String?)?.trim() ?? '';
-        if (cfgRepo.isNotEmpty) repo = cfgRepo;
-        minRequired = appKeyword == 'paneltagram'
-            ? (cfg['minRequiredVersionPaneltagram'] as String?) ?? '1.0.0'
-            : (cfg['minRequiredVersionKyktagram'] as String?) ?? '1.0.0';
-      }
+      final cfgRepo = (cfg['githubRepo'] as String?)?.trim() ?? '';
+      if (cfgRepo.isNotEmpty) repo = cfgRepo;
+      minRequired = appKeyword == 'paneltagram'
+          ? (cfg['minRequiredVersionPaneltagram'] as String?) ?? '1.0.0'
+          : (cfg['minRequiredVersionKyktagram'] as String?) ?? '1.0.0';
     } catch (_) {}
 
     final uri = Uri.parse('https://api.github.com/repos/$repo/releases/latest');
@@ -106,7 +104,7 @@ class SalyaUpdater {
     try {
       res = await http.get(uri, headers: {
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'KYKTagram-OTA-Updater/5.0.0',
+        'User-Agent': 'KYKTagram-OTA-Updater/5.1.1',
       }).timeout(const Duration(seconds: 15));
     } catch (_) {
       return SalyaUpdateInfo(
@@ -147,7 +145,7 @@ class SalyaUpdater {
     }
 
     final hasUpd = isNewer(tag, installedFull) && apkUrl != null;
-    final mandatory = isNewer(minRequired, installedFull);
+    final mandatory = isNewer(minRequired, installedFull) && apkUrl != null;
 
     return SalyaUpdateInfo(
       hasUpdate: hasUpd || mandatory,
@@ -171,7 +169,7 @@ class SalyaUpdater {
       final req = http.Request('GET', Uri.parse(url))
         ..followRedirects = true
         ..maxRedirects = 8
-        ..headers['User-Agent'] = 'KYKTagram-OTA-Downloader/5.0.0'
+        ..headers['User-Agent'] = 'KYKTagram-OTA-Downloader/5.1.1'
         ..headers['Accept'] = 'application/octet-stream, application/vnd.android.package-archive, */*';
 
       final streamed = await client.send(req).timeout(const Duration(seconds: 120));
@@ -200,15 +198,18 @@ class SalyaUpdater {
       final sink = file.openWrite();
       int received = 0;
 
-      await for (final chunk in streamed.stream) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (total > 0 && onProgress != null) {
-          onProgress((received / total).clamp(0.0, 1.0));
+      try {
+        await for (final chunk in streamed.stream) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0 && onProgress != null) {
+            onProgress((received / total).clamp(0.0, 1.0));
+          }
         }
+        await sink.flush();
+      } finally {
+        await sink.close();
       }
-      await sink.flush();
-      await sink.close();
 
       final len = await file.length();
       if (len < 100 * 1024) {

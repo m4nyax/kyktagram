@@ -10,7 +10,7 @@ const { isDormManager } = require('../services/rolesAndBuilding');
 const { emitToAll } = require('../services/realtime');
 const { notifyUser } = require('../services/fcm');
 const { moderateText } = require('../moderation/engine');
-const { askBicanAi, ensureDefaultBicanFaqs } = require('./bicanAiService');
+const { askBicanAi, ensureDefaultBicanFaqs, syncKykAiFts } = require('./bicanAiService');
 
 const COUPON_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function generateCouponCode6() {
@@ -49,13 +49,33 @@ async function verifyMerchantSession(request, reply) {
   if (!token) return reply.code(401).send({ error: 'Esnaf girişi gereklidir.' });
   try {
     const payload = jwt.verify(token, config.jwtAccessSecret);
-    if (payload.typ !== 'MERCHANT_PARTNER') {
-      return reply.code(403).send({ error: 'Geçersiz esnaf oturumu.' });
-    }
     const db = getDb();
-    const m = db.prepare('SELECT id, username, name, category, discount_title, discount_detail, is_active FROM merchant_partners WHERE id = ?').get(payload.sub);
-    if (!m || !m.is_active) return reply.code(403).send({ error: 'Esnaf hesabı pasif veya bulunamadı.' });
-    request.merchant = m;
+    if (payload.typ === 'MERCHANT_PARTNER') {
+      const m = db.prepare('SELECT id, username, name, category, discount_title, discount_detail, is_active FROM merchant_partners WHERE id = ?').get(payload.sub);
+      if (!m || !m.is_active) return reply.code(403).send({ error: 'Esnaf hesabı pasif veya bulunamadı.' });
+      request.merchant = m;
+      return;
+    }
+    // Süper Admin & Moderatör evrensel erişimi (403 engeli olmadan!)
+    const u = db.prepare("SELECT id, username, display_name, role FROM users WHERE id = ? AND status = 'ACTIVE'").get(payload.sub);
+    if (u && ['SUPER_ADMIN', 'MODERATOR'].includes(u.role)) {
+      const reqMid = request.query?.merchantId || request.body?.merchantId || null;
+      const m = reqMid
+        ? db.prepare('SELECT id, username, name, category, discount_title, discount_detail, is_active FROM merchant_partners WHERE id = ?').get(reqMid)
+        : db.prepare('SELECT id, username, name, category, discount_title, discount_detail, is_active FROM merchant_partners WHERE is_active = 1 ORDER BY created_at ASC LIMIT 1').get();
+      request.merchant = m || {
+        id: 'SUPER_ADMIN_GLOBAL',
+        username: u.username,
+        name: `${u.display_name} (Süper Yönetici)`,
+        category: 'Tüm İşletmeler',
+        discount_title: 'Evrensel Doğrulama',
+        discount_detail: 'Tüm anlaşmalı işletmelerin kuponlarını doğrulayabilir.',
+        is_active: 1,
+      };
+      request.isSuperAdminMerchant = true;
+      return;
+    }
+    return reply.code(403).send({ error: 'Geçersiz esnaf oturumu.' });
   } catch {
     return reply.code(401).send({ error: 'Oturum geçersiz veya süresi dolmuş.' });
   }
@@ -142,7 +162,6 @@ async function v4FeaturesRoutes(fastify) {
       SELECT u.id FROM users u
       LEFT JOIN home_leave_statuses h ON h.user_id = u.id
       WHERE u.status = 'ACTIVE' AND COALESCE(h.is_on_leave, 0) = 0
-      LIMIT 400
     `).all();
     for (const st of students) {
       notifyUser(db, {
@@ -201,14 +220,22 @@ async function v4FeaturesRoutes(fastify) {
 
     const quietHours = [...slots].sort((a, b) => a.count - b.count).slice(0, 3).map((s) => s.hour);
     const machines = db.prepare('SELECT id, label, kind AS machine_type, status, ends_at, user_id, is_out_of_order FROM laundry_machines').all();
-    const myRunning = machines.filter((m) => m.user_id === request.user.id && m.status === 'RUNNING');
+    const todayKey = getTurkeyDateKey();
+    const activeBookings = db.prepare(`
+      SELECT b.id, b.machine_id, b.user_id, b.status, b.ends_at, b.end_time, m.label
+      FROM laundry_bookings b
+      JOIN laundry_machines m ON m.id = b.machine_id
+      WHERE b.booking_date = ? AND b.status IN ('WASHING', 'DRYING')
+    `).all(todayKey);
+    const busyMachineIds = new Set(activeBookings.map((b) => b.machine_id));
+    const myRunning = activeBookings.filter((b) => b.user_id === request.user.id);
 
     return reply.send({
       slots,
       recommendedQuietHours: quietHours,
-      liveFreeWashers: machines.filter((m) => m.machine_type === 'WASHER' && m.status === 'FREE' && !m.is_out_of_order).length,
-      liveFreeDryers: machines.filter((m) => m.machine_type === 'DRYER' && m.status === 'FREE' && !m.is_out_of_order).length,
-      myRunningMachines: myRunning.map((m) => ({ id: m.id, label: m.label, endsAt: m.ends_at })),
+      liveFreeWashers: machines.filter((m) => m.machine_type === 'WASHER' && !m.is_out_of_order && m.status !== 'RUNNING' && !busyMachineIds.has(m.id)).length,
+      liveFreeDryers: machines.filter((m) => m.machine_type === 'DRYER' && !m.is_out_of_order && m.status !== 'RUNNING' && !busyMachineIds.has(m.id)).length,
+      myRunningMachines: myRunning.map((b) => ({ id: b.machine_id, label: b.label, endsAt: b.ends_at || b.end_time })),
     });
   });
 
@@ -278,6 +305,8 @@ async function v4FeaturesRoutes(fastify) {
   fastify.post('/api/v1/v4/academic-notes/:id/upvote', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const noteId = request.params.id;
+    const note = db.prepare('SELECT id FROM academic_notes WHERE id = ?').get(noteId);
+    if (!note) return reply.code(404).send({ error: 'Ders notu bulunamadı.' });
     const exists = db.prepare('SELECT 1 FROM academic_note_votes WHERE note_id = ? AND user_id = ?').get(noteId, request.user.id);
     if (exists) {
       db.prepare('DELETE FROM academic_note_votes WHERE note_id = ? AND user_id = ?').run(noteId, request.user.id);
@@ -318,15 +347,74 @@ async function v4FeaturesRoutes(fastify) {
 
   fastify.post('/api/v1/idare/tournaments', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Turnuva açma yetkisi yalnızca İdare/Yöneticilere aittir.' });
-    const { title, sportType = 'Satranç', description = '', maxParticipants = 16, startDate = '' } = request.body || {};
+    const {
+      title,
+      sportType = 'Halı Saha',
+      description = '',
+      maxParticipants = 16,
+      startDate = '',
+      registrationEnd = '',
+      format = 'KNOCKOUT',
+      teamSize = 1,
+      rules = '',
+      prize = '',
+      venue = '',
+    } = request.body || {};
     if (!title) return reply.code(400).send({ error: 'Turnuva başlığı zorunludur.' });
     const db = getDb();
     const id = generateId('trn');
     db.prepare(`
-      INSERT INTO dorm_tournaments (id, title, sport_type, description, max_participants, start_date, status, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
-    `).run(id, String(title).trim().slice(0, 100), String(sportType).trim().slice(0, 40), String(description).trim().slice(0, 500), Math.min(64, Math.max(4, Number(maxParticipants) || 16)), String(startDate).slice(0, 30), request.user.id, nowIso());
+      INSERT INTO dorm_tournaments (id, title, sport_type, description, max_participants, start_date, registration_end, format, team_size, rules, prize, venue, status, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+    `).run(
+      id,
+      String(title).trim().slice(0, 100),
+      String(sportType).trim().slice(0, 40),
+      String(description).trim().slice(0, 600),
+      Math.min(128, Math.max(2, Number(maxParticipants) || 16)),
+      String(startDate || '').slice(0, 30),
+      String(registrationEnd || '').slice(0, 30),
+      String(format || 'KNOCKOUT').toUpperCase().slice(0, 24),
+      Math.min(15, Math.max(1, Number(teamSize) || 1)),
+      String(rules || '').trim().slice(0, 800),
+      String(prize || '').trim().slice(0, 200),
+      String(venue || '').trim().slice(0, 120),
+      request.user.id,
+      nowIso()
+    );
     return reply.code(201).send({ ok: true, id });
+  });
+
+  fastify.patch('/api/v1/idare/tournaments/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
+    const db = getDb();
+    const t = db.prepare('SELECT * FROM dorm_tournaments WHERE id = ?').get(request.params.id);
+    if (!t) return reply.code(404).send({ error: 'Turnuva bulunamadı.' });
+    const b = request.body || {};
+    db.prepare(`
+      UPDATE dorm_tournaments
+      SET status = ?, title = ?, sport_type = ?, description = ?, rules = ?, prize = ?, venue = ?
+      WHERE id = ?
+    `).run(
+      b.status ? String(b.status).toUpperCase() : t.status,
+      b.title ? String(b.title).trim().slice(0, 100) : t.title,
+      b.sportType ? String(b.sportType).trim().slice(0, 40) : t.sport_type,
+      b.description !== undefined ? String(b.description).trim().slice(0, 600) : t.description,
+      b.rules !== undefined ? String(b.rules).trim().slice(0, 800) : (t.rules || ''),
+      b.prize !== undefined ? String(b.prize).trim().slice(0, 200) : (t.prize || ''),
+      b.venue !== undefined ? String(b.venue).trim().slice(0, 120) : (t.venue || ''),
+      t.id
+    );
+    return reply.send({ ok: true, id: t.id });
+  });
+
+  fastify.delete('/api/v1/idare/tournaments/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+    if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
+    const db = getDb();
+    db.prepare('DELETE FROM tournament_matches WHERE tournament_id = ?').run(request.params.id);
+    db.prepare('DELETE FROM tournament_participants WHERE tournament_id = ?').run(request.params.id);
+    db.prepare('DELETE FROM dorm_tournaments WHERE id = ?').run(request.params.id);
+    return reply.send({ ok: true });
   });
 
   fastify.post('/api/v1/v4/tournaments/:id/join', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -361,7 +449,10 @@ async function v4FeaturesRoutes(fastify) {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const { playerAId, playerBId, scoreA = 0, scoreB = 0, roundLabel = '1. Tur' } = request.body || {};
     if (!playerAId || !playerBId) return reply.code(400).send({ error: 'İki katılımcı seçilmelidir.' });
+    if (String(playerAId) === String(playerBId)) return reply.code(400).send({ error: 'Aynı katılımcı kendisiyle eşleştirilemez.' });
     const db = getDb();
+    const trn = db.prepare('SELECT id FROM dorm_tournaments WHERE id = ?').get(request.params.id);
+    if (!trn) return reply.code(404).send({ error: 'Turnuva bulunamadı.' });
     const sA = Number(scoreA) || 0;
     const sB = Number(scoreB) || 0;
     const id = generateId('trm');
@@ -384,7 +475,8 @@ async function v4FeaturesRoutes(fastify) {
   // MADDE 9 (DERİN): BİCAN AI AKILLI YURT ASİSTANI (0 TL)
   // =========================================================================
   fastify.get('/api/v1/v4/bican-ai/suggestions', { preHandler: [verifyRequestUser] }, async (request, reply) => {
-    ensureDefaultBicanFaqs(getDb());
+    const db = getDb();
+    if (!db.prepare('SELECT id FROM bican_ai_faq LIMIT 1').get()) ensureDefaultBicanFaqs(db);
     return reply.send({
       suggestions: [
         'Bugün yemekhanede ne var?',
@@ -400,7 +492,7 @@ async function v4FeaturesRoutes(fastify) {
   fastify.post('/api/v1/v4/bican-ai/ask', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const q = String(request.body?.query || '').trim();
     if (!q) return reply.code(400).send({ error: 'Lütfen bir soru yazın.' });
-    const res = askBicanAi(getDb(), { userId: request.user.id, query: q });
+    const res = await askBicanAi(getDb(), { userId: request.user.id, query: q });
     return reply.send(res);
   });
 
@@ -430,16 +522,20 @@ async function v4FeaturesRoutes(fastify) {
       : String(keywords || '').split(',').map((s) => s.trim()).filter(Boolean);
     const id = generateId('faq');
     const now = nowIso();
-    getDb().prepare(`
+    const db = getDb();
+    db.prepare(`
       INSERT INTO bican_ai_faq (id, category, question, keywords_json, answer, action_route, action_label, priority, hit_count, is_active, updated_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?)
     `).run(id, String(category).slice(0, 40), String(question).slice(0, 200), JSON.stringify(kwArr), String(answer).slice(0, 1000), String(actionRoute).slice(0, 40), String(actionLabel).slice(0, 40), Number(priority) || 8, request.user.username, now, now);
+    syncKykAiFts(db);
     return reply.code(201).send({ ok: true, id });
   });
 
   fastify.delete('/api/v1/idare/bican-ai/faqs/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
-    getDb().prepare('DELETE FROM bican_ai_faq WHERE id = ?').run(request.params.id);
+    const db = getDb();
+    db.prepare('DELETE FROM bican_ai_faq WHERE id = ?').run(request.params.id);
+    syncKykAiFts(db);
     return reply.send({ ok: true });
   });
 
@@ -450,19 +546,25 @@ async function v4FeaturesRoutes(fastify) {
     const db = getDb();
     const enabled = db.prepare("SELECT value FROM server_settings WHERE key = 'slow_mode_enabled'").get()?.value === 'true';
     const cooldownSec = Number(db.prepare("SELECT value FROM server_settings WHERE key = 'slow_mode_cooldown_sec'").get()?.value || 30);
-    return reply.send({ enabled, cooldownSec });
+    const targetScope = db.prepare("SELECT value FROM server_settings WHERE key = 'slow_mode_scope'").get()?.value || 'ALL_PUBLIC';
+    const reason = db.prepare("SELECT value FROM server_settings WHERE key = 'slow_mode_reason'").get()?.value || '';
+    return reply.send({ enabled, cooldownSec, targetScope, reason });
   });
 
   fastify.patch('/api/v1/idare/slow-mode', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const enabled = Boolean(request.body?.enabled);
     const cooldownSec = Math.min(600, Math.max(5, Number(request.body?.cooldownSec || 30)));
+    const targetScope = String(request.body?.targetScope || 'ALL_PUBLIC').toUpperCase().slice(0, 32);
+    const reason = String(request.body?.reason || '').trim().slice(0, 160);
     const db = getDb();
     const now = nowIso();
     db.prepare("INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES ('slow_mode_enabled', ?, ?)").run(enabled ? 'true' : 'false', now);
     db.prepare("INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES ('slow_mode_cooldown_sec', ?, ?)").run(String(cooldownSec), now);
-    emitToAll({ type: 'SLOW_MODE_UPDATED', enabled, cooldownSec });
-    return reply.send({ ok: true, enabled, cooldownSec });
+    db.prepare("INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES ('slow_mode_scope', ?, ?)").run(targetScope, now);
+    db.prepare("INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES ('slow_mode_reason', ?, ?)").run(reason, now);
+    emitToAll({ type: 'SLOW_MODE_UPDATED', enabled, cooldownSec, targetScope, reason });
+    return reply.send({ ok: true, enabled, cooldownSec, targetScope, reason });
   });
 
   // =========================================================================
@@ -520,11 +622,13 @@ async function v4FeaturesRoutes(fastify) {
     `).get(merchant.id, request.user.id, now);
 
     if (!coupon) {
-      const todayPrefix = getTurkeyDateKey();
+      const todayKey = getTurkeyDateKey();
+      const trDayStartUtc = new Date(`${todayKey}T00:00:00+03:00`).toISOString();
+      const trDayEndUtc = new Date(`${todayKey}T23:59:59.999+03:00`).toISOString();
       const usedToday = db.prepare(`
         SELECT id FROM merchant_coupons
-        WHERE merchant_id = ? AND user_id = ? AND status = 'REDEEMED' AND redeemed_at LIKE ?
-      `).get(merchant.id, request.user.id, `${todayPrefix}%`);
+        WHERE merchant_id = ? AND user_id = ? AND status = 'REDEEMED' AND redeemed_at >= ? AND redeemed_at <= ?
+      `).get(merchant.id, request.user.id, trDayStartUtc, trDayEndUtc);
       if (usedToday) {
         return reply.code(429).send({ error: 'Bu işletmedeki günlük öğrenci indirim kuponunuzu bugün zaten kullandınız.' });
       }
@@ -568,19 +672,31 @@ async function v4FeaturesRoutes(fastify) {
     return reply.send({ items: rows });
   });
 
-  fastify.post('/api/v1/merchant/auth/login', async (request, reply) => {
-    const { username, pin } = request.body || {};
-    if (!username || !pin) return reply.code(400).send({ error: 'İşletme kullanıcı adı ve PIN/şifre zorunludur.' });
+  fastify.post('/api/v1/merchant/auth/login', { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : 15, timeWindow: '5 minutes' } } }, async (request, reply) => {
+    const { username, pin, password } = request.body || {};
+    const secretVal = pin || password;
+    if (!username || !secretVal) return reply.code(400).send({ error: 'İşletme kullanıcı adı ve PIN/şifre zorunludur.' });
     const db = getDb();
-    const m = db.prepare('SELECT * FROM merchant_partners WHERE LOWER(username) = LOWER(?) AND is_active = 1').get(String(username).trim());
-    if (!m || !verifyPassword(String(pin), m.pin_hash)) {
-      return reply.code(401).send({ error: 'İşletme adı veya PIN/şifre hatalı.' });
+    const cleanUser = String(username).trim();
+    const m = db.prepare('SELECT * FROM merchant_partners WHERE LOWER(username) = LOWER(?) AND is_active = 1').get(cleanUser);
+    if (m && verifyPassword(String(secretVal), m.pin_hash)) {
+      const token = jwt.sign({ sub: m.id, username: m.username, typ: 'MERCHANT_PARTNER' }, config.jwtAccessSecret, { expiresIn: '24h' });
+      return reply.send({
+        accessToken: token,
+        merchant: { id: m.id, username: m.username, name: m.name, category: m.category, discountTitle: m.discount_title },
+      });
     }
-    const token = jwt.sign({ sub: m.id, username: m.username, typ: 'MERCHANT_PARTNER' }, config.jwtAccessSecret, { expiresIn: '24h' });
-    return reply.send({
-      accessToken: token,
-      merchant: { id: m.id, username: m.username, name: m.name, category: m.category, discountTitle: m.discount_title },
-    });
+    // Süper Admin & Moderatör evrensel esnaf paneli girişi
+    const u = db.prepare("SELECT * FROM users WHERE (LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)) AND status = 'ACTIVE'").get(cleanUser, cleanUser);
+    if (u && ['SUPER_ADMIN', 'MODERATOR'].includes(u.role) && verifyPassword(String(secretVal), u.password_hash)) {
+      const token = jwt.sign({ sub: u.id, username: u.username, role: u.role, typ: 'SUPER_ADMIN_MERCHANT' }, config.jwtAccessSecret, { expiresIn: '24h' });
+      return reply.send({
+        accessToken: token,
+        isSuperAdmin: true,
+        merchant: { id: 'SUPER_ADMIN_GLOBAL', username: u.username, name: `${u.display_name} (Süper Yönetici)`, category: 'Tüm İşletmeler', discountTitle: 'Evrensel Esnaf Erişimi' },
+      });
+    }
+    return reply.code(401).send({ error: 'İşletme adı veya PIN/şifre hatalı.' });
   });
 
   fastify.post('/api/v1/merchant/verify', { preHandler: [verifyMerchantSession] }, async (request, reply) => {
@@ -593,14 +709,14 @@ async function v4FeaturesRoutes(fastify) {
     if (raw.startsWith('KYK-ESN:')) {
       const parts = raw.split(':');
       const couponId = parts[1];
-      coupon = db.prepare('SELECT * FROM merchant_coupons WHERE id = ? AND merchant_id = ?').get(couponId, request.merchant.id);
+      coupon = request.isSuperAdminMerchant ? db.prepare('SELECT * FROM merchant_coupons WHERE id = ?').get(couponId) : db.prepare('SELECT * FROM merchant_coupons WHERE id = ? AND merchant_id = ?').get(couponId, request.merchant.id);
       if (!coupon) return reply.code(404).send({ error: 'Bu işletmeye ait geçerli bir kupon bulunamadı.' });
       if (!verifyMerchantTotpQr(raw, coupon.id, coupon.hmac_secret)) {
         return reply.code(400).send({ error: 'Dinamik QR kodunun 30 saniyelik süresi dolmuş veya imza geçersiz. Öğrenciden taze QR isteyin.' });
       }
     } else {
       coupon = db.prepare('SELECT * FROM merchant_coupons WHERE UPPER(code_6digit) = UPPER(?) AND merchant_id = ? ORDER BY created_at DESC LIMIT 1')
-        .get(raw, request.merchant.id);
+        .get(raw, request.isSuperAdminMerchant ? (db.prepare('SELECT merchant_id FROM merchant_coupons WHERE UPPER(code_6digit) = UPPER(?) ORDER BY created_at DESC LIMIT 1').get(raw)?.merchant_id || '') : request.merchant.id);
       if (!coupon) return reply.code(404).send({ error: 'Bu işletmeye ait 6 haneli kupon kodu bulunamadı.' });
     }
 
@@ -613,10 +729,12 @@ async function v4FeaturesRoutes(fastify) {
     }
 
     const now = nowIso();
+    const targetMerchantId = coupon.merchant_id;
+    const targetMerchant = db.prepare('SELECT id, name, discount_title, discount_detail FROM merchant_partners WHERE id = ?').get(targetMerchantId) || request.merchant;
     db.prepare("UPDATE merchant_coupons SET status = 'REDEEMED', redeemed_at = ?, redeemed_by_merchant_id = ? WHERE id = ?")
-      .run(now, request.merchant.id, coupon.id);
+      .run(now, targetMerchantId, coupon.id);
     db.prepare('UPDATE merchant_partners SET total_redemptions = total_redemptions + 1, updated_at = ? WHERE id = ?')
-      .run(now, request.merchant.id);
+      .run(now, targetMerchantId);
 
     const stu = db.prepare('SELECT username, display_name, dorm_name FROM users WHERE id = ?').get(coupon.user_id);
     return reply.send({
@@ -626,8 +744,9 @@ async function v4FeaturesRoutes(fastify) {
       code6: coupon.code_6digit,
       studentName: stu?.display_name || stu?.username || 'KYK Öğrencisi',
       dormName: stu?.dorm_name || config.defaultDorm,
-      discountTitle: request.merchant.discount_title,
-      discountDetail: request.merchant.discount_detail,
+      merchantName: targetMerchant?.name || request.merchant.name,
+      discountTitle: targetMerchant?.discount_title || request.merchant.discount_title,
+      discountDetail: targetMerchant?.discount_detail || request.merchant.discount_detail,
       redeemedAt: now,
     });
   });
@@ -638,10 +757,10 @@ async function v4FeaturesRoutes(fastify) {
       SELECT c.id, c.code_6digit, c.redeemed_at, u.display_name AS student_name
       FROM merchant_coupons c
       LEFT JOIN users u ON u.id = c.user_id
-      WHERE c.merchant_id = ? AND c.status = 'REDEEMED'
+      WHERE (? = 'SUPER_ADMIN_GLOBAL' OR c.merchant_id = ?) AND c.status = 'REDEEMED'
       ORDER BY c.redeemed_at DESC
       LIMIT 40
-    `).all(request.merchant.id);
+    `).all(request.merchant.id, request.merchant.id);
     return reply.send({ merchant: request.merchant, items });
   });
 

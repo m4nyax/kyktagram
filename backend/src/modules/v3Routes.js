@@ -80,7 +80,10 @@ async function v3Routes(fastify) {
       }
     }
 
-    const status = mod.action === 'QUARANTINE' ? 'PENDING_MODERATION' : 'PUBLISHED';
+    const imgFlagged = savedImg && savedImg.nsfwResult && savedImg.nsfwResult.action === 'QUARANTINE';
+    const status = (mod.action === 'QUARANTINE' || imgFlagged) ? 'PENDING_MODERATION' : 'PUBLISHED';
+    const reasons = [...(mod.reasons || []), ...(imgFlagged ? (savedImg.nsfwResult.reasons || ['NSFW_IMAGE']) : [])];
+    const riskScore = Math.max(mod.riskScore || 0, imgFlagged ? (savedImg.nsfwResult.riskScore || 0.8) : 0);
     const id = generateId('lfd');
     const now = nowIso();
     const expiresAt = addDaysIso(7);
@@ -107,8 +110,8 @@ async function v3Routes(fastify) {
         entityType: 'LOST_FOUND',
         entityId: id,
         authorId: request.user.id,
-        reasons: mod.reasons,
-        riskScore: mod.riskScore,
+        reasons,
+        riskScore,
         snapshot: { kind, title, description, locationText },
       });
     } else {
@@ -131,33 +134,98 @@ async function v3Routes(fastify) {
     return reply.send({ ok: true });
   });
 
-  // === V3.2 ÇAMAŞIRHANE / ETÜT / YEMEKHANE / SPOR CANLI YOĞUNLUK ===
+  // === V5.0 CANLI YOĞUNLUK MOTORU (HİBRİT CANLI SİNYAL + ÜSTEL ZAMAN AZALIMI + SPAM KORUMASI) ===
   fastify.get('/api/v1/v3/crowd', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
-    const sinceIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    const nowMs = Date.now();
+    const sinceIso = new Date(nowMs - 90 * 60 * 1000).toISOString();
+    const trNow = new Date(nowMs + 3 * 3600 * 1000);
+    const trHour = trNow.getUTCHours() + trNow.getUTCMinutes() / 60;
+    const todayKey = trNow.toISOString().slice(0, 10);
+
+    // Canlı sistem sinyalleri (0 TL — hem makine hem aktif çamaşır randevularından türetilir)
+    const machines = db.prepare('SELECT id, status, is_out_of_order FROM laundry_machines').all();
+    const activeMachines = machines.filter((m) => !m.is_out_of_order);
+    const activeBookingMachineIds = new Set(
+      db.prepare("SELECT DISTINCT machine_id FROM laundry_bookings WHERE booking_date = ? AND status IN ('WASHING', 'DRYING', 'WASH_DONE')").all(todayKey).map((b) => b.machine_id)
+    );
+    const busyMachines = activeMachines.filter((m) => m.status === 'RUNNING' || m.status === 'DONE' || activeBookingMachineIds.has(m.id)).length;
+    const laundryRatio = activeMachines.length > 0 ? busyMachines / activeMachines.length : 0;
+
+    const mealVotes = db.prepare('SELECT COUNT(*) AS c FROM meal_attendance_votes WHERE menu_date = ? AND will_eat = 1').get(todayKey)?.c || 0;
+    const inMealPeak = (trHour >= 7.0 && trHour <= 10.5) || (trHour >= 17.0 && trHour <= 20.5);
+
+    const activeStudy = db.prepare("SELECT COUNT(*) AS c FROM study_matches WHERE status = 'OPEN'").get()?.c || 0;
+
     const areas = CROWD_AREAS.map((a) => {
       const reports = db.prepare(`
         SELECT level, note, created_at FROM crowd_reports
         WHERE area = ? AND created_at > ?
-        ORDER BY created_at DESC LIMIT 30
+        ORDER BY created_at DESC LIMIT 40
       `).all(a.key, sinceIso);
+
       const counts = { BOS: 0, ORTA: 0, DOLU: 0 };
-      for (const r of reports) counts[r.level] = (counts[r.level] || 0) + 1;
-      let currentLevel = 'BILINMIYOR';
-      if (reports.length > 0) {
-        currentLevel = Object.entries(counts).sort((x, y) => y[1] - x[1])[0][0];
+      let weightedSum = 0;
+      let weightTotal = 0;
+      const halfLifeMin = 25;
+
+      for (const r of reports) {
+        counts[r.level] = (counts[r.level] || 0) + 1;
+        const ageMin = Math.max(0, (nowMs - Date.parse(r.created_at)) / 60000);
+        const w = Math.exp((-Math.LN2 * ageMin) / halfLifeMin);
+        const val = r.level === 'DOLU' ? 92 : (r.level === 'ORTA' ? 52 : 14);
+        weightedSum += val * w;
+        weightTotal += w;
       }
+
+      // Sistem sinyali taban puanı (0–100)
+      let signalScore = 20;
+      let signalWeight = 0.35;
+      let liveSignalSummary = 'Sakin seyir';
+
+      if (a.key === 'CAMASIRHANE') {
+        signalScore = Math.round(laundryRatio * 100);
+        signalWeight = 1.2; // Gerçek makine doluluğu güçlü sinyal
+        liveSignalSummary = `${busyMachines}/${activeMachines.length} makine aktif`;
+      } else if (a.key === 'YEMEKHANE') {
+        signalScore = inMealPeak ? Math.min(88, 45 + Math.round(mealVotes * 0.4)) : 12;
+        signalWeight = inMealPeak ? 0.65 : 0.4;
+        liveSignalSummary = inMealPeak
+          ? `Yemek saati aktif (${mealVotes} öğrenci katılım bildirimi)`
+          : 'Yemek saati dışı / sakin';
+      } else if (a.key === 'ETUT') {
+        signalScore = Math.min(85, 18 + activeStudy * 12);
+        signalWeight = 0.45;
+        liveSignalSummary = activeStudy > 0 ? `${activeStudy} aktif etüt/çalışma grubu` : 'Sakin çalışma ortamı';
+      } else if (a.key === 'SPOR') {
+        signalScore = (trHour >= 16 && trHour <= 22) ? 45 : 15;
+        signalWeight = 0.35;
+        liveSignalSummary = (trHour >= 16 && trHour <= 22) ? 'Akşam spor yoğunluğu saati' : 'Sakin';
+      }
+
+      const finalScore = Math.round((weightedSum + signalScore * signalWeight) / (weightTotal + signalWeight));
+      let currentLevel = 'BOS';
+      if (finalScore >= 68) currentLevel = 'DOLU';
+      else if (finalScore >= 36) currentLevel = 'ORTA';
+
+      const confidence = reports.length >= 3 || a.key === 'CAMASIRHANE'
+        ? 'Yüksek'
+        : (reports.length >= 1 ? 'Orta' : 'Tahmini');
+
       return {
         area: a.key,
         label: a.label,
         currentLevel,
+        score: Math.max(5, Math.min(99, finalScore)),
+        confidence,
+        liveSignalSummary,
         reportCount: reports.length,
         counts,
         lastNote: reports[0]?.note || '',
-        lastUpdatedAt: reports[0]?.created_at || null,
+        lastUpdatedAt: reports[0]?.created_at || nowIso(),
       };
     });
-    return reply.send({ areas });
+    return reply.send({ areas, algorithm: 'HYBRID_DECAY_V5' });
   });
 
   fastify.post('/api/v1/v3/crowd', { preHandler: [verifyRequestUser] }, async (request, reply) => {
@@ -171,6 +239,13 @@ async function v3Routes(fastify) {
       return reply.code(400).send({ error: 'Yoğunluk BOS, ORTA veya DOLU olmalıdır.' });
     }
     const db = getDb();
+    // 10 dakika kullanıcı-alan bazlı spam koruması
+    const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const recent = db.prepare('SELECT id FROM crowd_reports WHERE user_id = ? AND area = ? AND created_at > ? LIMIT 1')
+      .get(request.user.id, areaUp, tenMinAgo);
+    if (recent) {
+      return reply.code(429).send({ error: 'Bu alan için 10 dakika içinde zaten bildirim yaptınız. Kısa süre sonra tekrar güncelleyebilirsiniz.' });
+    }
     const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'CROWD' });
     if (!spam.allowed) {
       return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
@@ -178,8 +253,8 @@ async function v3Routes(fastify) {
     const mod = moderateText({ text: String(note || ''), userId: request.user.id, allowHashtags: false });
     const cleanNote = mod.action === 'QUARANTINE' ? '' : String(note || '').trim().slice(0, 100);
 
-    db.prepare('INSERT INTO crowd_reports (id, user_id, area, level, note, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(generateId('crd'), request.user.id, areaUp, levelUp, cleanNote, nowIso());
+    db.prepare('INSERT INTO crowd_reports (id, user_id, area, level, note, source, weight, created_at) VALUES (?, ?, ?, ?, ?, ?, 1.0, ?)')
+      .run(generateId('crd'), request.user.id, areaUp, levelUp, cleanNote, 'STUDENT', nowIso());
     emitToAll({ type: 'V3_UPDATED', section: 'CROWD', area: areaUp });
     return reply.code(201).send({ ok: true });
   });
@@ -308,7 +383,7 @@ async function v3Routes(fastify) {
       return reply.code(409).send({ error: 'Bu ankette daha önce oy kullandınız (her öğrenci 1 kez oy verebilir).', myVote: existingVote.option_index });
     }
     const options = JSON.parse(poll.options_json || '[]');
-    if (Number.isNaN(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
       return reply.code(400).send({ error: 'Geçersiz seçenek.' });
     }
     db.prepare('INSERT INTO dorm_poll_votes (poll_id, user_id, option_index, created_at) VALUES (?, ?, ?, ?)')
@@ -508,13 +583,6 @@ async function v3Routes(fastify) {
   fastify.get('/api/v1/v3/laundry', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const now = nowIso();
-    // Süresi dolan çalışan makineleri DONE yap
-    db.prepare("UPDATE laundry_machines SET status = 'DONE', updated_at = ? WHERE status = 'RUNNING' AND ends_at <= ?").run(now, now);
-    // 20 dakikadan fazla DONE kalanları otomatik FREE yap
-    const releaseCutoff = new Date(Date.now() - 20 * 60 * 1000).toISOString();
-    db.prepare("UPDATE laundry_machines SET status = 'FREE', user_id = NULL, duration_min = 0, started_at = NULL, ends_at = NULL, notified_done = 0, updated_at = ? WHERE status = 'DONE' AND ends_at <= ?")
-      .run(now, releaseCutoff);
-
     const rows = db.prepare(`
       SELECT lm.*, u.username AS owner_username
       FROM laundry_machines lm
@@ -523,50 +591,50 @@ async function v3Routes(fastify) {
     `).all();
 
     const nowMs = Date.now();
+    const todayKey = new Date(nowMs + 3 * 3600 * 1000).toISOString().slice(0, 10);
+    const liveBookings = db.prepare(`
+      SELECT b.machine_id, b.user_id, b.status, b.ends_at, u.username AS owner_username
+      FROM laundry_bookings b
+      LEFT JOIN users u ON u.id = b.user_id
+      WHERE b.booking_date = ? AND b.status IN ('WASHING', 'DRYING', 'WASH_DONE')
+    `).all(todayKey);
+    const liveByMachine = new Map(liveBookings.map((b) => [b.machine_id, b]));
+
     return reply.send({
-      items: rows.map((r) => ({
-        ...r,
-        isMine: r.user_id === request.user.id,
-        remainingMin: r.status === 'RUNNING' && r.ends_at
-          ? Math.max(0, Math.ceil((new Date(r.ends_at).getTime() - nowMs) / 60000))
-          : 0,
-      })),
+      items: rows.map((r) => {
+        const lb = liveByMachine.get(r.id);
+        const effStatus = lb ? (lb.status === 'WASH_DONE' ? 'DONE' : 'RUNNING') : r.status;
+        const effUserId = lb ? lb.user_id : r.user_id;
+        const effEndsAt = lb ? (lb.ends_at || r.ends_at) : r.ends_at;
+        const effOwner = lb ? lb.owner_username : r.owner_username;
+        return {
+          ...r,
+          status: effStatus,
+          user_id: effUserId,
+          ends_at: effEndsAt,
+          owner_username: effOwner,
+          isMine: effUserId === request.user.id,
+          remainingMin: effStatus === 'RUNNING' && effEndsAt
+            ? Math.max(0, Math.ceil((new Date(effEndsAt).getTime() - nowMs) / 60000))
+            : 0,
+        };
+      }),
     });
   });
 
-  fastify.post('/api/v1/v3/laundry/:id/start', { preHandler: [verifyRequestUser] }, async (request, reply) => {
-    const durationMin = Math.max(15, Math.min(180, Number((request.body && request.body.durationMin) || 45)));
-    const db = getDb();
-    const m = db.prepare('SELECT * FROM laundry_machines WHERE id = ?').get(request.params.id);
-    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
-    if (m.status === 'RUNNING' && m.user_id !== request.user.id) {
-      return reply.code(409).send({ error: 'Bu makine şu an başka bir öğrenci tarafından kullanılıyor.' });
-    }
-    const now = nowIso();
-    const endsAt = addMinutesIso(durationMin);
-    db.prepare(`
-      UPDATE laundry_machines
-      SET status = 'RUNNING', user_id = ?, duration_min = ?, started_at = ?, ends_at = ?, notified_done = 0, updated_at = ?
-      WHERE id = ?
-    `).run(request.user.id, durationMin, now, endsAt, now, m.id);
-    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
-    return reply.send({ ok: true, id: m.id, endsAt, durationMin });
+  // v5.1.0: Eski kotasız / QR'sız doğrudan başlatma uçları güvenlik nedeniyle kapatıldı
+  fastify.post('/api/v1/v3/laundry/:id/start', { preHandler: [verifyRequestUser] }, async (_request, reply) => {
+    return reply.code(410).send({
+      error: 'Eski çamaşırhane başlatma ucu kaldırıldı. Lütfen güncel randevu ve QR onay sistemini (/api/v1/laundry/book) kullanın.',
+      code: 'LEGACY_LAUNDRY_ENDPOINT_RETIRED',
+    });
   });
 
-  fastify.post('/api/v1/v3/laundry/:id/release', { preHandler: [verifyRequestUser] }, async (request, reply) => {
-    const db = getDb();
-    const m = db.prepare('SELECT * FROM laundry_machines WHERE id = ?').get(request.params.id);
-    if (!m) return reply.code(404).send({ error: 'Makine bulunamadı.' });
-    if (m.status === 'RUNNING' && m.user_id !== request.user.id && request.user.role === 'STUDENT') {
-      return reply.code(403).send({ error: 'Çalışan makineyi sadece başlatan kişi boşaltabilir.' });
-    }
-    db.prepare(`
-      UPDATE laundry_machines
-      SET status = 'FREE', user_id = NULL, duration_min = 0, started_at = NULL, ends_at = NULL, notified_done = 0, updated_at = ?
-      WHERE id = ?
-    `).run(nowIso(), m.id);
-    emitToAll({ type: 'V3_UPDATED', section: 'LAUNDRY', machineId: m.id });
-    return reply.send({ ok: true });
+  fastify.post('/api/v1/v3/laundry/:id/release', { preHandler: [verifyRequestUser] }, async (_request, reply) => {
+    return reply.code(410).send({
+      error: 'Eski çamaşırhane boşaltma ucu kaldırıldı. İşlemler görevli QR/durum paneli üzerinden yapılır.',
+      code: 'LEGACY_LAUNDRY_ENDPOINT_RETIRED',
+    });
   });
 
   // === V2.1.3 PANEL ONAYLI ANONİM İTİRAF / ÖNERİ PANOSU ===

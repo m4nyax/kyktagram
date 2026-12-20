@@ -67,12 +67,19 @@ const LEGAL_DOCUMENTS = {
   ],
 };
 
-function safeDeleteUpload(relPath) {
-  if (!relPath || typeof relPath !== 'string') return;
+function safeDeleteUpload(relOrAbsPath) {
+  if (!relOrAbsPath || typeof relOrAbsPath !== 'string') return;
   try {
-    const clean = relPath.replace(/^\/media\//, '').replace(/^\/+/, '');
-    const full = path.resolve(config.paths.mediaDir, clean);
-    if (full.startsWith(path.resolve(config.paths.mediaDir)) && fs.existsSync(full)) {
+    const mediaRoot = path.resolve(config.paths.mediaDir);
+    const mediaRootPrefix = mediaRoot.endsWith(path.sep) ? mediaRoot : mediaRoot + path.sep;
+    let full;
+    if (path.isAbsolute(relOrAbsPath) && path.resolve(relOrAbsPath).startsWith(mediaRootPrefix)) {
+      full = path.resolve(relOrAbsPath);
+    } else {
+      const clean = relOrAbsPath.replace(/^\/media\//, '').replace(/^\/+/, '');
+      full = path.resolve(mediaRoot, clean);
+    }
+    if (full.startsWith(mediaRootPrefix) && fs.existsSync(full)) {
       fs.unlinkSync(full);
     }
   } catch {}
@@ -101,7 +108,7 @@ async function v26Routes(fastify) {
     const db = getDb();
     const userId = request.user.id;
     const confirmText = String((request.body && request.body.confirm) || '').trim().toUpperCase();
-    if (confirmText && confirmText !== 'SIL' && confirmText !== 'SİL' && confirmText !== 'DELETE') {
+    if (!confirmText || (confirmText !== 'SIL' && confirmText !== 'SİL' && confirmText !== 'DELETE')) {
       return reply.code(400).send({ error: 'Hesabı silmek için onay metni olarak SIL gönderilmelidir.' });
     }
 
@@ -111,33 +118,56 @@ async function v26Routes(fastify) {
       return reply.code(403).send({ error: 'Ana yönetici hesabı uygulama içinden silinemez.' });
     }
 
-    // Medya dosyalarını diskten temizle
+    // Medya dosyalarını diskten temizle (gerçek şema sütunları)
     if (user.avatar_path) safeDeleteUpload(user.avatar_path);
-    const posts = selectRowsIfTableExists(db, 'SELECT id, image_path FROM posts WHERE user_id = ?', [userId]);
-    for (const p of posts) safeDeleteUpload(p.image_path);
-    const stories = selectRowsIfTableExists(db, 'SELECT id, image_path FROM stories WHERE user_id = ?', [userId]);
-    for (const s of stories) safeDeleteUpload(s.image_path);
-    const listings = selectRowsIfTableExists(db, 'SELECT id, images_json FROM listings WHERE user_id = ?', [userId]);
-    for (const l of listings) {
-      try {
-        const arr = JSON.parse(l.images_json || '[]');
-        if (Array.isArray(arr)) arr.forEach(safeDeleteUpload);
-      } catch {}
+    const postMedias = selectRowsIfTableExists(
+      db,
+      'SELECT pm.file_path, pm.thumb_path FROM post_media pm JOIN posts p ON p.id = pm.post_id WHERE p.user_id = ?',
+      [userId]
+    );
+    for (const pm of postMedias) {
+      safeDeleteUpload(pm.file_path);
+      safeDeleteUpload(pm.thumb_path);
     }
+    const stories = selectRowsIfTableExists(db, 'SELECT id, file_path FROM stories WHERE user_id = ?', [userId]);
+    for (const s of stories) safeDeleteUpload(s.file_path);
+    const listingMedias = selectRowsIfTableExists(
+      db,
+      'SELECT lm.file_path, lm.thumb_path FROM listing_media lm JOIN listings l ON l.id = lm.listing_id WHERE l.user_id = ?',
+      [userId]
+    );
+    for (const lm of listingMedias) {
+      safeDeleteUpload(lm.file_path);
+      safeDeleteUpload(lm.thumb_path);
+    }
+    const lfPhotos = selectRowsIfTableExists(db, 'SELECT photo_path FROM lost_found WHERE user_id = ?', [userId]);
+    for (const lf of lfPhotos) safeDeleteUpload(lf.photo_path);
+    const ticketPhotos = selectRowsIfTableExists(db, 'SELECT photo_path FROM maintenance_tickets WHERE user_id = ?', [userId]);
+    for (const t of ticketPhotos) safeDeleteUpload(t.photo_path);
 
-    // Kullanıcıya ait kayıtları temizle
+    // Non-cascade FK'leri temizle veya null'la
     deleteRowsIfTableExists(db, 'DELETE FROM user_favorite_meals WHERE user_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'DELETE FROM device_tokens WHERE user_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'DELETE FROM user_sessions WHERE user_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM post_comments WHERE user_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM post_likes WHERE user_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM posts WHERE user_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM stories WHERE user_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM listings WHERE user_id = ?', [userId]);
-    deleteRowsIfTableExists(db, 'DELETE FROM gel_events WHERE creator_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'DELETE FROM events_gel WHERE creator_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM menu_comments WHERE user_id = ?', [userId]);
-    deleteRowsIfTableExists(db, 'DELETE FROM notifications WHERE user_id = ?', [userId]);
-    deleteRowsIfTableExists(db, 'DELETE FROM fcm_tokens WHERE user_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'DELETE FROM notifications WHERE user_id = ? OR actor_id = ?', [userId, userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM laundry_bookings WHERE user_id = ?', [userId]);
-    deleteRowsIfTableExists(db, 'DELETE FROM users WHERE id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE laundry_machines SET user_id = NULL WHERE user_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE dorm_announcements SET created_by = NULL WHERE created_by = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE dorm_polls SET created_by = NULL WHERE created_by = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE reports SET handled_by = NULL WHERE handled_by = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE moderation_queue SET author_id = NULL WHERE author_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE moderation_queue SET reviewed_by = NULL WHERE reviewed_by = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE admin_audit_logs SET admin_id = NULL WHERE admin_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'DELETE FROM dm_threads WHERE user_a_id = ? OR user_b_id = ?', [userId, userId]);
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
 
     return reply.send({ ok: true, message: 'Hesabın ve paylaşımların kalıcı olarak silindi.' });
   });
@@ -412,11 +442,12 @@ async function v26Routes(fastify) {
       entityType: 'SYSTEM_TEST',
       entityId: String(Date.now()),
     });
-    let fcmCheck = { configured: isFcmConfigured(), hasToken: Boolean(u.fcm_token), error: null };
-    if (fcmCheck.configured && u.fcm_token) {
-      const pushRes = await sendFcmPush({ token: u.fcm_token, title: String(title).trim(), body: String(body).trim(), data: { type: 'TEST' } });
-      fcmCheck.error = pushRes.error || (pushRes.delivered ? null : `HTTP_${pushRes.status || 'ERR'}`);
-    }
+    const firstErr = (res.fcmResults || []).find((r) => !r.delivered && r.error)?.error || null;
+    const fcmCheck = {
+      configured: isFcmConfigured(),
+      hasToken: (res.activeTokenCount || 0) > 0 || Boolean(u.fcm_token),
+      error: res.fcmDelivered ? null : firstErr,
+    };
     return reply.send({
       ok: true,
       targetUsername: u.username,

@@ -49,19 +49,22 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
   }
 
   Future<void> _loadAll({bool silent = false}) async {
+    if (!mounted) return;
     if (!silent) setState(() => _loading = true);
+    Future<Map<String, dynamic>> safeGet(Future<Map<String, dynamic>> req) =>
+        req.catchError((_) => <String, dynamic>{});
     try {
       final res = await Future.wait([
-        widget.api.get('/api/v1/v3/crowd'),
-        widget.api.get('/api/v1/v3/lost-found'),
-        widget.api.get('/api/v1/v3/channels'),
-        widget.api.get('/api/v1/v3/polls'),
-        widget.api.get('/api/v1/v3/notes'),
-        widget.api.getCached('/api/v1/v3/announcements'),
-        widget.api.get('/api/v1/v3/laundry'),
-        widget.api.get('/api/v1/v3/group-orders'),
-        widget.api.get('/api/v1/v3/confessions'),
-        widget.api.get('/api/v1/v3/study-matches'),
+        safeGet(widget.api.get('/api/v1/v3/crowd')),
+        safeGet(widget.api.get('/api/v1/v3/lost-found')),
+        safeGet(widget.api.get('/api/v1/v3/channels')),
+        safeGet(widget.api.get('/api/v1/v3/polls')),
+        safeGet(widget.api.get('/api/v1/v3/notes')),
+        safeGet(widget.api.getCached('/api/v1/v3/announcements')),
+        safeGet(widget.api.get('/api/v1/v3/laundry')),
+        safeGet(widget.api.get('/api/v1/v3/group-orders')),
+        safeGet(widget.api.get('/api/v1/v3/confessions')),
+        safeGet(widget.api.get('/api/v1/v3/study-matches')),
       ]);
       if (mounted) {
         setState(() {

@@ -373,6 +373,8 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const { postId } = request.params;
     const uid = request.user.id;
+    const postExists = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId);
+    if (!postExists) return reply.code(404).send({ error: 'Gönderi bulunamadı.' });
     const existing = db.prepare('SELECT 1 FROM post_saves WHERE user_id = ? AND post_id = ?').get(uid, postId);
     if (existing) {
       db.prepare('DELETE FROM post_saves WHERE user_id = ? AND post_id = ?').run(uid, postId);
@@ -762,6 +764,8 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const { targetId } = request.params;
     if (targetId === request.user.id) return reply.code(400).send({ error: 'Kendinizi engelleyemezsiniz.' });
+    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    if (!target) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
     const ex = db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(request.user.id, targetId);
     if (ex) {
       db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').run(request.user.id, targetId);
@@ -790,6 +794,8 @@ async function socialRoutes(fastify) {
     const db = getDb();
     const { targetId } = request.params;
     if (targetId === request.user.id) return reply.code(400).send({ error: 'Kendinizi susturamazsınız.' });
+    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    if (!target) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
     const ex = db.prepare('SELECT 1 FROM user_mutes WHERE muter_id = ? AND muted_id = ?').get(request.user.id, targetId);
     if (ex) {
       db.prepare('DELETE FROM user_mutes WHERE muter_id = ? AND muted_id = ?').run(request.user.id, targetId);
@@ -831,6 +837,7 @@ async function socialRoutes(fastify) {
         WHERE (t.user_a_id = ? OR t.user_b_id = ?)
           AND m.sender_id != ?
           AND m.is_read = 0
+          AND m.deleted_at IS NULL
       `).get(uid, uid, uid);
       dmUnread = dmRow ? Number(dmRow.c) : 0;
     } catch {
@@ -915,8 +922,8 @@ async function socialRoutes(fastify) {
         CASE WHEN t.user_a_id = ? THEN u2.username ELSE u1.username END AS peer_username,
         CASE WHEN t.user_a_id = ? THEN u2.display_name ELSE u1.display_name END AS peer_display_name,
         CASE WHEN t.user_a_id = ? THEN u2.avatar_url ELSE u1.avatar_url END AS peer_avatar_url,
-        (SELECT body FROM dm_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
-        (SELECT COUNT(*) FROM dm_messages m WHERE m.thread_id = t.id AND m.sender_id != ? AND m.is_read = 0) AS unread_count
+        (SELECT body FROM dm_messages m WHERE m.thread_id = t.id AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+        (SELECT COUNT(*) FROM dm_messages m WHERE m.thread_id = t.id AND m.sender_id != ? AND m.is_read = 0 AND m.deleted_at IS NULL) AS unread_count
       FROM dm_threads t
       JOIN users u1 ON u1.id = t.user_a_id
       JOIN users u2 ON u2.id = t.user_b_id
@@ -951,12 +958,14 @@ async function socialRoutes(fastify) {
   });
 
   fastify.post('/api/v1/dm/send', { preHandler: [verifyRequestUser] }, async (request, reply) => {
-    const { recipientId, body, clientMessageId = null } = request.body || {};
+    const { recipientId, body, clientMessageId = null, replyToId = null } = request.body || {};
     const text = String(body || '').trim();
     if (!recipientId || !text) return reply.code(400).send({ error: 'Alıcı ve mesaj metni gereklidir.' });
     if (recipientId === request.user.id) return reply.code(400).send({ error: 'Kendinize mesaj atamazsınız.' });
 
     const db = getDb();
+    const recipient = db.prepare("SELECT id FROM users WHERE id = ? AND status = 'ACTIVE'").get(recipientId);
+    if (!recipient) return reply.code(404).send({ error: 'Alıcı kullanıcı bulunamadı.' });
     const spam = await checkAntiSpam(db, { userId: request.user.id, ip: request.ip, actionType: 'DM', contentText: text });
     if (!spam.allowed) {
       return reply.code(429).send({ error: spam.error, retryAfterSeconds: spam.retryAfterSeconds });
@@ -986,9 +995,21 @@ async function socialRoutes(fastify) {
       db.prepare('UPDATE dm_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
     }
 
+    let cleanReplyId = replyToId ? String(replyToId).trim() : null;
+    let replyPreview = null;
+    if (cleanReplyId) {
+      const orig = db.prepare(`
+        SELECT m.id, m.body, u.username AS sender_username, u.display_name AS sender_name
+        FROM dm_messages m JOIN users u ON u.id = m.sender_id
+        WHERE m.id = ? AND m.thread_id = ? AND m.deleted_at IS NULL
+      `).get(cleanReplyId, thread.id);
+      if (orig) replyPreview = orig;
+      else cleanReplyId = null;
+    }
+
     const msgId = generateId('dmm');
-    db.prepare('INSERT INTO dm_messages (id, thread_id, sender_id, body, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)')
-      .run(msgId, thread.id, request.user.id, text.slice(0, 600), now);
+    db.prepare('INSERT INTO dm_messages (id, thread_id, sender_id, body, reply_to_id, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)')
+      .run(msgId, thread.id, request.user.id, text.slice(0, 600), cleanReplyId, now);
 
     const payload = {
       id: msgId,
@@ -1000,6 +1021,9 @@ async function socialRoutes(fastify) {
       sender_username: request.user.username,
       senderUsername: request.user.username,
       body: text.slice(0, 600),
+      reply_to_id: cleanReplyId,
+      reply_body: replyPreview ? replyPreview.body : null,
+      reply_sender_name: replyPreview ? (replyPreview.sender_name || replyPreview.sender_username) : null,
       created_at: now,
       createdAt: now,
     };
@@ -1031,35 +1055,42 @@ async function socialRoutes(fastify) {
     const before = request.query.before ? String(request.query.before) : null;
     const limit = Math.min(150, Math.max(10, Number(request.query.limit || 150)));
     let items;
+    const baseSelect = `
+      SELECT m.*, u.username AS sender_username,
+             rm.body AS reply_body, COALESCE(ru.display_name, ru.username) AS reply_sender_name
+      FROM dm_messages m
+      JOIN users u ON u.id = m.sender_id
+      LEFT JOIN dm_messages rm ON rm.id = m.reply_to_id AND rm.deleted_at IS NULL
+      LEFT JOIN users ru ON ru.id = rm.sender_id
+    `;
     if (since) {
-      items = db.prepare(`
-        SELECT m.*, u.username AS sender_username
-        FROM dm_messages m JOIN users u ON u.id = m.sender_id
-        WHERE m.thread_id = ? AND m.created_at > ?
-        ORDER BY m.created_at ASC
-        LIMIT ?
-      `).all(thread.id, since, limit);
+      items = db.prepare(`${baseSelect} WHERE m.thread_id = ? AND m.deleted_at IS NULL AND m.created_at > ? ORDER BY m.created_at ASC LIMIT ?`).all(thread.id, since, limit);
     } else if (before) {
-      items = db.prepare(`
-        SELECT m.*, u.username AS sender_username
-        FROM dm_messages m JOIN users u ON u.id = m.sender_id
-        WHERE m.thread_id = ? AND m.created_at < ?
-        ORDER BY m.created_at DESC
-        LIMIT ?
-      `).all(thread.id, before, limit).reverse();
+      items = db.prepare(`${baseSelect} WHERE m.thread_id = ? AND m.deleted_at IS NULL AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?`).all(thread.id, before, limit).reverse();
     } else {
-      items = db.prepare(`
-        SELECT m.*, u.username AS sender_username
-        FROM dm_messages m JOIN users u ON u.id = m.sender_id
-        WHERE m.thread_id = ?
-        ORDER BY m.created_at ASC
-        LIMIT ?
-      `).all(thread.id, limit);
+      items = db.prepare(`${baseSelect} WHERE m.thread_id = ? AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT ?`).all(thread.id, limit).reverse();
     }
 
     db.prepare('UPDATE dm_messages SET is_read = 1 WHERE thread_id = ? AND sender_id != ?').run(thread.id, request.user.id);
     const nextCursor = items.length > 0 ? items[0].created_at : null;
     return reply.send({ items, nextCursor });
+  });
+
+  fastify.delete('/api/v1/dm/threads/:threadId/messages/:messageId', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const thread = db.prepare('SELECT * FROM dm_threads WHERE id = ?').get(request.params.threadId);
+    if (!thread || (thread.user_a_id !== request.user.id && thread.user_b_id !== request.user.id && !['SUPER_ADMIN', 'MODERATOR'].includes(request.user.role))) {
+      return reply.code(404).send({ error: 'Sohbet bulunamadı.' });
+    }
+    const msg = db.prepare('SELECT * FROM dm_messages WHERE id = ? AND thread_id = ? AND deleted_at IS NULL').get(request.params.messageId, thread.id);
+    if (!msg) return reply.code(404).send({ error: 'Mesaj bulunamadı.' });
+    if (msg.sender_id !== request.user.id && !['SUPER_ADMIN', 'MODERATOR'].includes(request.user.role)) {
+      return reply.code(403).send({ error: 'Yalnızca kendi mesajınızı silebilirsiniz.' });
+    }
+    db.prepare('UPDATE dm_messages SET deleted_at = ? WHERE id = ?').run(nowIso(), msg.id);
+    emitToUser(thread.user_a_id, { type: 'DM_DELETED', threadId: thread.id, messageId: msg.id });
+    emitToUser(thread.user_b_id, { type: 'DM_DELETED', threadId: thread.id, messageId: msg.id });
+    return reply.send({ ok: true, id: msg.id });
   });
 }
 

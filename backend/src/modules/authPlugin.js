@@ -27,11 +27,18 @@ async function verifyRequestUser(request, reply) {
   }
 
   const user = db
-    .prepare('SELECT id, username, display_name, email, phone_e164, role, status, ban_reason, ban_until, dorm_name FROM users WHERE id = ?')
+    .prepare('SELECT id, username, display_name, email, phone_e164, role, staff_role, approval_status, status, ban_reason, ban_until, dorm_name FROM users WHERE id = ?')
     .get(payload.sub);
 
   if (!user) {
     return reply.code(401).send({ error: 'Kullanıcı bulunamadı.' });
+  }
+
+  if (user.status === 'SUSPENDED') {
+    return reply.code(403).send({
+      error: 'Hesabınız geçici olarak askıya alınmıştır.',
+      banReason: user.ban_reason || 'Hesap askıya alındı',
+    });
   }
 
   if (user.status === 'BANNED') {

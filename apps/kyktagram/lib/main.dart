@@ -16,7 +16,6 @@ import 'services/update_dialog.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final api = SalyaApiClient();
-  await SalyaLocalNotifService.init(api: api);
   final themeStr = await api.loadThemeMode();
   runApp(KyktagramApp(api: api, initialThemeMode: themeStr == 'light' ? ThemeMode.light : (themeStr == 'system' ? ThemeMode.system : ThemeMode.dark)));
 }
@@ -63,7 +62,7 @@ class _KyktagramAppState extends State<KyktagramApp> {
           if (mounted) setState(() => _splashDone = true);
         },
       );
-    } else if (widget.api.accessToken != null) {
+    } else if (widget.api.isAuthenticated) {
       homeWidget = MainShell(
         api: widget.api,
         themeMode: _themeMode,

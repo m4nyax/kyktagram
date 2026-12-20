@@ -8,6 +8,7 @@ const ALLOWED_STAFF_ROLES = [
   'technical_staff',
   'TECH_STAFF',
   'kitchen_staff',
+  'LAUNDRY_STAFF',
 ];
 
 const REJECTED_STAFF_ROLES = [
@@ -40,6 +41,7 @@ function normalizeStaffRole(user) {
   if (sr === 'kitchen_staff' || sr === 'KITCHEN_STAFF') return 'kitchen_staff';
   if (sr === 'FLOOR_REP') return 'FLOOR_REP';
   if (sr === 'DORM_OFFICER' || sr === 'DORM_ADMIN') return 'DORM_OFFICER';
+  if (sr === 'LAUNDRY_STAFF' || sr === 'LAUNDRY') return 'LAUNDRY_STAFF';
   return 'STUDENT';
 }
 
@@ -62,7 +64,7 @@ function isKitchenStaff(user) {
 
 function isPersonnelAllowed(user) {
   const r = normalizeStaffRole(user);
-  return ['SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'FLOOR_REP', 'technical_staff', 'kitchen_staff'].includes(r);
+  return ['SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'FLOOR_REP', 'technical_staff', 'kitchen_staff', 'LAUNDRY_STAFF'].includes(r);
 }
 
 function parseBlockAndFloor(roomNo = '', explicitBlock = '', explicitFloor = null) {

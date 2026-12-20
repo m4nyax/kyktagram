@@ -28,28 +28,49 @@ class SalyaRealtimeClient {
     _cleanupSocket();
     try {
       final uri = Uri.parse(api.resolveWsUrl('/ws/realtime'));
-      _channel = WebSocketChannel.connect(uri);
-      _sub = _channel!.stream.listen(
+      final ch = WebSocketChannel.connect(uri);
+      _channel = ch;
+
+      _sub = ch.stream.listen(
         (raw) {
+          if (!identical(_channel, ch) || _disposed) return;
           _connected = true;
           _retryCount = 0;
           try {
             final data = jsonDecode(raw.toString());
-            if (data is Map<String, dynamic>) {
+            if (data is Map<String, dynamic> && !_controller.isClosed) {
               _controller.add(data);
             }
           } catch (_) {}
         },
-        onError: (_) => _scheduleReconnect(),
-        onDone: () => _scheduleReconnect(),
+        onError: (_) {
+          if (identical(_channel, ch)) _scheduleReconnect();
+        },
+        onDone: () {
+          if (identical(_channel, ch)) _scheduleReconnect();
+        },
         cancelOnError: true,
       );
-      _pingTimer?.cancel();
-      _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-        try {
-          _channel?.sink.add(jsonEncode({'type': 'PING'}));
-        } catch (_) {}
-      });
+
+      unawaited(
+        ch.ready.then(
+          (_) {
+            if (!identical(_channel, ch) || _disposed) return;
+            _connected = true;
+            _retryCount = 0;
+            _pingTimer?.cancel();
+            _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+              if (!identical(_channel, ch) || _disposed || !_connected) return;
+              try {
+                ch.sink.add(jsonEncode({'type': 'PING'}));
+              } catch (_) {}
+            });
+          },
+          onError: (_) {
+            if (identical(_channel, ch)) _scheduleReconnect();
+          },
+        ),
+      );
     } catch (_) {
       _scheduleReconnect();
     }
@@ -68,16 +89,21 @@ class SalyaRealtimeClient {
 
   void _cleanupSocket() {
     _pingTimer?.cancel();
+    _pingTimer = null;
     _sub?.cancel();
-    try {
-      _channel?.sink.close();
-    } catch (_) {}
-    _channel = null;
     _sub = null;
+    final ch = _channel;
+    _channel = null;
+    if (ch != null) {
+      try {
+        unawaited(ch.sink.close().catchError((_) {}));
+      } catch (_) {}
+    }
   }
 
   void disconnect() {
     _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _connected = false;
     _cleanupSocket();
   }

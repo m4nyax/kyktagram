@@ -21,7 +21,7 @@ class PanelLoginScreen extends StatefulWidget {
 
 class _PanelLoginScreenState extends State<PanelLoginScreen> {
   final _serverCtrl = TextEditingController();
-  final _userCtrl = TextEditingController(text: 'salyayonetici');
+  final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _loading = false;
   String? _error;
@@ -59,12 +59,12 @@ class _PanelLoginScreenState extends State<PanelLoginScreen> {
       if (user['role'] != 'SUPER_ADMIN' && user['role'] != 'MODERATOR') {
         throw Exception('Bu hesap PanelTagram yönetici yetkisine sahip değil.');
       }
-      await widget.api.saveSession(res['accessToken'] as String, user);
+      await widget.api.saveSession(res['accessToken'] as String, user, refreshToken: res['refreshToken'] as String?);
       widget.onLoggedIn();
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = e.toString());
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -84,7 +84,7 @@ class _PanelLoginScreenState extends State<PanelLoginScreen> {
             ),
             const SizedBox(height: 12),
             const Text('PanelTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v2.8', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v5.1.1', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
             const SizedBox(height: 24),
             Row(
               children: [
@@ -497,6 +497,10 @@ class _PanelUsersTabState extends State<PanelUsersTab> {
     try {
       final res = await widget.api.get('/api/v1/admin/users', q.isNotEmpty ? {'q': q} : null);
       if (mounted) setState(() => _users = (res['items'] as List?) ?? []);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Üyeler yüklenemedi: $e')));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -530,6 +534,12 @@ class _PanelUsersTabState extends State<PanelUsersTab> {
                       final u = _users[i] as Map<String, dynamic>;
                       final banned = u['status'] == 'BANNED';
                       return SalyaCard(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PanelUser360Screen(api: widget.api, userId: u['id'].toString()),
+                          ),
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -931,6 +941,7 @@ class _PanelServerTabState extends State<PanelServerTab> {
     final settings = (_health?['settings'] as Map?) ?? {};
     final maint = settings['maintenance_mode'] == 'true';
     final reqApproval = settings['require_admin_approval_for_signup'] == 'true';
+    final isSuperAdmin = widget.api.currentUser?['role'] == 'SUPER_ADMIN';
 
     return Scaffold(
       appBar: AppBar(
@@ -966,25 +977,27 @@ class _PanelServerTabState extends State<PanelServerTab> {
                 SalyaCard(
                   child: Column(
                     children: [
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Bakım Modu (Öğrencileri Duraklat)'),
-                        value: maint,
-                        onChanged: (v) async {
-                          await widget.api.patch('/api/v1/admin/server/settings', {'maintenance_mode': v.toString()});
-                          _load();
-                        },
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Yeni Üye Yönetici Onayı Zorunlu'),
-                        subtitle: const Text('Açıkken yeni kayıtlar PanelTagram onayına düşer'),
-                        value: reqApproval,
-                        onChanged: (v) async {
-                          await widget.api.patch('/api/v1/admin/server/settings', {'require_admin_approval_for_signup': v.toString()});
-                          _load();
-                        },
-                      ),
+                      if (isSuperAdmin) ...[
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Bakım Modu (Öğrencileri Duraklat)'),
+                          value: maint,
+                          onChanged: (v) async {
+                            await widget.api.patch('/api/v1/admin/server/settings', {'maintenance_mode': v.toString()});
+                            _load();
+                          },
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Yeni Üye Yönetici Onayı Zorunlu'),
+                          subtitle: const Text('Açıkken yeni kayıtlar PanelTagram onayına düşer'),
+                          value: reqApproval,
+                          onChanged: (v) async {
+                            await widget.api.patch('/api/v1/admin/server/settings', {'require_admin_approval_for_signup': v.toString()});
+                            _load();
+                          },
+                        ),
+                      ],
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Koyu Monokrom Tema'),
@@ -999,27 +1012,29 @@ class _PanelServerTabState extends State<PanelServerTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('GitHub OTA Zorunlu Sürüm Eşiği', style: TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(child: TextField(controller: _minKykCtrl, decoration: const InputDecoration(labelText: 'Min KYKTagram Sürümü'))),
-                          const SizedBox(width: 8),
-                          SalyaButton(
-                            label: 'Kaydet',
-                            outlined: true,
-                            onPressed: () async {
-                              await widget.api.patch('/api/v1/admin/server/settings', {'min_required_version_kyktagram': _minKykCtrl.text.trim()});
-                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Zorunlu sürüm eşiği güncellendi.')));
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
+                      if (isSuperAdmin) ...[
+                        const Text('GitHub OTA Zorunlu Sürüm Eşiği', style: TextStyle(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(child: TextField(controller: _minKykCtrl, decoration: const InputDecoration(labelText: 'Min KYKTagram Sürümü'))),
+                            const SizedBox(width: 8),
+                            SalyaButton(
+                              label: 'Kaydet',
+                              outlined: true,
+                              onPressed: () async {
+                                await widget.api.patch('/api/v1/admin/server/settings', {'min_required_version_kyktagram': _minKykCtrl.text.trim()});
+                                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Zorunlu sürüm eşiği güncellendi.')));
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       SalyaButton(
                         label: 'PanelTagram Güncellemesini Kontrol Et',
                         outlined: true,
-                        onPressed: () => showPanelUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion),
+                        onPressed: () => showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'paneltagram'),
                       ),
                     ],
                   ),
@@ -1094,74 +1109,76 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       icon: Icons.block_outlined,
                       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PanelBannedWordsScreen(api: widget.api))),
                     ),
-                    SalyaButton(
-                      label: 'Yedeği Telegrama Gönder',
-                      outlined: true,
-                      icon: Icons.cloud_upload_outlined,
-                      onPressed: () async {
-                        final r = await widget.api.post('/api/v1/admin/server/backup-telegram');
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(r['sent'] == true ? 'SQLite yedek dosyası Telegrama gönderildi (${r['sizeKb']} KB)!' : 'Yedek alındı (${r['backupFile']}), Telegram: ${r['reason'] ?? 'gönderilemedi'}')),
-                          );
-                        }
-                      },
-                    ),
-                    SalyaButton(
-                      label: 'Canlı Loglar',
-                      outlined: true,
-                      onPressed: () async {
-                        try {
-                          final res = await widget.api.get('/api/v1/admin/server/logs');
-                          final logs = (res['items'] as List?) ?? [];
-                          if (!context.mounted) return;
-                          await showDialog(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: Text('Son İstek & Hata Logları (${logs.length})'),
-                              content: SizedBox(
-                                width: double.maxFinite,
-                                height: 320,
-                                child: logs.isEmpty
-                                    ? const Center(child: Text('Kayıtlı hata/admin isteği yok.'))
-                                    : ListView.builder(
-                                        itemCount: logs.length,
-                                        itemBuilder: (_, idx) {
-                                          final lg = logs[idx] as Map<String, dynamic>;
-                                          return Padding(
-                                            padding: const EdgeInsets.only(bottom: 6),
-                                            child: Text(
-                                              '[${lg['statusCode']}] ${lg['method']} ${lg['url']}${(lg['message'] as String?)?.isNotEmpty == true ? ' — ${lg['message']}' : ''}',
-                                              style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
-                                            ),
-                                          );
-                                        },
-                                      ),
+                    if (isSuperAdmin) ...[
+                      SalyaButton(
+                        label: 'Yedeği Telegrama Gönder',
+                        outlined: true,
+                        icon: Icons.cloud_upload_outlined,
+                        onPressed: () async {
+                          final r = await widget.api.post('/api/v1/admin/server/backup-telegram');
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(r['sent'] == true ? 'SQLite yedek dosyası Telegrama gönderildi (${r['sizeKb']} KB)!' : 'Yedek alındı (${r['backupFile']}), Telegram: ${r['reason'] ?? 'gönderilemedi'}')),
+                            );
+                          }
+                        },
+                      ),
+                      SalyaButton(
+                        label: 'Canlı Loglar',
+                        outlined: true,
+                        onPressed: () async {
+                          try {
+                            final res = await widget.api.get('/api/v1/admin/server/logs');
+                            final logs = (res['items'] as List?) ?? [];
+                            if (!context.mounted) return;
+                            await showDialog(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text('Son İstek & Hata Logları (${logs.length})'),
+                                content: SizedBox(
+                                  width: double.maxFinite,
+                                  height: 320,
+                                  child: logs.isEmpty
+                                      ? const Center(child: Text('Kayıtlı hata/admin isteği yok.'))
+                                      : ListView.builder(
+                                          itemCount: logs.length,
+                                          itemBuilder: (_, idx) {
+                                            final lg = logs[idx] as Map<String, dynamic>;
+                                            return Padding(
+                                              padding: const EdgeInsets.only(bottom: 6),
+                                              child: Text(
+                                                '[${lg['statusCode']}] ${lg['method']} ${lg['url']}${(lg['message'] as String?)?.isNotEmpty == true ? ' — ${lg['message']}' : ''}',
+                                                style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                ),
+                                actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat'))],
                               ),
-                              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat'))],
-                            ),
-                          );
-                        } catch (e) {
-                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-                        }
-                      },
-                    ),
-                    SalyaButton(
-                      label: 'SQLite Yedek Al',
-                      outlined: true,
-                      onPressed: () async {
-                        await widget.api.post('/api/v1/admin/server/backup');
-                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yedek alındı!')));
-                      },
-                    ),
-                    SalyaButton(
-                      label: 'TTL Temizlik',
-                      outlined: true,
-                      onPressed: () async {
-                        await widget.api.post('/api/v1/admin/server/cleanup');
-                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Temizlik tamamlandı!')));
-                      },
-                    ),
+                            );
+                          } catch (e) {
+                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                          }
+                        },
+                      ),
+                      SalyaButton(
+                        label: 'SQLite Yedek Al',
+                        outlined: true,
+                        onPressed: () async {
+                          await widget.api.post('/api/v1/admin/server/backup');
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yedek alındı!')));
+                        },
+                      ),
+                      SalyaButton(
+                        label: 'TTL Temizlik',
+                        outlined: true,
+                        onPressed: () async {
+                          await widget.api.post('/api/v1/admin/server/cleanup');
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Temizlik tamamlandı!')));
+                        },
+                      ),
+                    ],
                     SalyaButton(
                       label: 'Telegram Özeti Gönder',
                       outlined: true,

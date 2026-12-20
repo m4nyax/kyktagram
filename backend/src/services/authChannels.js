@@ -55,10 +55,12 @@ function parseTelegramContactUpdate(update) {
     };
   }
 
-  if (typeof msg.text === 'string' && msg.text.trim() === '/adminbagla') {
+  if (typeof msg.text === 'string' && (msg.text.trim() === '/adminbagla' || msg.text.trim().startsWith('/adminbagla '))) {
+    const parts = msg.text.trim().split(/\s+/);
     return {
       kind: 'ADMIN_BIND',
       chatId: String(msg.chat.id),
+      bindSecret: parts[1] || '',
     };
   }
 
@@ -93,14 +95,16 @@ async function sendTelegramRequestContactPrompt(chatId) {
   return { sent: res.ok };
 }
 
-async function sendTelegramText(chatId, text) {
+async function sendTelegramText(chatId, text, { parseMode = null } = {}) {
   if (!config.auth.telegramBotToken || !chatId) return { sent: false, mode: 'not_configured' };
   try {
     const url = `https://api.telegram.org/bot${config.auth.telegramBotToken}/sendMessage`;
+    const body = { chat_id: String(chatId), text: String(text) };
+    if (parseMode) body.parse_mode = parseMode;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: String(chatId), text: String(text) }),
+      body: JSON.stringify(body),
     });
     return { sent: res.ok, status: res.status };
   } catch (err) {

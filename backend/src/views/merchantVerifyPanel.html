@@ -85,6 +85,7 @@
     #qrVideoWrap { margin-top: 12px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: #000; }
     video { width: 100%; display: block; max-height: 260px; object-fit: cover; }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
 </head>
 <body>
   <div class="wrap">
@@ -126,6 +127,7 @@
         <input id="codeInput" class="code-input" type="text" placeholder="ÖRN: A7K9P2" onkeydown="if(event.key==='Enter') verifyCoupon()" />
         <button onclick="verifyCoupon()">Kuponu Doğrula ve Kullan</button>
         <button id="btnCam" class="secondary" onclick="toggleCamera()">Kamera ile QR Okut</button>
+        <button id="btnTorch" class="secondary hidden" onclick="toggleTorch()">Flaş Aç</button>
         <div id="qrVideoWrap" class="hidden">
           <video id="qrVideo" playsinline autoplay muted></video>
         </div>
@@ -135,9 +137,10 @@
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <h2 style="margin:0;">Son Kullanılan Kuponlar</h2>
-          <button class="ghost" onclick="loadHistory()">Yenile</button>
+          <button class="ghost" onclick="loadMerchantStats(); loadHistory()">Yenile</button>
         </div>
-        <div id="historyList" class="muted">Yükleniyor...</div>
+        <div id="merchantStatsGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:0 0 12px 0;"></div>
+      <div id="historyList" class="muted">Yükleniyor...</div>
       </div>
     </div>
   </div>
@@ -184,7 +187,7 @@
         });
         localStorage.setItem(TOKEN_KEY, res.accessToken);
         showPanel(res.merchant);
-        loadHistory();
+        loadHistory(); loadMerchantStats();
       } catch (e) {
         box.className = 'result-box err';
         box.textContent = e.message;
@@ -235,14 +238,34 @@
           (res.discountDetail ? ' — ' + esc(res.discountDetail) : '') + '<br>' +
           '<strong>Kod:</strong> <span class="mono">' + esc(res.code6) + '</span>' +
           '</div>';
-        loadHistory();
+        loadHistory(); loadMerchantStats();
       } catch (e) {
         box.className = 'result-box err';
         box.innerHTML = '<div class="res-title">✕ DOĞRULANAMADI</div><div class="res-meta">' + esc(e.message) + '</div>';
       }
     }
 
-    async function loadHistory() {
+    
+  async function loadMerchantStats() {
+    try {
+      const res = await fetch('/api/v1/merchant/stats', { headers: { Authorization: 'Bearer ' + getToken() } });
+      if (!res.ok) return;
+      const s = await res.json();
+      const box = (k, v) => `<div style="border:1px solid #2a2a2a;border-radius:10px;padding:10px;"><div style="font-size:11px;opacity:.7;">${k}</div><div style="font-size:18px;font-weight:900;margin-top:2px;">${v}</div></div>`;
+      const el = document.getElementById('merchantStatsGrid');
+      if (el) {
+        el.innerHTML =
+          box('Bugün', s.todayRedemptions || 0) +
+          box('Bu Hafta', s.weekRedemptions || 0) +
+          box('Bu Ay', s.monthRedemptions || 0) +
+          box('Toplam Onay', s.totalRedemptions || 0) +
+          box('Tekil Öğrenci', s.uniqueStudents || 0) +
+          box('Yoğun Saat', s.peakHour || '-');
+      }
+    } catch (_) {}
+  }
+
+  async function loadHistory() {
       const el = document.getElementById('historyList');
       try {
         const res = await api('/api/v1/merchant/history');
@@ -264,34 +287,86 @@
       }
     }
 
+    let torchOn = false;
+    let qrCanvas = null;
+
+    async function toggleTorch() {
+      if (!camStream) return;
+      const track = camStream.getVideoTracks()[0];
+      if (!track) return;
+      const btnTorch = document.getElementById('btnTorch');
+      try {
+        torchOn = !torchOn;
+        await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+        if (btnTorch) btnTorch.textContent = torchOn ? 'Flaşı Kapat' : 'Flaş Aç';
+      } catch (e) {
+        torchOn = false;
+        if (btnTorch) btnTorch.textContent = 'Flaş Desteklenmiyor';
+      }
+    }
+
     async function toggleCamera() {
       if (camStream) { stopCamera(); return; }
       const wrap = document.getElementById('qrVideoWrap');
       const video = document.getElementById('qrVideo');
       const btn = document.getElementById('btnCam');
+      const btnTorch = document.getElementById('btnTorch');
       try {
+        if (!window.isSecureContext) {
+          throw new Error('Kamera erişimi için HTTPS bağlantısı gereklidir. 6 haneli kodu elle girebilirsiniz.');
+        }
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           throw new Error('Tarayıcı kamera erişimini desteklemiyor; 6 haneli kodu elle girebilirsiniz.');
         }
-        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        try {
+          camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        } catch (_) {
+          camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        video.setAttribute('playsinline', '');
+        video.muted = true;
         video.srcObject = camStream;
         wrap.classList.remove('hidden');
+        await video.play();
         btn.textContent = 'Kamerayı Kapat';
-        if ('BarcodeDetector' in window) {
-          const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-          scanTimer = setInterval(async () => {
-            if (!camStream || video.readyState < 2) return;
-            try {
-              const codes = await detector.detect(video);
-              if (codes && codes.length && codes[0].rawValue) {
-                const raw = codes[0].rawValue;
-                stopCamera();
-                verifyCoupon(raw);
-              }
-            } catch (_) {}
-          }, 450);
+        torchOn = false;
+        const track = camStream.getVideoTracks()[0];
+        const caps = (track && typeof track.getCapabilities === 'function') ? track.getCapabilities() : {};
+        if (btnTorch) {
+          if (caps && caps.torch) {
+            btnTorch.classList.remove('hidden');
+            btnTorch.textContent = 'Flaş Aç';
+          } else {
+            btnTorch.classList.add('hidden');
+          }
         }
+        const hasNative = 'BarcodeDetector' in window;
+        const detector = hasNative ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+        if (!qrCanvas) qrCanvas = document.createElement('canvas');
+        scanTimer = setInterval(async () => {
+          if (!camStream || video.readyState < 2 || !video.videoWidth) return;
+          try {
+            let raw = null;
+            if (detector) {
+              const codes = await detector.detect(video);
+              if (codes && codes.length && codes[0].rawValue) raw = codes[0].rawValue;
+            } else if (typeof window.jsQR === 'function') {
+              qrCanvas.width = video.videoWidth;
+              qrCanvas.height = video.videoHeight;
+              const ctx = qrCanvas.getContext('2d', { willReadFrequently: true });
+              ctx.drawImage(video, 0, 0, qrCanvas.width, qrCanvas.height);
+              const imgData = ctx.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+              const hit = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+              if (hit && hit.data) raw = hit.data;
+            }
+            if (raw) {
+              stopCamera();
+              verifyCoupon(raw);
+            }
+          } catch (_) {}
+        }, 380);
       } catch (e) {
+        stopCamera();
         const box = document.getElementById('verifyResult');
         box.className = 'result-box err';
         box.innerHTML = '<div class="res-title">Kamera Açılamadı</div><div class="res-meta">' + esc(e.message) + '</div>';
@@ -301,12 +376,17 @@
     function stopCamera() {
       if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
       if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
-      document.getElementById('qrVideoWrap').classList.add('hidden');
-      document.getElementById('btnCam').textContent = 'Kamera ile QR Okut';
+      torchOn = false;
+      const wrap = document.getElementById('qrVideoWrap');
+      if (wrap) wrap.classList.add('hidden');
+      const btn = document.getElementById('btnCam');
+      if (btn) btn.textContent = 'Kamera ile QR Okut';
+      const btnTorch = document.getElementById('btnTorch');
+      if (btnTorch) btnTorch.classList.add('hidden');
     }
 
     if (getToken()) {
-      loadHistory();
+      loadHistory(); loadMerchantStats();
     }
   </script>
 </body>

@@ -16,6 +16,8 @@ const ACTION_LIMITS = {
   LOST_FOUND: { windowSec: 3600, max: 4, label: 'Kayıp-buluntu ilanı' },
   NOTE_EXCHANGE: { windowSec: 3600, max: 5, label: 'Ders notu ilanı' },
   CROWD: { windowSec: 600, max: 4, label: 'Yoğunluk bildirimi' },
+  GROUP_ORDER: { windowSec: 1800, max: 4, label: 'Ortak sipariş' },
+  CONFESSION: { windowSec: 3600, max: 4, label: 'İtiraf' },
 };
 
 function normalizeForHash(text) {

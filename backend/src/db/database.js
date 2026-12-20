@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS users (
   telegram_chat_id TEXT,
   fcm_token TEXT,
   notif_prefs_json TEXT NOT NULL DEFAULT '{"likes":true,"comments":true,"gel":true,"listings":true,"dm":true,"menu":true,"announcements":true}',
-  theme_mode TEXT NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('light', 'dark')),
+  theme_mode TEXT NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('light', 'dark', 'system')),
   temp_login_code_hash TEXT,
   temp_login_code_expires TEXT,
   warning_count INTEGER NOT NULL DEFAULT 0,
@@ -416,7 +416,7 @@ CREATE TABLE IF NOT EXISTS lost_found (
   photo_url TEXT,
   photo_path TEXT,
   status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'RESOLVED', 'ARCHIVED')),
-  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED')),
+  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED', 'REMOVED_BY_ADMIN')),
   expires_at TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
@@ -436,7 +436,7 @@ CREATE TABLE IF NOT EXISTS dorm_announcements (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   body TEXT NOT NULL,
-  priority TEXT NOT NULL DEFAULT 'NORMAL' CHECK (priority IN ('NORMAL', 'URGENT')),
+  priority TEXT NOT NULL DEFAULT 'NORMAL' CHECK (priority IN ('NORMAL', 'IMPORTANT', 'URGENT')),
   is_pinned INTEGER NOT NULL DEFAULT 1,
   is_active INTEGER NOT NULL DEFAULT 1,
   created_by TEXT REFERENCES users(id),
@@ -487,7 +487,7 @@ CREATE TABLE IF NOT EXISTS note_exchanges (
   title TEXT NOT NULL,
   description TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED')),
-  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED')),
+  moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED', 'REMOVED_BY_ADMIN')),
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notes_open ON note_exchanges(status, moderation_status, created_at DESC);
@@ -617,7 +617,7 @@ CREATE TABLE IF NOT EXISTS laundry_bookings (
   end_time TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('WASH', 'DRY')),
   linked_booking_id TEXT,
-  status TEXT NOT NULL DEFAULT 'BOOKED' CHECK (status IN ('BOOKED', 'WASHING', 'WASH_DONE', 'DRYING', 'DONE', 'COMPLETED', 'CANCELLED', 'NO_SHOW')),
+  status TEXT NOT NULL DEFAULT 'BOOKED' CHECK (status IN ('BOOKED', 'WASHING', 'WASH_DONE', 'DRYING', 'DONE', 'COMPLETED', 'CANCELLED', 'CANCELLED_BY_STAFF', 'CANCELLED_MAINTENANCE', 'NO_SHOW')),
   room_no TEXT DEFAULT '',
   notified_pre INTEGER NOT NULL DEFAULT 0,
   notified_start INTEGER NOT NULL DEFAULT 0,
@@ -851,7 +851,20 @@ function runMigrations(db) {
   `);
 }
 
+function closeDatabase() {
+  if (dbInstance) {
+    try {
+      dbInstance.pragma('wal_checkpoint(PASSIVE)');
+    } catch (_) {}
+    try {
+      dbInstance.close();
+    } catch (_) {}
+    dbInstance = null;
+  }
+}
+
 function initDatabase(customDbPath = null) {
+  closeDatabase();
   const dbPath = customDbPath || config.paths.dbPath;
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   fs.mkdirSync(config.paths.mediaDir, { recursive: true });
@@ -1134,15 +1147,8 @@ function seedInitialData(db) {
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_floor_rep_user ON floor_rep_assignments(user_id, is_active);
-    CREATE TABLE IF NOT EXISTS laundry_waitlist (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      booking_date TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'WASH',
-      created_at TEXT NOT NULL,
-      notified INTEGER NOT NULL DEFAULT 0
-    );
   `);
+  ensureColumn(db, 'laundry_waitlist', 'notified', 'INTEGER NOT NULL DEFAULT 0');
   safeAlter(db, 'ALTER TABLE posts ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0');
   safeAlter(db, "ALTER TABLE dorm_announcements ADD COLUMN expires_at TEXT DEFAULT ''");
   safeAlter(db, "ALTER TABLE dorm_polls ADD COLUMN expires_at TEXT DEFAULT ''");
@@ -1348,6 +1354,68 @@ function seedInitialData(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_merchant_coupons_lookup ON merchant_coupons(merchant_id, code_6digit, status);
   `);
+
+  // === v5.0.0 Şema Göçleri (Idempotent) ===
+  const safeAddCol = (table, colDef) => {
+    try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${colDef}`); } catch (_) {}
+  };
+  safeAddCol('dm_messages', 'reply_to_id TEXT');
+  safeAddCol('dm_messages', 'deleted_at TEXT');
+  safeAddCol('bican_ai_logs', "status TEXT DEFAULT 'LOGGED'");
+  safeAddCol('bican_ai_logs', 'admin_answer TEXT');
+  safeAddCol('bican_ai_logs', 'answered_by TEXT');
+  safeAddCol('bican_ai_logs', 'answered_at TEXT');
+  safeAddCol('dorm_tournaments', "format TEXT DEFAULT 'KNOCKOUT'");
+  safeAddCol('dorm_tournaments', 'team_size INTEGER DEFAULT 1');
+  safeAddCol('dorm_tournaments', 'registration_end TEXT');
+  safeAddCol('dorm_tournaments', "rules TEXT DEFAULT ''");
+  safeAddCol('dorm_tournaments', "prize TEXT DEFAULT ''");
+  safeAddCol('dorm_tournaments', "venue TEXT DEFAULT ''");
+  safeAddCol('crowd_reports', "source TEXT DEFAULT 'STUDENT'");
+  safeAddCol('crowd_reports', 'weight REAL DEFAULT 1.0');
+  safeAddCol('laundry_staff', "staff_category TEXT DEFAULT 'LAUNDRY'");
+  safeAddCol('laundry_staff', "assigned_floors_json TEXT DEFAULT '[]'");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS floor_channels (
+      slug TEXT PRIMARY KEY,
+      floor_number INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS floor_messages (
+      id TEXT PRIMARY KEY,
+      channel_slug TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      sender_username TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      sender_role TEXT NOT NULL DEFAULT 'STAFF',
+      body TEXT NOT NULL DEFAULT '',
+      image_url TEXT,
+      reply_to_id TEXT,
+      deleted_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_floor_messages_slug ON floor_messages(channel_slug, created_at DESC);
+  `);
+
+  const defaultFloors = [
+    ['kat-0', 0, 'Kat 0 (Zemin) Kanalı', 'Zemin kat görevlileri, kat sorumluları ve idare iletişim kanalı'],
+    ['kat-1', 1, 'Kat 1 Kanalı', '1. Kat görevlileri, kat sorumluları ve idare iletişim kanalı'],
+    ['kat-2', 2, 'Kat 2 Kanalı', '2. Kat görevlileri, kat sorumluları ve idare iletişim kanalı'],
+    ['kat-3', 3, 'Kat 3 Kanalı', '3. Kat görevlileri, kat sorumluları ve idare iletişim kanalı'],
+  ];
+  const insertFloorCh = db.prepare(`
+    INSERT OR IGNORE INTO floor_channels (slug, floor_number, title, description, is_active, created_at)
+    VALUES (?, ?, ?, ?, 1, ?)
+  `);
+  for (const [slug, fnum, title, desc] of defaultFloors) {
+    insertFloorCh.run(slug, fnum, title, desc, now);
+  }
+
   const { ensureDefaultBicanFaqs } = require('../modules/bicanAiService');
   ensureDefaultBicanFaqs(db);
 
@@ -1365,6 +1433,103 @@ function seedInitialData(db) {
       now
     );
   }
+
+
+  // v5.1.0: laundry_bookings CHECK constraint + partial UNIQUE index idempotent migration
+  try {
+    const tbl = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='laundry_bookings'").get();
+    if (tbl && tbl.sql && (!tbl.sql.includes('CANCELLED_BY_STAFF') || !tbl.sql.includes('CANCELLED_MAINTENANCE'))) {
+      const cols = db.prepare("PRAGMA table_info(laundry_bookings)").all().map((c) => c.name);
+      const colList = cols.join(', ');
+      const newSql = tbl.sql
+        .replace(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?["`]?laundry_bookings["`]?/i, 'CREATE TABLE laundry_bookings_v51')
+        .replace(
+          /CHECK\s*\(\s*status\s+IN\s*\([^)]+\)\s*\)/i,
+          "CHECK (status IN ('BOOKED', 'WASHING', 'WASH_DONE', 'DRYING', 'DONE', 'COMPLETED', 'CANCELLED', 'CANCELLED_BY_STAFF', 'CANCELLED_MAINTENANCE', 'NO_SHOW'))"
+        );
+      db.pragma('foreign_keys = OFF');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.exec('DROP TABLE IF EXISTS laundry_bookings_v51');
+        db.exec(newSql);
+        db.exec(`INSERT INTO laundry_bookings_v51 (${colList}) SELECT ${colList} FROM laundry_bookings`);
+        db.exec('DROP TABLE laundry_bookings');
+        db.exec('ALTER TABLE laundry_bookings_v51 RENAME TO laundry_bookings');
+        db.exec('CREATE INDEX IF NOT EXISTS idx_lnd_book_date ON laundry_bookings(booking_date, start_time, status)');
+        db.exec('CREATE INDEX IF NOT EXISTS idx_lnd_book_user ON laundry_bookings(user_id, booking_date)');
+        db.exec('COMMIT');
+      } catch (migErr) {
+        db.exec('ROLLBACK');
+        throw migErr;
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+    }
+    db.exec(`
+      /* ends_at check handled below */
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_lnd_active_slot
+      ON laundry_bookings(machine_id, booking_date, start_time)
+      WHERE status IN ('BOOKED', 'WASHING', 'WASH_DONE', 'DRYING')
+    `);
+    const bCols = db.prepare('PRAGMA table_info(laundry_bookings)').all().map((c) => c.name);
+    if (!bCols.includes('ends_at')) {
+      db.exec('ALTER TABLE laundry_bookings ADD COLUMN ends_at TEXT');
+    }
+  } catch (e) {
+    console.warn('[DB MIGRATION v5.1 laundry_bookings]', e.message);
+  }
+
+  // v5.1.1: Mevcut DB'lerde CHECK kısıt göçleri (dorm_announcements.priority, lost_found.moderation_status, users.theme_mode)
+  const migrateTableCheck = (tableName, mustContain, regex, replacement, rebuildIndexes = []) => {
+    try {
+      const tbl = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(tableName);
+      if (tbl && tbl.sql && !tbl.sql.includes(mustContain)) {
+        const cols = db.prepare(`PRAGMA table_info(${tableName})`).all().map((c) => c.name);
+        const colList = cols.join(', ');
+        const tmpName = `${tableName}_v511`;
+        const newSql = tbl.sql
+          .replace(new RegExp(`CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?["\`]?${tableName}["\`]?`, 'i'), `CREATE TABLE ${tmpName}`)
+          .replace(regex, replacement);
+        db.pragma('foreign_keys = OFF');
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          db.exec(`DROP TABLE IF EXISTS ${tmpName}`);
+          db.exec(newSql);
+          db.exec(`INSERT INTO ${tmpName} (${colList}) SELECT ${colList} FROM ${tableName}`);
+          db.exec(`DROP TABLE ${tableName}`);
+          db.exec(`ALTER TABLE ${tmpName} RENAME TO ${tableName}`);
+          for (const idxSql of rebuildIndexes) db.exec(idxSql);
+          db.exec('COMMIT');
+        } catch (err) {
+          db.exec('ROLLBACK');
+          throw err;
+        } finally {
+          db.pragma('foreign_keys = ON');
+        }
+      }
+    } catch (e) {
+      console.warn(`[DB MIGRATION v5.1.1 ${tableName}]`, e.message);
+    }
+  };
+  migrateTableCheck(
+    'dorm_announcements',
+    'IMPORTANT',
+    /CHECK\s*\(\s*priority\s+IN\s*\([^)]+\)\s*\)/i,
+    "CHECK (priority IN ('NORMAL', 'IMPORTANT', 'URGENT'))"
+  );
+  migrateTableCheck(
+    'lost_found',
+    'REMOVED_BY_ADMIN',
+    /CHECK\s*\(\s*moderation_status\s+IN\s*\([^)]+\)\s*\)/i,
+    "CHECK (moderation_status IN ('PUBLISHED', 'PENDING_MODERATION', 'APPROVED', 'REJECTED', 'REMOVED_BY_ADMIN'))",
+    ['CREATE INDEX IF NOT EXISTS idx_lf_open ON lost_found(status, moderation_status, created_at DESC)']
+  );
+  migrateTableCheck(
+    'users',
+    "'system'",
+    /CHECK\s*\(\s*theme_mode\s+IN\s*\([^)]+\)\s*\)/i,
+    "CHECK (theme_mode IN ('light', 'dark', 'system'))"
+  );
 
   const today = getTurkeyDateKey();
   db.prepare(`
@@ -1402,4 +1567,5 @@ function getDb() {
 module.exports = {
   initDatabase,
   getDb,
+  closeDatabase,
 };

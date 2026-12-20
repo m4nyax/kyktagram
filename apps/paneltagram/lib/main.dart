@@ -48,7 +48,7 @@ class _PanelTagramAppState extends State<PanelTagramApp> {
       theme: SalyaTheme.light(),
       darkTheme: SalyaTheme.dark(),
       themeMode: _themeMode,
-      home: widget.api.accessToken != null
+      home: widget.api.isAuthenticated
           ? PanelShell(
               api: widget.api,
               themeMode: _themeMode,
@@ -96,6 +96,7 @@ class _PanelShellState extends State<PanelShell> {
           PanelLocalNotifService.show(
             title: (n['title'] as String?) ?? 'PanelTagram',
             body: (n['body'] as String?) ?? '',
+            notificationId: (n['notification_id'] ?? n['id'])?.toString(),
           );
         }
       } else if (t == 'ADMIN_ALERT_NEW') {
@@ -104,6 +105,7 @@ class _PanelShellState extends State<PanelShell> {
           PanelLocalNotifService.show(
             title: (a['title'] as String?) ?? 'PanelTagram Uyarı',
             body: (a['body'] as String?) ?? '',
+            notificationId: (a['notification_id'] ?? a['id'])?.toString(),
           );
         }
       } else if (t == 'ADMIN_REPORT_NEW') {
@@ -116,7 +118,9 @@ class _PanelShellState extends State<PanelShell> {
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      showPanelUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, silentIfUpToDate: true);
+      if (mounted) {
+        showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'paneltagram', silentIfUpToDate: true);
+      }
     });
   }
 

@@ -235,6 +235,22 @@ async function runMaintenanceCleanup(db) {
       safeCollect('SELECT avatar_path FROM users WHERE avatar_path IS NOT NULL');
       safeCollect('SELECT photo_path FROM lost_found WHERE photo_path IS NOT NULL');
       safeCollect('SELECT photo_path FROM laundry_lost_items WHERE photo_path IS NOT NULL');
+      safeCollect('SELECT photo_path FROM maintenance_tickets WHERE photo_path IS NOT NULL');
+      // URL bazlı medya kayıtlarını (kat kanalı fotoğrafları ve arıza fotoğrafları) da koru
+      try {
+        const addMediaUrl = (u) => {
+          const s = String(u || '').trim();
+          if (s.startsWith('/media/')) {
+            addRef(path.join(mediaDir, s.slice('/media/'.length)));
+          }
+        };
+        for (const r of db.prepare('SELECT image_url FROM floor_messages WHERE image_url IS NOT NULL').all()) {
+          addMediaUrl(r.image_url);
+        }
+        for (const r of db.prepare('SELECT photo_url FROM maintenance_tickets WHERE photo_url IS NOT NULL').all()) {
+          addMediaUrl(r.photo_url);
+        }
+      } catch (_) {}
       const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
       const walk = (dir) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

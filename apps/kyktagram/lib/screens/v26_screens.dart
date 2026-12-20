@@ -620,7 +620,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
                                         ? cs.onSurface.withValues(alpha: 0.14)
                                         : cs.onSurface.withValues(alpha: 0.35);
 
-                                final routeName = '${selectedRoute?['name'] ?? selectedRoute?['route_name'] ?? 'Ring'}';
+                                final routeName = '${selectedRoute?['routeName'] ?? selectedRoute?['name'] ?? selectedRoute?['route_name'] ?? 'Ring'}';
                                 final hasAlarm = _reminderFor(routeName, timeStr) != null;
                                 return InkWell(
                                   borderRadius: BorderRadius.circular(10),

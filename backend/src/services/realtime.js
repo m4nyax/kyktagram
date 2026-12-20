@@ -1,7 +1,25 @@
 // Merkezi Gerçek Zamanlı WebSocket Olay Dağıtıcı (DM + Akış + Moderasyon + Bildirimler + Paneller)
 const userSockets = new Map(); // userId -> Set<socket>
 const adminSockets = new Set(); // Set<socket>
-const allSockets = new Set(); // Tüm bağlı soketler (öğrenci, admin, idare, çamaşır görevlisi)
+const staffSockets = new Set(); // Set<socket> (tüm görevli/idare/admin soketleri — öğrenci hariç)
+const allSockets = new Set(); // Tüm bağlı soketler (öğrenci, admin, idare, personel)
+
+const ADMIN_ROLES = new Set(['SUPER_ADMIN', 'MODERATOR', 'DORM_ADMIN', 'DORM_OFFICER']);
+const STAFF_ROLES = new Set([
+  'SUPER_ADMIN',
+  'MODERATOR',
+  'DORM_ADMIN',
+  'DORM_OFFICER',
+  'LAUNDRY_STAFF',
+  'LAUNDRY',
+  'FLOOR_REP',
+  'TECHNICAL',
+  'TECH_STAFF',
+  'TECHNICAL_STAFF',
+  'KITCHEN',
+  'KITCHEN_STAFF',
+  'PERSONEL',
+]);
 
 function registerSocket(userOrOpts, maybeSocket) {
   let uid;
@@ -20,12 +38,19 @@ function registerSocket(userOrOpts, maybeSocket) {
 
   if (!uid || !socket) return false;
 
+  const normRole = String(role || 'STUDENT').toUpperCase();
+  socket.userId = uid;
+  socket.userRole = normRole;
+
   if (!userSockets.has(uid)) userSockets.set(uid, new Set());
   userSockets.get(uid).add(socket);
   allSockets.add(socket);
 
-  if (role === 'SUPER_ADMIN' || role === 'MODERATOR' || role === 'DORM_ADMIN') {
+  if (ADMIN_ROLES.has(normRole)) {
     adminSockets.add(socket);
+  }
+  if (STAFF_ROLES.has(normRole)) {
+    staffSockets.add(socket);
   }
 
   socket.isAlive = true;
@@ -48,6 +73,7 @@ function registerSocket(userOrOpts, maybeSocket) {
         if (s.size === 0) userSockets.delete(uid);
       }
       adminSockets.delete(socket);
+      staffSockets.delete(socket);
       allSockets.delete(socket);
     });
   }
@@ -92,6 +118,29 @@ function emitToAdmins(typeOrObj, payload = {}) {
   return count;
 }
 
+function emitToStaff(typeOrObj, payload = {}) {
+  if (staffSockets.size === 0) return 0;
+  const serialized = normalizeEvent(typeOrObj, payload);
+  let count = 0;
+  for (const sock of staffSockets) {
+    if (sendSafe(sock, serialized)) count += 1;
+  }
+  return count;
+}
+
+function emitToRoles(roles, typeOrObj, payload = {}) {
+  const allowed = new Set((roles || []).map((r) => String(r).toUpperCase()));
+  if (allowed.size === 0 || allSockets.size === 0) return 0;
+  const serialized = normalizeEvent(typeOrObj, payload);
+  let count = 0;
+  for (const sock of allSockets) {
+    if (allowed.has(sock.userRole) && sendSafe(sock, serialized)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function emitToAll(typeOrObj, payload = {}) {
   if (allSockets.size === 0) return 0;
   const serialized = normalizeEvent(typeOrObj, payload);
@@ -124,10 +173,13 @@ function getOnlineUserCount() {
 module.exports = {
   userSockets,
   adminSockets,
+  staffSockets,
   allSockets,
   registerSocket,
   emitToUser,
   emitToAdmins,
+  emitToStaff,
+  emitToRoles,
   emitToAll,
   startHeartbeat,
   getOnlineUserCount,

@@ -101,17 +101,18 @@ async function syncCanakkaleMenus(db, { days = 2, force = false, notifyOnFail = 
       if (existing) {
         db.prepare(`
           UPDATE daily_menus
-          SET breakfast_json = ?, dinner_json = ?, breakfast_kcal = ?, dinner_kcal = ?,
+          SET id = COALESCE(id, ?), breakfast_json = ?, dinner_json = ?, breakfast_kcal = ?, dinner_kcal = ?,
               note = ?, source = 'AUTO_YURTMENU', admin_locked = 0, updated_at = ?
-          WHERE id = ?
+          WHERE menu_date = ?
         `).run(
+          generateId('mnu'),
           JSON.stringify(data.breakfast),
           JSON.stringify(data.dinner),
           data.breakfastKcal,
           data.dinnerKcal,
           note,
           now,
-          existing.id
+          dateKey
         );
       } else {
         db.prepare(`

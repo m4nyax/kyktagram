@@ -48,6 +48,8 @@ module.exports = {
   auth: {
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
     telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || 'KYKTagramAuthBot',
+    telegramWebhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET || '',
+    telegramAdminBindSecret: process.env.TELEGRAM_ADMIN_BIND_SECRET || '',
     gmailUser: process.env.GMAIL_SMTP_USER || '',
     gmailAppPassword: process.env.GMAIL_SMTP_APP_PASSWORD || '',
   },
@@ -73,5 +75,18 @@ if (
   }
   if (module.exports.bootstrapLaundryStaff.password === 'SalyaCamasir2026!') {
     console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan çamaşırhane görevli şifresi kullanılıyor! .env içinde BOOTSTRAP_LAUNDRY_STAFF_PASSWORD tanımlayın.');
+  }
+  if (module.exports.bootstrapAdmin.password === 'Degistir!Admin2026') {
+    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan Süper Admin şifresi kullanılıyor! .env içinde BOOTSTRAP_ADMIN_PASSWORD tanımlayın.');
+  }
+  if (process.env.STRICT_PROD_SECRETS === 'true') {
+    const insecure =
+      module.exports.jwtAccessSecret.includes('dev_kyktagram') ||
+      module.exports.jwtRefreshSecret.includes('dev_kyktagram') ||
+      module.exports.bootstrapAdmin.password === 'Degistir!Admin2026' ||
+      module.exports.bootstrapLaundryStaff.password === 'SalyaCamasir2026!';
+    if (insecure) {
+      throw new Error('STRICT_PROD_SECRETS=true iken varsayılan geliştirici sırları ile üretim başlatılamaz.');
+    }
   }
 }

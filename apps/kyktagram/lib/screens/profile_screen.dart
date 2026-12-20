@@ -68,17 +68,19 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     _wsSub = widget.realtime?.events.listen((ev) {
       final t = ev['type'];
       if (t == 'FEED_UPDATED' || t == 'LISTING_UPDATED' || t == 'PROFILE_UPDATED' || t == 'GEL_UPDATED') {
-        _load();
+        _load(silent: true);
       }
     });
   }
 
-  Future<void> _load() async {
-    if (_targetIdent.isEmpty) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool silent = false}) async {
+    if (_targetIdent.isEmpty || !mounted) return;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final res = await widget.api.get('/api/v1/profiles/$_targetIdent');
       Map<String, dynamic>? lnd;
@@ -280,7 +282,9 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                     ),
                   ),
                 );
-                _load();
+                if (mounted && widget.api.isAuthenticated) {
+                  _load(silent: true);
+                }
               },
             ),
         ],
@@ -306,7 +310,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   ),
                 )
               : RefreshIndicator(
-                  onRefresh: _load,
+                  notificationPredicate: (n) => n.depth == 1,
+                  onRefresh: () => _load(silent: true),
                   child: Column(
                     children: [
                       Padding(

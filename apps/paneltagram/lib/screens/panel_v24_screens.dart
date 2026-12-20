@@ -612,8 +612,8 @@ class _PanelLaundryMgmtScreenState extends State<PanelLaundryMgmtScreen> with Si
                                 : () async {
                                     try {
                                       await widget.api.post('/api/v1/laundry/staff/periods/copy-day', {
-                                        'sourceDay': _selectedDayOfWeek,
-                                        'targetDays': [0, 1, 2, 3, 4, 5, 6],
+                                        'fromDayOfWeek': _selectedDayOfWeek,
+                                        'toDayOfWeeks': [0, 1, 2, 3, 4, 5, 6],
                                       });
                                       if (mounted) {
                                         ScaffoldMessenger.of(context).showSnackBar(

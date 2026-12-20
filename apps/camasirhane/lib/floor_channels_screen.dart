@@ -35,25 +35,24 @@ class _FloorChannelsScreenState extends State<FloorChannelsScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final res = await widget.api.get('/api/v1/v5/floor-channels');
-      if (mounted) {
-        setState(() {
-          _channels = (res['items'] as List?) ?? [];
-          _loading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _channels = (res['items'] as List?) ?? [];
+        _loading = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = '$e';
-          _loading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
     }
   }
 
@@ -105,7 +104,7 @@ class _FloorChannelsScreenState extends State<FloorChannelsScreen> {
                                 ),
                               ),
                             );
-                            _load();
+                            if (mounted) _load();
                           },
                           child: Row(
                             children: [
@@ -147,7 +146,7 @@ class _FloorChannelsScreenState extends State<FloorChannelsScreen> {
                                       lastMsg.isEmpty ? 'Henüz mesaj yok' : lastMsg,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 12.5, color: cs.onSurface.withOpacity(0.68)),
+                                      style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.68)),
                                     ),
                                   ],
                                 ),
@@ -203,7 +202,13 @@ class _FloorChannelChatScreenState extends State<_FloorChannelChatScreen> {
   bool get _isManager {
     final role = (widget.api.currentUser?['role'] ?? '').toString();
     final cat = (widget.api.currentUser?['roleCategory'] ?? '').toString();
-    return role == 'SUPER_ADMIN' || role == 'MODERATOR' || cat == 'SUPER_ADMIN' || cat == 'DORM_OFFICER';
+    final staffRole = (widget.api.currentUser?['staffRole'] ?? widget.api.currentUser?['staff_role'] ?? '').toString();
+    return role == 'SUPER_ADMIN' ||
+        role == 'MODERATOR' ||
+        cat == 'SUPER_ADMIN' ||
+        cat == 'DORM_OFFICER' ||
+        staffRole == 'DORM_OFFICER' ||
+        staffRole == 'DORM_ADMIN';
   }
 
   @override
@@ -255,10 +260,9 @@ class _FloorChannelChatScreenState extends State<_FloorChannelChatScreen> {
     final text = _msgCtrl.text.trim();
     if (text.isEmpty && imageBase64 == null) return;
     if (_sending) return;
+    if (!mounted) return;
     setState(() => _sending = true);
     final replyTo = _replyingTo;
-    _msgCtrl.clear();
-    if (replyTo != null) setState(() => _replyingTo = null);
 
     try {
       final msg = await widget.api.post('/api/v1/v5/floor-channels/${widget.slug}/messages', {
@@ -266,8 +270,12 @@ class _FloorChannelChatScreenState extends State<_FloorChannelChatScreen> {
         if (replyTo != null) 'replyToId': replyTo['id'],
         if (imageBase64 != null) 'imageBase64': imageBase64,
       });
-      if (mounted && msg is Map<String, dynamic>) {
-        setState(() => _messages.add(msg));
+      _msgCtrl.clear();
+      if (mounted) {
+        setState(() {
+          if (replyTo != null && _replyingTo == replyTo) _replyingTo = null;
+          if (msg is Map<String, dynamic>) _messages.add(msg);
+        });
         _scrollToBottom();
       }
     } catch (e) {
@@ -407,7 +415,7 @@ class _FloorChannelChatScreenState extends State<_FloorChannelChatScreen> {
                                 constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
                                 decoration: BoxDecoration(
                                   color: isHl
-                                      ? cs.primary.withOpacity(0.42)
+                                      ? cs.primary.withValues(alpha: 0.42)
                                       : (isMe ? cs.primary : cs.surface),
                                   borderRadius: BorderRadius.circular(14),
                                   border: isMe && !isHl ? null : Border.all(color: isHl ? cs.primary : cs.outline),
@@ -424,7 +432,7 @@ class _FloorChannelChatScreenState extends State<_FloorChannelChatScreen> {
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w800,
-                                            color: cs.onSurface.withOpacity(0.65),
+                                            color: cs.onSurface.withValues(alpha: 0.65),
                                           ),
                                         ),
                                       ),

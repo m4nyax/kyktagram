@@ -279,6 +279,13 @@ async function adminRoutes(fastify) {
         body: note || 'Paylaşımınız topluluk kurallarına aykırı bulunduğu için kaldırıldı.',
       });
     } else if (action === 'REJECT_AND_BAN') {
+      const targetAuthor = db.prepare('SELECT id, role FROM users WHERE id = ?').get(q.author_id);
+      if (targetAuthor && targetAuthor.role === 'SUPER_ADMIN') {
+        return reply.code(403).send({ error: 'Süper yönetici hesabı yasaklanamaz.' });
+      }
+      if (targetAuthor && targetAuthor.role === 'MODERATOR' && request.user.role !== 'SUPER_ADMIN') {
+        return reply.code(403).send({ error: 'Moderatör hesabını yalnızca Süper Yönetici yasaklayabilir.' });
+      }
       const banUntil = banDays ? addDaysIso(Number(banDays)) : null;
       db.prepare("UPDATE users SET status = 'BANNED', ban_reason = ?, ban_until = ?, updated_at = ? WHERE id = ?")
         .run(note || q.reason, banUntil, now, q.author_id);
@@ -406,6 +413,13 @@ async function adminRoutes(fastify) {
         body: note || 'Şikayet edilen içeriğiniz topluluk kurallarına aykırı bulunduğu için kaldırıldı ve uyarı aldınız.',
       });
     } else if (action === 'BAN_AUTHOR' && authorId) {
+      const targetAuthor = db.prepare('SELECT id, role FROM users WHERE id = ?').get(authorId);
+      if (targetAuthor && targetAuthor.role === 'SUPER_ADMIN') {
+        return reply.code(403).send({ error: 'Süper yönetici hesabı yasaklanamaz.' });
+      }
+      if (targetAuthor && targetAuthor.role === 'MODERATOR' && request.user.role !== 'SUPER_ADMIN') {
+        return reply.code(403).send({ error: 'Moderatör hesabını yalnızca Süper Yönetici yasaklayabilir.' });
+      }
       const banUntil = banDays ? addDaysIso(Number(banDays)) : null;
       db.prepare("UPDATE users SET status = 'BANNED', ban_reason = ?, ban_until = ?, updated_at = ? WHERE id = ?")
         .run(note || report.reason, banUntil, now, authorId);
@@ -448,6 +462,9 @@ async function adminRoutes(fastify) {
     const target = db.prepare('SELECT id, email, phone_e164, role FROM users WHERE id = ?').get(request.params.userId);
     if (!target) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
     if (target.role === 'SUPER_ADMIN') return reply.code(403).send({ error: 'Süper yönetici banlanamaz.' });
+    if (target.role === 'MODERATOR' && request.user.role !== 'SUPER_ADMIN') {
+      return reply.code(403).send({ error: 'Moderatör hesabını yalnızca Süper Yönetici banlayabilir.' });
+    }
 
     const now = nowIso();
     const banUntil = days ? addDaysIso(Number(days)) : null;
@@ -484,14 +501,23 @@ async function adminRoutes(fastify) {
     db.prepare("UPDATE users SET status = 'ACTIVE', ban_reason = NULL, ban_until = NULL, restricted_until = NULL, updated_at = ? WHERE id = ?")
       .run(nowIso(), target.id);
     db.prepare('DELETE FROM device_bans WHERE identifier_hash IN (?, ?)').run(sha256(target.phone_e164), sha256(target.email.toLowerCase()));
+    const userDevices = db.prepare('SELECT DISTINCT device_id FROM user_sessions WHERE user_id = ? AND device_id IS NOT NULL').all(target.id);
+    for (const d of userDevices) {
+      if (d.device_id && d.device_id !== 'unknown') {
+        db.prepare("DELETE FROM device_bans WHERE ban_type = 'DEVICE' AND identifier_hash = ?").run(sha256(d.device_id));
+      }
+    }
     logAudit(db, request.user.id, 'UNBAN_USER', 'USER', target.id);
     return reply.send({ ok: true });
   });
 
   fastify.post('/api/v1/admin/users/:userId/temp-login-code', { preHandler: [requireAdmin] }, async (request, reply) => {
     const db = getDb();
-    const target = db.prepare('SELECT id, username FROM users WHERE id = ?').get(request.params.userId);
+    const target = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(request.params.userId);
     if (!target) return reply.code(404).send({ error: 'Kullanıcı bulunamadı.' });
+    if (['SUPER_ADMIN', 'MODERATOR'].includes(target.role) && request.user.role !== 'SUPER_ADMIN') {
+      return reply.code(403).send({ error: 'Yönetici hesapları için geçici giriş kodu yalnızca Süper Yönetici tarafından üretilebilir.' });
+    }
 
     const code = randomCode(8);
     const expiresAt = addMinutesIso(15);
@@ -514,8 +540,8 @@ async function adminRoutes(fastify) {
     const now = nowIso();
     const existing = db.prepare('SELECT id FROM daily_menus WHERE menu_date = ?').get(request.params.menuDate);
     if (existing) {
-      db.prepare("UPDATE daily_menus SET breakfast_json = ?, dinner_json = ?, note = ?, source = 'MANUAL', admin_locked = 1, updated_by = ?, updated_at = ? WHERE id = ?")
-        .run(JSON.stringify(breakfast), JSON.stringify(dinner), note, request.user.id, now, existing.id);
+      db.prepare("UPDATE daily_menus SET id = COALESCE(id, ?), breakfast_json = ?, dinner_json = ?, note = ?, source = 'MANUAL', admin_locked = 1, updated_by = ?, updated_at = ? WHERE menu_date = ?")
+        .run(generateId('mnu'), JSON.stringify(breakfast), JSON.stringify(dinner), note, request.user.id, now, request.params.menuDate);
     } else {
       db.prepare("INSERT INTO daily_menus (id, menu_date, breakfast_json, dinner_json, note, source, admin_locked, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, 'MANUAL', 1, ?, ?)")
         .run(generateId('mnu'), request.params.menuDate, JSON.stringify(breakfast), JSON.stringify(dinner), note, request.user.id, now);
@@ -579,8 +605,8 @@ async function adminRoutes(fastify) {
     for (const e of entries) {
       const existing = db.prepare('SELECT id FROM daily_menus WHERE menu_date = ?').get(e.dateKey);
       if (existing) {
-        db.prepare("UPDATE daily_menus SET breakfast_json = ?, dinner_json = ?, note = ?, source = 'BULK', admin_locked = 1, updated_by = ?, updated_at = ? WHERE id = ?")
-          .run(JSON.stringify(e.breakfast), JSON.stringify(e.dinner), e.note, request.user.id, now, existing.id);
+        db.prepare("UPDATE daily_menus SET id = COALESCE(id, ?), breakfast_json = ?, dinner_json = ?, note = ?, source = 'BULK', admin_locked = 1, updated_by = ?, updated_at = ? WHERE menu_date = ?")
+          .run(generateId('mnu'), JSON.stringify(e.breakfast), JSON.stringify(e.dinner), e.note, request.user.id, now, e.dateKey);
       } else {
         db.prepare("INSERT INTO daily_menus (id, menu_date, breakfast_json, dinner_json, note, source, admin_locked, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, 'BULK', 1, ?, ?)")
           .run(generateId('mnu'), e.dateKey, JSON.stringify(e.breakfast), JSON.stringify(e.dinner), e.note, request.user.id, now);
@@ -825,8 +851,8 @@ async function adminRoutes(fastify) {
 
   fastify.post('/api/v1/admin/server/restart', { preHandler: [requireSuperAdmin] }, async (request, reply) => {
     logAudit(getDb(), request.user.id, 'RESTART_SERVICE', 'SERVER', 'pm2');
-    reply.send({ ok: true, message: 'Sunucu 1 saniye içinde pm2/watchdog tarafından yeniden başlatılacak.' });
     setTimeout(() => process.exit(0), 1000);
+    return reply.send({ ok: true, message: 'Sunucu 1 saniye içinde pm2/watchdog tarafından yeniden başlatılacak.' });
   });
 
   // === 8. TAM YETKİLİ SÜPER YÖNETİCİ İÇERİK YÖNETİMİ VE DİSK TEMİZLİKLİ SİLME ===
@@ -867,6 +893,7 @@ async function adminRoutes(fastify) {
     db.prepare('DELETE FROM post_comments WHERE post_id = ?').run(post.id);
     db.prepare('DELETE FROM post_likes WHERE post_id = ?').run(post.id);
     db.prepare('DELETE FROM post_saves WHERE post_id = ?').run(post.id);
+    db.prepare('UPDATE daily_post_usage SET refunded = 1 WHERE post_id = ?').run(post.id);
     db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
     emitToAll({ type: 'FEED_UPDATED', postId: post.id });
     logAudit(db, request.user.id, 'ADMIN_DELETE_POST', 'POST', post.id);
@@ -889,10 +916,12 @@ async function adminRoutes(fastify) {
 
   fastify.delete('/api/v1/admin/comments/:commentId', { preHandler: [requireAdmin] }, async (request, reply) => {
     const db = getDb();
-    const c = db.prepare('SELECT id, post_id FROM post_comments WHERE id = ?').get(request.params.commentId);
+    const c = db.prepare('SELECT id, post_id, moderation_status FROM post_comments WHERE id = ?').get(request.params.commentId);
     if (!c) return reply.code(404).send({ error: 'Yorum bulunamadı.' });
     db.prepare('DELETE FROM post_comments WHERE id = ?').run(c.id);
-    db.prepare('UPDATE posts SET comments_count = MAX(0, comments_count - 1) WHERE id = ?').run(c.post_id);
+    if (['PUBLISHED', 'APPROVED'].includes(c.moderation_status)) {
+      db.prepare('UPDATE posts SET comments_count = MAX(0, comments_count - 1) WHERE id = ?').run(c.post_id);
+    }
     emitToAll({ type: 'FEED_UPDATED', postId: c.post_id });
     logAudit(db, request.user.id, 'ADMIN_DELETE_COMMENT', 'COMMENT', c.id);
     return reply.send({ ok: true });
@@ -1203,9 +1232,11 @@ async function adminRoutes(fastify) {
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const dateKey = getTurkeyDateKey(new Date(Date.now() - i * 86400 * 1000));
-      const newUsers = db.prepare('SELECT COUNT(*) AS c FROM users WHERE substr(created_at, 1, 10) = ?').get(dateKey).c;
+      const dayStartUtc = new Date(`${dateKey}T00:00:00+03:00`).toISOString();
+      const dayEndUtc = new Date(`${dateKey}T23:59:59.999+03:00`).toISOString();
+      const newUsers = db.prepare('SELECT COUNT(*) AS c FROM users WHERE created_at >= ? AND created_at <= ?').get(dayStartUtc, dayEndUtc).c;
       const newPosts = db.prepare("SELECT COUNT(*) AS c FROM posts WHERE post_date_tr = ? AND moderation_status NOT IN ('REJECTED','DELETED_BY_USER')").get(dateKey).c;
-      const newComments = db.prepare('SELECT COUNT(*) AS c FROM post_comments WHERE substr(created_at, 1, 10) = ?').get(dateKey).c;
+      const newComments = db.prepare('SELECT COUNT(*) AS c FROM post_comments WHERE created_at >= ? AND created_at <= ?').get(dayStartUtc, dayEndUtc).c;
       days.push({ date: dateKey, newUsers, newPosts, newComments });
     }
     const menuStats = db.prepare(`

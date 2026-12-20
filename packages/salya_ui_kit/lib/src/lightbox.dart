@@ -60,7 +60,7 @@ class _SalyaPhotoLightboxState extends State<SalyaPhotoLightbox> {
     final ctrl = _ctrlFor(idx);
     final isZoomed = ctrl.value.getMaxScaleOnAxis() > 1.2;
     setState(() {
-      ctrl.value = isZoomed ? Matrix4.identity() : (Matrix4.identity()..scale(2.5));
+      ctrl.value = isZoomed ? Matrix4.identity() : Matrix4.diagonal3Values(2.5, 2.5, 1.0);
     });
   }
 

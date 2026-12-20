@@ -9,9 +9,9 @@ import 'services/update_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SalyaPushService.init(appName: 'idare');
   final api = SalyaApiClient();
   await api.init();
+  await SalyaPushService.init(appName: 'idare', api: api);
   runApp(IdareApp(api: api));
 }
 
@@ -31,12 +31,27 @@ class _IdareAppState extends State<IdareApp> {
   void initState() {
     super.initState();
     _loggedIn = widget.api.isAuthenticated;
+    widget.api.loadThemeMode().then((m) {
+      if (!mounted) return;
+      setState(() {
+        _mode = m == 'light'
+            ? ThemeMode.light
+            : (m == 'system' ? ThemeMode.system : ThemeMode.dark);
+      });
+    });
+    if (_loggedIn) {
+      SalyaPushService.syncToken(api: widget.api, appName: 'idare');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final staffRole = (widget.api.currentUser?['staffRole'] ?? widget.api.currentUser?['staff_role'] ?? '').toString();
-    void toggleTheme() => setState(() => _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
+    void toggleTheme() {
+      final next = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+      setState(() => _mode = next);
+      widget.api.saveThemeMode(next == ThemeMode.light ? 'light' : 'dark');
+    }
     Future<void> doLogout() async {
       await widget.api.clearSession();
       if (mounted) setState(() => _loggedIn = false);
@@ -48,6 +63,35 @@ class _IdareAppState extends State<IdareApp> {
       authedHome = TechnicalMaintenanceScreen(api: widget.api, roleTitle: 'Teknik Bakım Ekibi', themeMode: _mode, onToggleTheme: toggleTheme, onLogout: doLogout);
     } else if (staffRole == 'FLOOR_REP') {
       authedHome = TechnicalMaintenanceScreen(api: widget.api, roleTitle: 'Kat & Blok Sorumlusu', isFloorRep: true, themeMode: _mode, onToggleTheme: toggleTheme, onLogout: doLogout);
+    } else if (staffRole == 'LAUNDRY_STAFF') {
+      authedHome = Scaffold(
+        appBar: AppBar(
+          title: const Text('KYK Personel & İdare'),
+          actions: [IconButton(icon: const Icon(Icons.logout), onPressed: doLogout)],
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SalyaCard(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.local_laundry_service_outlined, size: 42),
+                  const SizedBox(height: 12),
+                  const Text('Çamaşırhane Görevlisi Hesabı', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Bu hesap çamaşırhane görevlisi yetkisine sahip olduğu için lütfen PersonelPanel uygulamasından giriş yapın.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  SalyaButton(label: 'Çıkış Yap', onPressed: doLogout),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
     } else {
       authedHome = IdareHomeMenu(api: widget.api, themeMode: _mode, onToggleTheme: toggleTheme, onLogout: doLogout);
     }
@@ -99,10 +143,15 @@ class _IdareLoginScreenState extends State<IdareLoginScreen> {
         'identifier': _userCtrl.text.trim(),
         'password': _passCtrl.text,
       });
-      await widget.api.saveSession(res['accessToken'] as String, res['user'] as Map<String, dynamic>);
+      await widget.api.saveSession(
+        res['accessToken'] as String,
+        res['user'] as Map<String, dynamic>,
+        refreshToken: res['refreshToken'] as String?,
+      );
+      SalyaPushService.syncToken(api: widget.api, appName: 'idare');
       widget.onLoggedIn();
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -145,7 +194,7 @@ class _IdareLoginScreenState extends State<IdareLoginScreen> {
   }
 }
 
-class IdareHomeMenu extends StatelessWidget {
+class IdareHomeMenu extends StatefulWidget {
   final SalyaApiClient api;
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
@@ -158,6 +207,26 @@ class IdareHomeMenu extends StatelessWidget {
     required this.onToggleTheme,
     required this.onLogout,
   });
+
+  @override
+  State<IdareHomeMenu> createState() => _IdareHomeMenuState();
+}
+
+class _IdareHomeMenuState extends State<IdareHomeMenu> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'idare', silentIfUpToDate: true);
+      }
+    });
+  }
+
+  SalyaApiClient get api => widget.api;
+  ThemeMode get themeMode => widget.themeMode;
+  VoidCallback get onToggleTheme => widget.onToggleTheme;
+  VoidCallback get onLogout => widget.onLogout;
 
   @override
   Widget build(BuildContext context) {
@@ -309,6 +378,7 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() => _loading = true);
     try {
       String path;
@@ -412,7 +482,9 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
     final expHoursCtrl = TextEditingController();
     bool isPinned = existing == null ? true : (existing['is_pinned'] == 1);
     bool sendPush = existing == null;
-    String priority = existing?['priority']?.toString() ?? 'NORMAL';
+    const allowedPriorities = <String>{'NORMAL', 'IMPORTANT', 'URGENT'};
+    final rawPriority = existing?['priority']?.toString() ?? 'NORMAL';
+    String priority = allowedPriorities.contains(rawPriority) ? rawPriority : 'NORMAL';
 
     await showDialog(
       context: context,
@@ -882,9 +954,9 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
                     }),
                   ] else if (widget.moduleId == 'weekly_report') ...[
                 Builder(builder: (ctx) {
-                  final menu = (_data?['menu'] as Map?) ?? {};
-                  final tickets = (_data?['tickets'] as Map?) ?? {};
-                  final lnd = (_data?['laundry'] as Map?) ?? {};
+                  final menu = (_data['menu'] as Map?) ?? {};
+                  final tickets = (_data['tickets'] as Map?) ?? {};
+                  final lnd = (_data['laundry'] as Map?) ?? {};
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -901,7 +973,7 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
                             const SizedBox(height: 6),
                             Text('Çamaşırhane: ${lnd['totalBookings'] ?? 0} Randevu · ${lnd['noShows'] ?? 0} Gelmedi · ${lnd['abuseLogs'] ?? 0} Usulsüzlük', style: const TextStyle(fontSize: 13.5)),
                             const SizedBox(height: 6),
-                            Text('Aktif Anket: ${_data?['activePolls'] ?? 0} · Aktif Öğrenci: ${_data?['totalStudents'] ?? 0}', style: const TextStyle(fontSize: 13.5)),
+                            Text('Aktif Anket: ${_data['activePolls'] ?? 0} · Aktif Öğrenci: ${_data['totalStudents'] ?? 0}', style: const TextStyle(fontSize: 13.5)),
                             const SizedBox(height: 14),
                             SalyaButton(
                               label: 'PDF Olarak İndir / Yazdır',
@@ -910,7 +982,7 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
                                 try {
                                   await exportIdareWeeklyReportPdf(
                                     api: widget.api,
-                                    report: Map<String, dynamic>.from(_data ?? {}),
+                                    report: Map<String, dynamic>.from(_data),
                                   );
                                 } catch (e) {
                                   if (ctx.mounted) {
@@ -928,7 +1000,7 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
                   );
                 }),
               ] else if (widget.moduleId == 'abuse_logs') ...[
-                ...((_data?['items'] as List?) ?? []).map((raw) {
+                ...((_data['items'] as List?) ?? []).map((raw) {
                   final x = raw as Map<String, dynamic>;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -1108,7 +1180,83 @@ class _IdareModuleScreenState extends State<IdareModuleScreen> {
                         ),
                       );
                     }),
-                  ] else if (widget.moduleId == 'stats' || widget.moduleId == 'menu' || widget.moduleId == 'laundry') ...[
+                  ] else if (widget.moduleId == 'menu') ...[
+                    ...((_data['items'] as List?) ?? []).map((raw) {
+                      final m = raw as Map<String, dynamic>;
+                      final bf = (m['breakfast'] as List?) ?? [];
+                      final dn = (m['dinner'] as List?) ?? [];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SalyaCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(child: Text('${m['menuDate'] ?? m['menu_date'] ?? 'Menü'}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15))),
+                                  if (m['source'] != null) SalyaBadge('${m['source']}'),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              const Text('Kahvaltı', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                              Text(bf.isEmpty ? 'Girilmedi' : bf.map((x) => '• $x').join('\n'), style: const TextStyle(fontSize: 13)),
+                              const SizedBox(height: 8),
+                              const Text('Akşam Yemeği', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                              Text(dn.isEmpty ? 'Girilmedi' : dn.map((x) => '• $x').join('\n'), style: const TextStyle(fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ] else if (widget.moduleId == 'laundry') ...[
+                    Builder(builder: (_) {
+                      final machines = (_data['machines'] as List?) ?? [];
+                      final activeCount = machines.where((m) => m is Map && m['is_out_of_order'] != 1).length;
+                      final outCount = machines.where((m) => m is Map && m['is_out_of_order'] == 1).length;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SalyaCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Çamaşırhane Günlük Özeti', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                                const SizedBox(height: 8),
+                                Text('Bugünkü Randevu: ${_data['todayTotal'] ?? 0}'),
+                                Text('Tamamlanan: ${_data['todayCompleted'] ?? 0}'),
+                                Text('Gelmedi (No-Show): ${_data['todayNoShow'] ?? 0}'),
+                                Text('Aktif Makine: $activeCount · Arızalı: $outCount'),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ...machines.map((raw) {
+                            final m = raw as Map<String, dynamic>;
+                            final ooo = m['is_out_of_order'] == 1;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: SalyaCard(
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('${m['label'] ?? m['name'] ?? m['id']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                          Text('${m['kind'] == 'DRYER' ? 'Kurutma' : 'Yıkama'} · ${m['status'] ?? '-'}', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7))),
+                                        ],
+                                      ),
+                                    ),
+                                    SalyaBadge(ooo ? 'ARIZALI' : 'AKTİF'),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                        ],
+                      );
+                    }),
+                  ] else if (widget.moduleId == 'stats') ...[
                     ..._data.entries.map((e) => Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: SalyaCard(

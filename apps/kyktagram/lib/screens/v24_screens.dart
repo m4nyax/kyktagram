@@ -51,7 +51,9 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
     super.initState();
     _load();
     _wsSub = widget.realtime?.events.listen((ev) {
-      if ((ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY') || ev['type'] == 'LAUNDRY_MACHINES_UPDATED') {
+      if (ev['type'] == 'laundry:state_changed' ||
+          ev['type'] == 'LAUNDRY_MACHINES_UPDATED' ||
+          (ev['type'] == 'V3_UPDATED' && ev['section'] == 'LAUNDRY')) {
         _load(silent: true);
       }
     });
@@ -394,39 +396,50 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                     );
                   }),
                 ],
-                if (_myBookings.isNotEmpty) ...[
+                if (_weeklyQuota != null) ...[
                   const SizedBox(height: 12),
-                  
-              if (_weeklyQuota != null) ...[
-                Builder(builder: (context) {
-                  final qs = _weeklyQuota!;
-                  final canBook = qs['canBook'] != false;
-                  final msg = (qs['message'] ?? '').toString();
-                  return Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: canBook ? const Color(0xFF141414) : const Color(0xFF1F1F1F),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: canBook ? Colors.white24 : Colors.white70, width: canBook ? 1 : 1.5),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(canBook ? Icons.verified_outlined : Icons.event_busy_outlined, size: 18),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            msg,
-                            style: TextStyle(fontSize: 12.5, fontWeight: canBook ? FontWeight.w500 : FontWeight.w700),
-                          ),
+                  Builder(builder: (context) {
+                    final qs = _weeklyQuota!;
+                    final canBook = qs['canBook'] != false;
+                    final msg = (qs['message'] ?? '').toString();
+                    return Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: canBook ? cs.surface : cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: canBook ? cs.outline : cs.primary,
+                          width: canBook ? 1 : 1.5,
                         ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-              const Text('Aktif Randevularım', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            canBook ? Icons.verified_outlined : Icons.event_busy_outlined,
+                            size: 18,
+                            color: cs.onSurface,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              msg,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: canBook ? FontWeight.w500 : FontWeight.w700,
+                                color: cs.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+                if (_myBookings.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  const Text('Aktif Randevularım', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                   const SizedBox(height: 6),
                   ..._myBookings.map((raw) {
                     final b = raw as Map<String, dynamic>;

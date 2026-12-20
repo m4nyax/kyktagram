@@ -58,8 +58,10 @@ function reloadCustomBannedWords(db) {
 
 function normalizeTurkish(text) {
   return String(text || '')
-    .toLowerCase()
     .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .toLowerCase()
+    .replace(/\u0307/g, '')
     .replace(/ı/g, 'i')
     .replace(/ğ/g, 'g')
     .replace(/ü/g, 'u')
@@ -140,6 +142,10 @@ function detectSpam(userId, rawText) {
   const list = (recentTextCache.get(userId) || []).filter((x) => now - x.ts < 120000);
   const duplicates = list.filter((x) => x.hash === h).length;
   list.push({ hash: h, ts: now });
+  if (recentTextCache.size > 5000 && !recentTextCache.has(userId)) {
+    const firstKey = recentTextCache.keys().next().value;
+    if (firstKey) recentTextCache.delete(firstKey);
+  }
   recentTextCache.set(userId, list.slice(-10));
   if (duplicates >= 2) return true;
 
@@ -151,7 +157,7 @@ function detectSpam(userId, rawText) {
 function moderateText({ text, userId = null, allowHashtags = true }) {
   const raw = String(text || '').trim();
   if (!raw) {
-    return { action: 'ALLOW', riskScore: 0, reasons: [] };
+    return { action: 'ALLOW', riskScore: 0, reasons: [], hashtags: [] };
   }
 
   const reasons = [];

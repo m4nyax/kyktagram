@@ -35,7 +35,7 @@ Future<void> showSalyaMessageActionsSheet({
                 color: isDark ? const Color(0xFF121212) : Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(color: cs.outline.withOpacity(0.5)),
+                  side: BorderSide(color: cs.outline.withValues(alpha: 0.5)),
                 ),
                 elevation: 16,
                 child: Column(
@@ -52,7 +52,7 @@ Future<void> showSalyaMessageActionsSheet({
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
-                              color: cs.onSurface.withOpacity(0.65),
+                              color: cs.onSurface.withValues(alpha: 0.65),
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -65,7 +65,7 @@ Future<void> showSalyaMessageActionsSheet({
                         ],
                       ),
                     ),
-                    Divider(height: 1, color: cs.outline.withOpacity(0.35)),
+                    Divider(height: 1, color: cs.outline.withValues(alpha: 0.35)),
                     ListTile(
                       leading: const Icon(Icons.reply_rounded),
                       title: const Text('Yanıtla (Alıntıla)', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -81,9 +81,11 @@ Future<void> showSalyaMessageActionsSheet({
                         onTap: () {
                           Clipboard.setData(ClipboardData(text: messagePreview));
                           Navigator.of(ctx).pop();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Mesaj kopyalandı'), duration: Duration(seconds: 1)),
-                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Mesaj kopyalandı'), duration: Duration(seconds: 1)),
+                            );
+                          }
                         },
                       ),
                     if (canDelete && onDelete != null)
@@ -129,45 +131,49 @@ class SalyaReplyPreviewBar extends StatelessWidget {
     return AnimatedSize(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-        padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withOpacity(0.75),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          border: Border(left: BorderSide(color: cs.primary, width: 3.5)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Yanıtlanıyor: $senderName',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: cs.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    previewText.isEmpty ? '[Fotoğraf]' : previewText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, color: cs.onSurface.withOpacity(0.8)),
-                  ),
-                ],
-              ),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest.withValues(alpha: 0.75),
+              border: Border(left: BorderSide(color: cs.primary, width: 3.5)),
             ),
-            IconButton(
-              icon: const Icon(Icons.close_rounded, size: 18),
-              onPressed: onCancel,
-              visualDensity: VisualDensity.compact,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Yanıtlanıyor: $senderName',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        previewText.isEmpty ? '[Fotoğraf]' : previewText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.8)),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: onCancel,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -195,34 +201,38 @@ class SalyaQuotedReplyBox extends StatelessWidget {
     final fg = isMine ? cs.onPrimary : cs.onSurface;
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: BoxDecoration(
-          color: fg.withOpacity(0.1),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          border: Border(left: BorderSide(color: fg.withOpacity(0.75), width: 3)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              senderName,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: fg.withOpacity(0.88),
-              ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            decoration: BoxDecoration(
+              color: fg.withValues(alpha: 0.1),
+              border: Border(left: BorderSide(color: fg.withValues(alpha: 0.75), width: 3)),
             ),
-            const SizedBox(height: 2),
-            Text(
-              bodyText.isEmpty ? '[Fotoğraf]' : bodyText,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: fg.withOpacity(0.76)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  senderName,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: fg.withValues(alpha: 0.88),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  bodyText.isEmpty ? '[Fotoğraf]' : bodyText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: fg.withValues(alpha: 0.76)),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

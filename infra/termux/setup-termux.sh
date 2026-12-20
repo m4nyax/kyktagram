@@ -11,9 +11,12 @@ pkg install -y nodejs-lts sqlite cloudflared termux-api python make clang
 
 npm install -g pm2
 
-PROJECT_DIR="$HOME/kyktagram-ecosystem/backend"
+PROJECT_DIR="$HOME/kyktagram/backend"
+if [ ! -d "$PROJECT_DIR" ] && [ -d "$HOME/kyktagram-ecosystem/backend" ]; then
+  PROJECT_DIR="$HOME/kyktagram-ecosystem/backend"
+fi
 if [ ! -d "$PROJECT_DIR" ]; then
-  echo "HATA: $PROJECT_DIR bulunamadı. Önce proje klasörünü $HOME/kyktagram-ecosystem içine kopyalayın."
+  echo "HATA: $PROJECT_DIR bulunamadı. Önce proje klasörünü $HOME/kyktagram içine kopyalayın."
   exit 1
 fi
 

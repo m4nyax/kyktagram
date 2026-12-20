@@ -72,13 +72,13 @@ class _TurkishStatsAndReportsScreenState extends State<TurkishStatsAndReportsScr
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: cs.onSurface.withOpacity(0.7)),
+              Icon(icon, size: 18, color: cs.onSurface.withValues(alpha: 0.7)),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: cs.onSurface.withOpacity(0.7))),
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: cs.onSurface.withValues(alpha: 0.7))),
               ),
             ],
           ),
@@ -86,7 +86,7 @@ class _TurkishStatsAndReportsScreenState extends State<TurkishStatsAndReportsScr
           Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
           if (sub != null && sub.isNotEmpty) ...[
             const SizedBox(height: 2),
-            Text(sub, style: TextStyle(fontSize: 11, color: cs.onSurface.withOpacity(0.6))),
+            Text(sub, style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6))),
           ],
         ],
       ),
@@ -114,8 +114,11 @@ class _TurkishStatsAndReportsScreenState extends State<TurkishStatsAndReportsScr
     final resolvedTickets = _n(_stats, ['resolvedTickets', 'closedTickets']);
     final totalTickets = openTickets + resolvedTickets;
     final resolvePct = totalTickets > 0 ? ((resolvedTickets / totalTickets) * 100).round() : 100;
-    final totalBookings = _n(_laundry, ['totalBookings', 'weekBookings', 'completedBookings']);
-    final activeMachines = _n(_laundry, ['activeMachines', 'totalMachines']);
+    final totalBookings = _n(_laundry, ['todayTotal', 'totalBookings', 'weekBookings', 'completedBookings']);
+    final machinesList = (_laundry['machines'] as List?) ?? const [];
+    final activeMachines = machinesList.isNotEmpty
+        ? machinesList.where((m) => m is Map && m['is_out_of_order'] != 1).length
+        : (_n(_stats, ['totalMachines']) - _n(_stats, ['brokenMachines'])).clamp(0, 9999);
     final aiTotal = _n(_aiStats, ['total']);
     final aiUnanswered = _n(_aiStats, ['unanswered']);
 
@@ -141,7 +144,7 @@ class _TurkishStatsAndReportsScreenState extends State<TurkishStatsAndReportsScr
               _kpiTile(context, 'Çözülen Arıza', '$resolvedTickets', Icons.check_circle_outline, sub: 'Toplam $totalTickets kayıt'),
               _kpiTile(context, 'Çamaşır Randevusu', '$totalBookings', Icons.local_laundry_service_outlined, sub: '$activeMachines aktif makine'),
               _kpiTile(context, 'KYK AI Soruları', '$aiTotal', Icons.auto_awesome_outlined, sub: '$aiUnanswered incelenecek'),
-              _kpiTile(context, 'Duyuru & Anket', '${_n(_stats, ['announcements', 'totalAnnouncements'])}', Icons.campaign_outlined, sub: 'Yurt içi iletişim'),
+              _kpiTile(context, 'Duyuru & Anket', '${_n(_stats, ['activeAnnouncements']) + _n(_stats, ['activePolls'])}', Icons.campaign_outlined, sub: 'Yurt içi iletişim'),
             ],
           ),
           const SizedBox(height: 14),
@@ -703,6 +706,7 @@ class _TeamDirectoryScreenState extends State<TeamDirectoryScreen> {
   List<dynamic> _dormStaff = [];
   List<dynamic> _merchants = [];
   bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -711,19 +715,26 @@ class _TeamDirectoryScreenState extends State<TeamDirectoryScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final res = await widget.api.get('/api/v1/admin/team-directory');
-      if (mounted) {
-        setState(() {
-          _laundryStaff = (res['laundryStaff'] as List?) ?? [];
-          _dormStaff = (res['dormStaff'] as List?) ?? [];
-          _merchants = (res['merchants'] as List?) ?? [];
-          _loading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted) return;
+      setState(() {
+        _laundryStaff = (res['laundryStaff'] as List?) ?? [];
+        _dormStaff = (res['dormStaff'] as List?) ?? [];
+        _merchants = (res['merchants'] as List?) ?? [];
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
     }
   }
 
@@ -769,7 +780,21 @@ class _TeamDirectoryScreenState extends State<TeamDirectoryScreen> {
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
+            : _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('Ekip listesi yüklenemedi: $_error', textAlign: TextAlign.center),
+                          const SizedBox(height: 10),
+                          SalyaButton(label: 'Tekrar Dene', onPressed: _load),
+                        ],
+                      ),
+                    ),
+                  )
+                : TabBarView(
                 children: [
                   // 1. Çamaşırhane & PersonelPanel Görevlileri
                   ListView.separated(

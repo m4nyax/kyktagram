@@ -243,6 +243,7 @@ class SalyaEmptyState extends StatelessWidget {
   }
 }
 
+
 class SalyaMiniBarChart extends StatelessWidget {
   final String title;
   final List<String> labels;

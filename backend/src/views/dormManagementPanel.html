@@ -149,6 +149,45 @@
     .content { padding: 14px; }
     .topbar { padding: 10px 14px; }
   }
+
+  /* v5.1.0 Kesin Kontrast Düzeltmesi (Açık & Koyu Tema Input / Select / Textarea) */
+  input, textarea, select {
+    color: var(--fg, #ffffff) !important;
+    background: var(--card-bg, #141414) !important;
+    border: 1.5px solid var(--border, #333333) !important;
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 13.5px;
+    caret-color: var(--fg, #ffffff);
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--muted, #8e8e93) !important;
+    opacity: 0.9;
+  }
+  select option {
+    background: var(--card-bg, #141414) !important;
+    color: var(--fg, #ffffff) !important;
+  }
+  body.light input, body.light textarea, body.light select,
+  [data-theme="light"] input, [data-theme="light"] textarea, [data-theme="light"] select {
+    color: #0b0b0b !important;
+    background: #ffffff !important;
+    border: 1.5px solid #c7c7cc !important;
+    caret-color: #0b0b0b;
+  }
+  body.light select option, [data-theme="light"] select option {
+    background: #ffffff !important;
+    color: #0b0b0b !important;
+  }
+  .v5-badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:800; border:1px solid currentColor; }
+  .v5-stat-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px; margin:10px 0; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+  .form-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .item { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--border,#333); border-radius:10px; margin-bottom:8px; }
+  .btn.ghost { background:transparent; border:1px solid var(--border,#333); color:var(--fg,#fff); }
+  .v5-stat-box { border:1px solid var(--border,#333); border-radius:10px; padding:10px; }
+  .v5-stat-box .k { font-size:11px; opacity:.7; }
+  .v5-stat-box .v { font-size:18px; font-weight:900; margin-top:2px; }
 </style>
 </head>
 <body>
@@ -178,7 +217,7 @@
   <aside id="sidebar" class="sidebar">
     <div class="sidebar-head">
       <div class="brand-mark"><div class="brand-badge">K</div><span>KYKTAGRAM</span></div>
-      <div class="sidebar-sub">Yurt İdaresi Paneli · v3.1.0</div>
+      <div class="sidebar-sub">Yurt İdaresi Paneli · v5.1.1</div>
     </div>
     <nav class="nav" id="navList">
       <button class="nav-btn active" data-tab="overview"><span>Genel Bakış</span></button>
@@ -192,10 +231,11 @@
       <button class="nav-btn" data-tab="notify"><span>Toplu Bildirim</span></button>
       <button class="nav-btn" data-tab="building"><span>Bina / Kat / Blok &amp; Görevli</span></button>
       <button class="nav-btn" data-tab="kitchen"><span>Yemekhane (Salt-Okunur)</span></button>
-      <button class="nav-btn" data-tab="v4modules"><span>V4: Acil · Bican AI · Esnaf</span></button>
+      <button class="nav-btn" data-tab="v4modules"><span>V4: Acil · KYK AI · Esnaf</span></button>
     </nav>
     <div class="sidebar-foot">
       <div id="staffInfo" style="font-weight:700;color:var(--text)">Yurt İdaresi</div>
+        <div id="superAdminModuleBar" style="display:none;gap:6px;flex-wrap:wrap;margin-top:6px;"><a class="btn" href="/camasirhane-ekrani" target="_blank" style="padding:4px 8px;font-size:11px;text-decoration:none;">Çamaşırhane Paneli</a><a class="btn" href="/esnaf-dogrulama" target="_blank" style="padding:4px 8px;font-size:11px;text-decoration:none;">Esnaf Doğrulama</a><button class="btn" style="padding:4px 8px;font-size:11px;" onclick="switchTab('kitchen')">Yemekhane</button><button class="btn" style="padding:4px 8px;font-size:11px;" onclick="switchTab('tickets')">Teknik Bakım</button></div>
       <div class="row">
         <button class="btn btn-sm" style="flex:1" onclick="toggleTheme()">Tema Değiştir</button>
         <button class="btn btn-sm btn-danger" onclick="logout()">Çıkış</button>
@@ -550,47 +590,92 @@
           </div>
 
           <div class="card">
-            <h3>Yavaş Mod (Slow Mode) &amp; Turnuva</h3>
-            <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
-              <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="slowEnabled" /> Yorum Yavaş Modu Aktif</label>
-              <input id="slowSec" type="number" value="30" min="5" max="600" style="width:90px;" />
-              <button class="btn" onclick="saveSlowMode()">Kaydet</button>
+            <h3>Yavaş Mod (Spam &amp; Yoğunluk Koruması)</h3>
+            <p class="muted" style="font-size:12px;margin:4px 0 10px;">
+              Yurt içi yoğun tartışma veya spam dönemlerinde öğrencilerin art arda paylaşım/yorum yapma hızını sınırlar.
+            </p>
+            <div class="form-row" style="align-items:center;margin-bottom:8px;">
+              <label style="display:flex;gap:8px;align-items:center;font-weight:700;">
+                <input type="checkbox" id="slowEnabled" style="width:auto;" /> Yavaş Mod Aktif
+              </label>
+              <select id="slowScope">
+                <option value="ALL_PUBLIC">Tüm Herkese Açık Alanlar</option>
+                <option value="COMMENTS">Yalnızca Yorumlar</option>
+                <option value="CONFESSIONS">İtiraf &amp; Öneri Köşesi</option>
+              </select>
             </div>
-            <hr style="border-color:#262626;margin:12px 0;" />
-            <h4>Yeni Yurt Turnuvası Aç</h4>
-            <input id="trnTitle" placeholder="Turnuva Adı (örn: Bican Satranç Ligi)" />
-            <div class="form-row">
-              <input id="trnSport" placeholder="Branş (Satranç, Masa Tenisi, FIFA)" value="Satranç" />
-              <input id="trnMax" type="number" value="16" min="4" max="64" />
+            <div class="form-row" style="margin-bottom:8px;">
+              <input id="slowSec" type="number" value="30" min="5" max="600" placeholder="Bekleme (sn)" />
+              <input id="slowReason" placeholder="Kısa açıklama (opsiyonel)" />
             </div>
-            <button class="btn" onclick="createTournament()">Turnuva Oluştur</button>
+            <button class="btn btn-primary" onclick="saveSlowMode()">Yavaş Mod Ayarını Kaydet</button>
           </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <h3>Yurt Turnuvaları &amp; Etkinlik Yönetimi</h3>
+          <div class="form-row" style="margin-top:8px;">
+            <input id="trnTitle" placeholder="Turnuva Adı (örn: Bahar Halı Saha Kupası)" />
+            <select id="trnSport">
+              <option value="Halı Saha">Halı Saha</option>
+              <option value="FIFA / FC">FIFA / FC</option>
+              <option value="Okey">Okey</option>
+              <option value="Satranç">Satranç</option>
+              <option value="Masa Tenisi">Masa Tenisi</option>
+              <option value="Bilardo">Bilardo</option>
+              <option value="Dart">Dart</option>
+              <option value="E-Spor">E-Spor</option>
+            </select>
+            <select id="trnFormat">
+              <option value="KNOCKOUT">Eleme Usulü</option>
+              <option value="LEAGUE">Lig Usulü</option>
+              <option value="GROUP_KNOCKOUT">Grup + Eleme</option>
+            </select>
+          </div>
+          <div class="form-row" style="margin-top:8px;">
+            <input id="trnMax" type="number" value="16" min="2" max="128" placeholder="Max Katılımcı/Takım" />
+            <input id="trnTeamSize" type="number" value="1" min="1" max="15" placeholder="Takım Kişi Sayısı" />
+            <input id="trnStart" type="date" title="Başlangıç Tarihi" />
+            <input id="trnRegEnd" type="date" title="Son Kayıt Tarihi" />
+          </div>
+          <div class="form-row" style="margin-top:8px;">
+            <input id="trnVenue" placeholder="Mekan (örn: Yurt Bahçe Sahası / Oyun Salonu)" />
+            <input id="trnPrize" placeholder="Ödül (örn: Kupa + Kantin Çeki)" />
+          </div>
+          <textarea id="trnRules" rows="2" style="margin-top:8px;width:100%;" placeholder="Turnuva kuralları, fikstür ve katılım şartları..."></textarea>
+          <button class="btn btn-primary" style="margin-top:8px;" onclick="createTournament()">Turnuva Oluştur</button>
+          <div id="trnList" style="margin-top:12px;"></div>
         </div>
 
         <div class="grid2" style="margin-top:14px;">
           <div class="card">
-            <h3>Bican AI Bilgi Tabanı &amp; Cevapsız Sorular</h3>
-            <input id="faqCat" placeholder="Kategori (örn: Yemekhane, Yurt Kuralları)" value="Yurt Kuralları" />
-            <input id="faqQ" placeholder="Sık Sorulan Soru" />
-            <input id="faqKw" placeholder="Anahtar kelimeler (virgülle ayırın)" />
-            <textarea id="faqA" rows="2" placeholder="Bican AI cevabı..."></textarea>
-            <button class="btn" onclick="addBicanFaq()">Bilgi Tabanına Ekle</button>
-            <div id="faqUnanswered" style="margin-top:12px;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;">KYK AI Sessiz Soru Havuzu</h3>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-sm" onclick="loadKykAiPool('ALL')">Tümü</button>
+                <button class="btn btn-sm" onclick="loadKykAiPool('UNANSWERED')">Cevapsızlar</button>
+              </div>
+            </div>
+            <p class="muted" style="font-size:12px;margin:6px 0 10px;">
+              Öğrencilerin KYK AI asistanına sorduğu tüm sorular kullanıcı bilgisiyle birlikte sessizce burada toplanır. Uygun gördüğünüz soruları tek tıkla cevaplayıp KYK AI bilgi tabanına ekleyebilirsiniz.
+            </p>
+            <div id="kykAiPoolStats" class="v5-stat-grid"></div>
+            <div id="faqUnanswered" style="margin-top:10px;max-height:420px;overflow-y:auto;"></div>
           </div>
 
           <div class="card">
-            <h3>Biga Esnaf İndirim Ortakları (/esnaf-dogrulama)</h3>
-            <div class="form-row">
-              <input id="mrcUser" placeholder="Kullanıcı adı (örn: bigakahve)" />
-              <input id="mrcPin" placeholder="Giriş PIN/Şifre (en az 4 hane)" />
+            <h3>Biga Esnaf İndirim Ortakları &amp; İstatistik</h3>
+            <div class="form-row" style="margin-top:8px;">
+              <input id="mrcUser" placeholder="Giriş kullanıcı adı (örn: bigakahve)" />
+              <input id="mrcPin" placeholder="Giriş PIN/Şifre (en az 6 karakter)" />
             </div>
-            <input id="mrcName" placeholder="İşletme Adı (örn: Biga Meydan Kahve)" />
-            <div class="form-row">
+            <input id="mrcName" style="margin-top:8px;width:100%;" placeholder="İşletme Adı (örn: Biga Meydan Kahve)" />
+            <div class="form-row" style="margin-top:8px;">
               <input id="mrcCat" placeholder="Kategori" value="Kafe / Yeme-İçme" />
               <input id="mrcDisc" placeholder="İndirim (örn: %20 Öğrenci İndirimi)" />
             </div>
-            <button class="btn" onclick="addMerchant()">Esnaf Ortağı Ekle</button>
-            <div id="mrcList" style="margin-top:12px;"></div>
+            <button class="btn btn-primary" style="margin-top:8px;" onclick="addMerchant()">Esnaf Ortağı Ekle</button>
+            <div id="mrcList" style="margin-top:14px;max-height:420px;overflow-y:auto;"></div>
           </div>
         </div>
       </section>
@@ -730,11 +815,19 @@ function applyRoleVisibility(role) {
     technical_staff: ['tickets'],
     TECH_STAFF: ['tickets'],
     FLOOR_REP: ['tickets'],
+    LAUNDRY_STAFF: ['laundry'],
+    DORM_OFFICER: null,
+    DORM_ADMIN: null,
+    MODERATOR: null,
+    SUPER_ADMIN: null,
   };
-  const allowed = allowedByRole[currentStaffRole] || null;
+  const isKnown = Object.prototype.hasOwnProperty.call(allowedByRole, currentStaffRole);
+  const allowed = isKnown ? allowedByRole[currentStaffRole] : [];
   document.querySelectorAll('.nav-btn').forEach((b) => {
-    b.style.display = !allowed || allowed.includes(b.dataset.tab) ? '' : 'none';
+    b.style.display = allowed === null || allowed.includes(b.dataset.tab) ? '' : 'none';
   });
+  const sw = document.getElementById('superAdminModuleBar');
+  if (sw) sw.style.display = (currentStaffRole === 'SUPER_ADMIN') ? 'flex' : 'none';
   return roleLabels[currentStaffRole] || 'Yurt İdaresi';
 }
 
@@ -754,6 +847,8 @@ function enterApp(user) {
     switchTab('kitchen');
   } else if (role === 'technical_staff' || role === 'TECH_STAFF' || role === 'FLOOR_REP') {
     switchTab('tickets');
+  } else if (role === 'LAUNDRY_STAFF') {
+    switchTab('laundry');
   } else {
     refreshAll();
   }
@@ -816,7 +911,7 @@ function switchTab(tab) {
   if (tab === 'shuttle') loadShuttle();
   if (tab === 'menu') { loadMenu(); loadRatings(); }
   if (tab === 'tickets') { loadTickets(); loadFeedback(); }
-  if (tab === 'laundry') loadLaundry();
+  if (tab === 'laundry') { loadLaundry(); loadIdareAbuseLogs(); }
   if (tab === 'building') loadBuildingConfig();
   if (tab === 'kitchen') loadKitchenOverview();
   if (tab === 'v4modules') loadV4Modules();
@@ -825,6 +920,7 @@ function switchTab(tab) {
 async function refreshAll() {
   await Promise.allSettled([
     loadStats(),
+    loadWeeklyReport(),
     loadUsers(),
     loadAnnouncements(),
     loadPolls(),
@@ -834,6 +930,7 @@ async function refreshAll() {
     loadTickets(),
     loadFeedback(),
     loadLaundry(),
+    loadIdareAbuseLogs(),
   ]);
 }
 
@@ -1555,7 +1652,7 @@ async function exportWeeklyReportPdf() {
     <div class="sign-box">Hazırlayan / Yurt İdare Personeli<br><span style="color:#666">Ad Soyad · İmza</span></div>
     <div class="sign-box">Onaylayan / Yurt Müdürü<br><span style="color:#666">Ad Soyad · İmza</span></div>
   </div>
-  <div class="foot">Salyasümükoğulları Studio · KYKTagram Ekosistemi v3.2.0 Resmi Özet Çıktısı</div>
+  <div class="foot">Salyasümükoğulları Studio · KYKTagram Ekosistemi v5.1.0 Resmi Özet Çıktısı</div>
   <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 250); };<\/script>
 </body></html>`);
     win.document.close();
@@ -1607,16 +1704,115 @@ async function loadIdareAbuseLogs() {
 }
 
 
+let _aiPoolFilter = 'ALL';
+let _aiPoolMap = new Map();
+let _mrcMap = new Map();
+
+async function loadKykAiPool(filter) {
+  if (filter) _aiPoolFilter = filter;
+  try {
+    const pool = await api('/api/v1/idare/kyk-ai/question-pool?filter=' + encodeURIComponent(_aiPoolFilter));
+    const st = pool.stats || {};
+    document.getElementById('kykAiPoolStats').innerHTML =
+      `<div class="v5-stat-box"><div class="k">Toplam Soru</div><div class="v">${st.total || 0}</div></div>` +
+      `<div class="v5-stat-box"><div class="k">Cevapsız</div><div class="v">${st.unanswered || 0}</div></div>` +
+      `<div class="v5-stat-box"><div class="k">Bilgi Tabanında</div><div class="v">${st.promoted || 0}</div></div>`;
+    _aiPoolMap = new Map();
+    document.getElementById('faqUnanswered').innerHTML = (pool.items || []).map((q) => {
+      _aiPoolMap.set(String(q.id), q);
+      const who = esc((q.display_name || q.username || 'Öğrenci') + (q.block_room ? ' · Oda ' + q.block_room : ''));
+      const badge = q.status === 'PROMOTED' ? 'Bilgi Tabanında' : (q.intent === 'UNANSWERED' ? 'Cevapsız' : 'Yanıtlandı');
+      const safeId = esc(q.id);
+      return `<div class="item" style="flex-direction:column;align-items:stretch;gap:6px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;">
+          <strong>${who}</strong><span class="v5-badge">${badge}</span>
+        </div>
+        <div style="font-weight:700;">"${esc(q.query_text)}"</div>
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button class="btn btn-sm" data-pool-answer="${safeId}">Cevapla &amp; Bilgi Tabanına Ekle</button>
+          <button class="btn btn-sm ghost" data-pool-delete="${safeId}">Sil</button>
+        </div>
+      </div>`;
+    }).join('') || '<div class="muted">Henüz kaydedilmiş KYK AI sorusu yok.</div>';
+    document.querySelectorAll('#faqUnanswered [data-pool-answer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = _aiPoolMap.get(btn.dataset.poolAnswer);
+        if (item) openAnswerPoolModal(item.id, item.query_text || '');
+      });
+    });
+    document.querySelectorAll('#faqUnanswered [data-pool-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => deletePoolItem(btn.dataset.poolDelete));
+    });
+  } catch (e) { toast(e.message); }
+}
+
+function openAnswerPoolModal(id, questionText) {
+  document.getElementById('modalTitle').textContent = 'KYK AI Resmi Yanıt Ekle';
+  document.getElementById('modalBody').innerHTML = `
+    <p style="font-weight:700;margin-bottom:10px;">Soru: "${esc(questionText)}"</p>
+    <div class="field"><label>Kategori</label><input id="poolCat" value="Yurt Bilgisi" /></div>
+    <div class="field"><label>KYK AI Resmi Cevabı</label><textarea id="poolAns" rows="4" placeholder="Öğrencilere verilecek resmi ve net yanıtı yazın..."></textarea></div>
+    <button class="btn btn-primary" onclick="submitPoolAnswer('${id}')">Kaydet ve KYK AI'ya Öğret</button>
+  `;
+  document.getElementById('modalBg').classList.add('open');
+}
+
+async function submitPoolAnswer(id) {
+  try {
+    await api('/api/v1/idare/kyk-ai/question-pool/' + id + '/answer', {
+      method: 'POST',
+      body: JSON.stringify({
+        category: document.getElementById('poolCat').value.trim(),
+        answer: document.getElementById('poolAns').value.trim(),
+      }),
+    });
+    closeModal();
+    toast('Cevap KYK AI bilgi tabanına eklendi!');
+    loadKykAiPool();
+  } catch (e) { toast(e.message); }
+}
+
+async function deletePoolItem(id) {
+  try { await api('/api/v1/idare/kyk-ai/question-pool/' + id, { method: 'DELETE' }); loadKykAiPool(); } catch (e) { toast(e.message); }
+}
+
+async function openMerchantDetailModal(id, name) {
+  try {
+    const [stats, red] = await Promise.all([
+      api('/api/v1/idare/merchants/' + id + '/stats'),
+      api('/api/v1/idare/merchants/' + id + '/redemptions'),
+    ]);
+    document.getElementById('modalTitle').textContent = name + ' — Onaylı Kodlar & İstatistik';
+    const redRows = (red.items || []).map((r) =>
+      `<div class="item"><div><strong>${esc(r.code_6digit)}</strong> · ${esc(r.display_name || r.username)} (Oda ${esc(r.block_room || '-')})<div class="muted">${esc((r.redeemed_at || '').replace('T', ' ').slice(0, 16))}</div></div><span class="v5-badge">Onaylandı</span></div>`
+    ).join('') || '<div class="muted">Bu işletmede henüz onaylanan kod yok.</div>';
+    document.getElementById('modalBody').innerHTML = `
+      <div class="v5-stat-grid">
+        <div class="v5-stat-box"><div class="k">Bugün</div><div class="v">${stats.todayRedemptions || 0}</div></div>
+        <div class="v5-stat-box"><div class="k">Bu Hafta</div><div class="v">${stats.weekRedemptions || 0}</div></div>
+        <div class="v5-stat-box"><div class="k">Bu Ay</div><div class="v">${stats.monthRedemptions || 0}</div></div>
+        <div class="v5-stat-box"><div class="k">Toplam</div><div class="v">${stats.totalRedemptions || 0}</div></div>
+        <div class="v5-stat-box"><div class="k">Tekil Öğrenci</div><div class="v">${stats.uniqueStudents || 0}</div></div>
+        <div class="v5-stat-box"><div class="k">En Yoğun Saat</div><div class="v" style="font-size:13px;">${esc(stats.peakHour || '-')}</div></div>
+      </div>
+      <h4 style="margin:12px 0 8px;">Onaylanan Kodlar (${(red.items || []).length})</h4>
+      <div style="max-height:320px;overflow-y:auto;">${redRows}</div>
+    `;
+    document.getElementById('modalBg').classList.add('open');
+  } catch (e) { toast(e.message); }
+}
+
 async function loadV4Modules() {
   try {
-    const [emg, slow, faqs, mrcs] = await Promise.all([
+    const [emg, slow, mrcs] = await Promise.all([
       api('/api/v1/v4/emergencies?all=true'),
       api('/api/v1/v4/slow-mode'),
-      api('/api/v1/idare/bican-ai/faqs'),
       api('/api/v1/idare/merchants'),
     ]);
     document.getElementById('slowEnabled').checked = !!slow.enabled;
     document.getElementById('slowSec').value = slow.cooldownSec || 30;
+    if (document.getElementById('slowScope')) document.getElementById('slowScope').value = slow.targetScope || 'ALL_PUBLIC';
+    if (document.getElementById('slowReason')) document.getElementById('slowReason').value = slow.reason || '';
 
     document.getElementById('emgList').innerHTML = (emg.items || []).slice(0, 6).map((e) =>
       `<div class="item"><div><strong>${esc(e.title)}</strong><div class="muted">${esc(e.body)}</div></div>` +
@@ -1624,14 +1820,33 @@ async function loadV4Modules() {
       '</div>'
     ).join('') || '<div class="muted">Aktif acil duyuru yok.</div>';
 
-    document.getElementById('faqUnanswered').innerHTML =
-      '<h4>Cevapsız Kalan Öğrenci Soruları (' + ((faqs.unanswered || []).length) + ')</h4>' +
-      ((faqs.unanswered || []).slice(0, 8).map((u) => `<div class="muted">• ${esc(u.query_text)}</div>`).join('') || '<div class="muted">Henüz cevapsız soru yok.</div>');
+    await loadKykAiPool();
 
-    document.getElementById('mrcList').innerHTML = (mrcs.items || []).map((m) =>
-      `<div class="item"><div><strong>${esc(m.name)}</strong> (${esc(m.username)})<div class="muted">${esc(m.discount_title)} · ${m.total_redemptions || 0} kullanım</div></div>` +
-      `<button class="btn ghost" onclick="deleteMerchant('${m.id}')">Sil</button></div>`
-    ).join('') || '<div class="muted">Henüz anlaşmalı esnaf yok.</div>';
+    _mrcMap = new Map();
+    document.getElementById('mrcList').innerHTML = (mrcs.items || []).map((m) => {
+      _mrcMap.set(String(m.id), m);
+      const safeId = esc(m.id);
+      return `<div class="item" style="flex-direction:column;align-items:stretch;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>${esc(m.name)} <span class="muted">(@${esc(m.username)})</span></strong>
+          <span class="v5-badge">${m.total_redemptions || 0} onay</span>
+        </div>
+        <div class="muted">${esc(m.category)} · ${esc(m.discount_title)}</div>
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button class="btn btn-sm" data-mrc-detail="${safeId}">Onaylı Kodlar &amp; İstatistik</button>
+          <button class="btn btn-sm ghost" data-mrc-delete="${safeId}">Sil</button>
+        </div>
+      </div>`;
+    }).join('') || '<div class="muted">Henüz anlaşmalı esnaf yok.</div>';
+    document.querySelectorAll('#mrcList [data-mrc-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = _mrcMap.get(btn.dataset.mrcDetail);
+        if (m) openMerchantDetailModal(m.id, m.name || '');
+      });
+    });
+    document.querySelectorAll('#mrcList [data-mrc-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => deleteMerchant(btn.dataset.mrcDelete));
+    });
   } catch (e) { toast(e.message); }
 }
 async function sendEmergency() {
@@ -1656,34 +1871,29 @@ async function saveSlowMode() {
     await api('/api/v1/idare/slow-mode', { method: 'PATCH', body: JSON.stringify({
       enabled: document.getElementById('slowEnabled').checked,
       cooldownSec: Number(document.getElementById('slowSec').value || 30),
+      targetScope: document.getElementById('slowScope')?.value || 'ALL_PUBLIC',
+      reason: document.getElementById('slowReason')?.value?.trim() || '',
     })});
-    toast('Yavaş mod ayarlandı.');
+    toast('Yavaş mod güncellendi.');
   } catch (e) { toast(e.message); }
 }
 async function createTournament() {
   try {
     await api('/api/v1/idare/tournaments', { method: 'POST', body: JSON.stringify({
       title: document.getElementById('trnTitle').value.trim(),
-      sportType: document.getElementById('trnSport').value.trim(),
+      sportType: document.getElementById('trnSport').value,
+      format: document.getElementById('trnFormat').value,
       maxParticipants: Number(document.getElementById('trnMax').value || 16),
+      teamSize: Number(document.getElementById('trnTeamSize').value || 1),
+      startDate: document.getElementById('trnStart').value || '',
+      registrationEnd: document.getElementById('trnRegEnd').value || '',
+      venue: document.getElementById('trnVenue').value.trim(),
+      prize: document.getElementById('trnPrize').value.trim(),
+      rules: document.getElementById('trnRules').value.trim(),
     })});
     document.getElementById('trnTitle').value = '';
+    document.getElementById('trnRules').value = '';
     toast('Turnuva oluşturuldu!');
-  } catch (e) { toast(e.message); }
-}
-async function addBicanFaq() {
-  try {
-    await api('/api/v1/idare/bican-ai/faqs', { method: 'POST', body: JSON.stringify({
-      category: document.getElementById('faqCat').value.trim(),
-      question: document.getElementById('faqQ').value.trim(),
-      keywords: document.getElementById('faqKw').value.trim(),
-      answer: document.getElementById('faqA').value.trim(),
-    })});
-    document.getElementById('faqQ').value = '';
-    document.getElementById('faqKw').value = '';
-    document.getElementById('faqA').value = '';
-    toast('Bican AI bilgi tabanına eklendi!');
-    loadV4Modules();
   } catch (e) { toast(e.message); }
 }
 async function addMerchant() {

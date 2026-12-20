@@ -293,6 +293,8 @@ async function campusRoutes(fastify) {
   fastify.post('/api/v1/listings/:listingId/save', { preHandler: [verifyRequestUser] }, async (request, reply) => {
     const db = getDb();
     const { listingId } = request.params;
+    const listing = db.prepare('SELECT id FROM listings WHERE id = ?').get(listingId);
+    if (!listing) return reply.code(404).send({ error: 'İlan bulunamadı.' });
     const ex = db.prepare('SELECT 1 FROM listing_saves WHERE user_id = ? AND listing_id = ?').get(request.user.id, listingId);
     if (ex) {
       db.prepare('DELETE FROM listing_saves WHERE user_id = ? AND listing_id = ?').run(request.user.id, listingId);
@@ -387,6 +389,10 @@ async function campusRoutes(fastify) {
     if (!category || !title || !eventTime || !locationText || !neededCount) {
       return reply.code(400).send({ error: 'Kategori, başlık, tarih/saat, konum ve kişi sayısı zorunludur.' });
     }
+    const cleanNeeded = Number(neededCount);
+    if (!Number.isInteger(cleanNeeded) || cleanNeeded < 1 || cleanNeeded > 50) {
+      return reply.code(400).send({ error: 'Kişi sayısı 1 ile 50 arasında tam sayı olmalıdır.' });
+    }
     const db = getDb();
     const mod = moderateText({ text: `${title} ${description || ''} ${locationText}`, userId: request.user.id });
     const status = mod.action === 'QUARANTINE' ? 'PENDING_MODERATION' : 'PUBLISHED';
@@ -396,7 +402,7 @@ async function campusRoutes(fastify) {
     db.prepare(`
       INSERT INTO events_gel (id, creator_id, category, title, description, event_time, location_text, needed_count, status, moderation_status, risk_score, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)
-    `).run(gId, request.user.id, category, title.trim(), String(description || '').trim(), eventTime, locationText.trim(), Number(neededCount), status, mod.riskScore, now, now);
+    `).run(gId, request.user.id, category, title.trim(), String(description || '').trim(), eventTime, locationText.trim(), cleanNeeded, status, mod.riskScore, now, now);
 
     if (status === 'PENDING_MODERATION') {
       enqueueModeration(db, {
@@ -715,12 +721,25 @@ async function campusRoutes(fastify) {
       const status = mod.riskScore >= 0.6 ? 'PENDING_MODERATION' : 'PUBLISHED';
       quarantined = status === 'PENDING_MODERATION';
       const existingComment = db.prepare('SELECT id FROM menu_comments WHERE menu_date = ? AND user_id = ? LIMIT 1').get(menuDate, request.user.id);
+      let commentId;
       if (existingComment) {
+        commentId = existingComment.id;
         db.prepare('UPDATE menu_comments SET body = ?, moderation_status = ?, risk_score = ? WHERE id = ?')
           .run(body, status, mod.riskScore, existingComment.id);
       } else {
+        commentId = generateId('mcm');
         db.prepare('INSERT INTO menu_comments (id, menu_date, user_id, body, moderation_status, risk_score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(generateId('mcm'), menuDate, request.user.id, body, status, mod.riskScore, now);
+          .run(commentId, menuDate, request.user.id, body, status, mod.riskScore, now);
+      }
+      if (quarantined) {
+        enqueueModeration(db, {
+          entityType: 'MENU_COMMENT',
+          entityId: commentId,
+          authorId: request.user.id,
+          reasons: mod.reasons,
+          riskScore: mod.riskScore,
+          snapshot: { menuDate, body },
+        });
       }
     }
 

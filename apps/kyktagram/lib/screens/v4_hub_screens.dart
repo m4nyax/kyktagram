@@ -5,6 +5,7 @@ import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
 import 'menu_screen.dart';
 import 'v26_screens.dart';
+import 'v3_hub_screen.dart';
 
 // =============================================================================
 // MADDE 3: ACİL DURUM & KESİNTİ BANNER BİLEŞENİ
@@ -314,6 +315,8 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
       Navigator.push(context, MaterialPageRoute(builder: (_) => LaundryDensityScreen(api: widget.api)));
     } else if (route == 'home_leave') {
       Navigator.push(context, MaterialPageRoute(builder: (_) => HomeLeaveScreen(api: widget.api)));
+    } else if (route == 'tickets' || route == 'announcements' || route == 'crowd' || route == 'polls') {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => V3HubScreen(api: widget.api, realtime: widget.realtime)));
     } else {
       Navigator.pop(context);
     }
@@ -631,6 +634,7 @@ class _LiveMerchantCouponSheet extends StatefulWidget {
 class _LiveMerchantCouponSheetState extends State<_LiveMerchantCouponSheet> {
   late Map<String, dynamic> _data;
   late int _secLeft;
+  bool _refreshing = false;
   Timer? _timer;
 
   @override
@@ -641,6 +645,8 @@ class _LiveMerchantCouponSheetState extends State<_LiveMerchantCouponSheet> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) async {
       if (!mounted) return;
       if (_secLeft <= 1) {
+        if (_refreshing) return;
+        _refreshing = true;
         try {
           final fresh = await widget.api.post('/api/v1/v4/merchants/${widget.merchantId}/coupon');
           if (mounted) {
@@ -649,7 +655,11 @@ class _LiveMerchantCouponSheetState extends State<_LiveMerchantCouponSheet> {
               _secLeft = ((fresh['remainingSec'] as num?)?.toInt() ?? 30).clamp(1, 30);
             });
           }
-        } catch (_) {}
+        } catch (_) {
+          if (mounted) setState(() => _secLeft = 5);
+        } finally {
+          _refreshing = false;
+        }
       } else {
         setState(() => _secLeft--);
       }

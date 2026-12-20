@@ -1,4 +1,6 @@
+const crypto = require('crypto');
 const { registerDeviceToken, getFcmDiagnostics } = require('../services/fcm');
+const PKG_VERSION = require('../../package.json').version || '5.1.1';
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const { getDb } = require('../db/database');
@@ -111,7 +113,7 @@ async function authRoutes(fastify) {
       return r ? r.value : def;
     };
     return reply.send({
-      serverVersion: '2.3.0',
+      serverVersion: PKG_VERSION,
       githubRepo: getVal('github_repo', 'm4nyax/kyktagram'),
       minRequiredVersionKyktagram: getVal('min_required_version_kyktagram', '1.0.0'),
       minRequiredVersionPaneltagram: getVal('min_required_version_paneltagram', '1.0.0'),
@@ -142,16 +144,41 @@ async function authRoutes(fastify) {
 
   // Telegram Bot Webhook (request_contact + /adminbagla desteği)
   fastify.post('/api/v1/auth/otp/telegram/webhook', async (request, reply) => {
+    const webhookSecret = (config.auth && config.auth.telegramWebhookSecret) || '';
+    if (webhookSecret) {
+      const incoming = String(request.headers['x-telegram-bot-api-secret-token'] || '');
+      const a = Buffer.from(incoming);
+      const b = Buffer.from(webhookSecret);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return reply.code(403).send({ error: 'Geçersiz Telegram webhook imzası.' });
+      }
+    } else if (config.nodeEnv === 'production') {
+      return reply.code(403).send({ error: 'TELEGRAM_WEBHOOK_SECRET yapılandırılmadan webhook kabul edilmez.' });
+    }
+
     const db = getDb();
     const parsed = parseTelegramContactUpdate(request.body);
     if (!parsed) return reply.send({ ok: true });
 
     if (parsed.kind === 'ADMIN_BIND') {
+      const bindSecret = (config.auth && config.auth.telegramAdminBindSecret) || '';
+      if (bindSecret) {
+        const a = Buffer.from(String(parsed.bindSecret || ''));
+        const b = Buffer.from(bindSecret);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+          await sendTelegramText(parsed.chatId, 'Yetkisiz yönetici bağlama kodu.');
+          return reply.send({ ok: true });
+        }
+      } else if (config.nodeEnv === 'production') {
+        await sendTelegramText(parsed.chatId, 'TELEGRAM_ADMIN_BIND_SECRET .env içinde tanımlı değil.');
+        return reply.send({ ok: true });
+      }
       db.prepare('INSERT OR REPLACE INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)')
         .run('admin_telegram_chat_id', parsed.chatId, nowIso());
       await sendTelegramText(
         parsed.chatId,
-        '✅ <b>PanelTagram Yönetici Bildirimleri Bağlandı!</b>\nHer gece 04:00 (TR) sunucu sağlık ve yedekleme özeti bu sohbete otomatik gönderilecektir.'
+        '✅ <b>PanelTagram Yönetici Bildirimleri Bağlandı!</b>\nHer gece 04:00 (TR) sunucu sağlık ve yedekleme özeti bu sohbete otomatik gönderilecektir.',
+        { parseMode: 'HTML' }
       );
       return reply.send({ ok: true });
     }
@@ -317,14 +344,16 @@ async function authRoutes(fastify) {
 
     // Telegram telefon doğrulaması
     let phoneVerified = 0;
+    let verifiedTgOtpId = null;
     if (telegramSessionToken) {
       const tg = db
-        .prepare("SELECT id, verified, verified_phone_e164 FROM otp_verifications WHERE channel = 'TELEGRAM_PHONE' AND session_token = ?")
+        .prepare("SELECT id, verified, verified_phone_e164, expires_at FROM otp_verifications WHERE channel = 'TELEGRAM_PHONE' AND session_token = ?")
         .get(telegramSessionToken);
-      if (!tg || tg.verified !== 1 || tg.verified_phone_e164 !== normPhone) {
-        return reply.code(400).send({ error: 'Telegram telefon doğrulaması tamamlanmadı veya numara eşleşmiyor.' });
+      if (!tg || tg.verified !== 1 || tg.verified_phone_e164 !== normPhone || (tg.expires_at && tg.expires_at < nowIso())) {
+        return reply.code(400).send({ error: 'Telegram telefon doğrulaması tamamlanmadı, süresi doldu veya numara eşleşmiyor.' });
       }
       phoneVerified = 1;
+      verifiedTgOtpId = tg.id;
     }
 
     if (config.nodeEnv === 'production' && (!emailVerified || !phoneVerified)) {
@@ -412,12 +441,16 @@ async function authRoutes(fastify) {
       });
     }
 
+    if (verifiedTgOtpId) {
+      db.prepare('DELETE FROM otp_verifications WHERE id = ?').run(verifiedTgOtpId);
+    }
     const tokens = issueSessionTokens(db, user, deviceId, deviceName);
     return reply.code(201).send({ user, ...tokens });
   });
 
   // 4. Giriş
-  fastify.post('/api/v1/auth/login', async (request, reply) => {
+  const loginRateLimit = { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : 15, timeWindow: '5 minutes' } } };
+  fastify.post('/api/v1/auth/login', loginRateLimit, async (request, reply) => {
     const { identifier, password, tempCode, deviceId, deviceName } = request.body || {};
     if (!identifier || (!password && !tempCode)) {
       return reply.code(400).send({ error: 'Kullanıcı adı/e-posta ve şifre (veya geçici kod) gereklidir.' });
@@ -438,6 +471,13 @@ async function authRoutes(fastify) {
 
     if (!user) {
       return reply.code(401).send({ error: 'Kimlik bilgileri hatalı.' });
+    }
+
+    if (user.status === 'SUSPENDED') {
+      return reply.code(403).send({
+        error: 'Hesabınız geçici olarak askıya alınmıştır.',
+        banReason: user.ban_reason || 'Hesap askıya alındı',
+      });
     }
 
     if (user.status === 'BANNED' && (!user.ban_until || user.ban_until > nowIso())) {
@@ -500,6 +540,42 @@ async function authRoutes(fastify) {
       },
       ...tokens,
     });
+  });
+
+  // 4b. Oturum Yenileme (Refresh Token Rotation — 2 saatlik access token otomatik yenileme)
+  fastify.post('/api/v1/auth/refresh', loginRateLimit, async (request, reply) => {
+    const rawRefresh = String((request.body && request.body.refreshToken) || '').trim();
+    if (!rawRefresh || rawRefresh.length < 16) {
+      return reply.code(400).send({ error: 'Geçerli bir refreshToken gereklidir.' });
+    }
+    const db = getDb();
+    const hash = sha256(rawRefresh);
+    const now = nowIso();
+    const session = db
+      .prepare('SELECT id, user_id, revoked, expires_at FROM user_sessions WHERE refresh_token_hash = ?')
+      .get(hash);
+    if (!session || session.revoked === 1 || session.expires_at < now) {
+      return reply.code(401).send({ error: 'Oturum yenileme belirteci geçersiz veya süresi dolmuş.' });
+    }
+    const user = db
+      .prepare('SELECT id, role, status, ban_until, approval_status FROM users WHERE id = ?')
+      .get(session.user_id);
+    if (!user || user.status === 'SUSPENDED' || (user.status === 'BANNED' && (!user.ban_until || user.ban_until > now))) {
+      db.prepare('UPDATE user_sessions SET revoked = 1 WHERE id = ?').run(session.id);
+      return reply.code(403).send({ error: 'Hesabınız aktif değil.' });
+    }
+    const nextRefreshRaw = randomToken(32);
+    const nextRefreshHash = sha256(nextRefreshRaw);
+    const nextExpiresAt = addDaysIso(30);
+    db.prepare('UPDATE user_sessions SET refresh_token_hash = ?, expires_at = ? WHERE id = ?')
+      .run(nextRefreshHash, nextExpiresAt, session.id);
+
+    const accessToken = jwt.sign(
+      { sub: user.id, sid: session.id, role: user.role },
+      config.jwtAccessSecret,
+      { expiresIn: config.jwtAccessExpires }
+    );
+    return reply.send({ accessToken, refreshToken: nextRefreshRaw, sessionId: session.id });
   });
 
   // 5. Çıkış

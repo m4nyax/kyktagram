@@ -127,6 +127,7 @@
     .topbar { padding: 10px 14px; }
   }
 </style>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
 </head>
 <body>
 
@@ -149,7 +150,7 @@
   <aside id="sidebar" class="sidebar">
     <div class="sidebar-head">
       <div class="brand-mark"><div class="brand-badge">Ç</div><span>ÇAMAŞIRHANE</span></div>
-      <div class="sidebar-sub">Görevli Kontrol Paneli · v3.1.0</div>
+      <div class="sidebar-sub">Görevli Kontrol Paneli · v5.1.0</div>
     </div>
     <nav class="nav">
       <button class="nav-btn active" data-tab="checkin"><span>QR &amp; Kod Onay</span><span class="pill">CANLI</span></button>
@@ -195,9 +196,10 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn" id="btnCamScan" onclick="toggleWebcamQr()">Kamera ile QR Oku</button>
+            <button class="btn" id="btnCamTorch" style="display:none" onclick="toggleWebcamTorch()">Flaş Aç</button>
             <span id="camStatus" class="muted" style="font-size:12px;align-self:center"></span>
           </div>
-          <video id="qrVideo" playsinline style="display:none;width:100%;max-height:240px;border-radius:10px;margin-top:10px;background:#000;object-fit:cover"></video>
+          <video id="qrVideo" playsinline autoplay muted style="display:none;width:100%;max-height:240px;border-radius:10px;margin-top:10px;background:#000;object-fit:cover"></video>
           <div id="checkinResult" style="margin-top:14px"></div>
         </div>
         <div class="card">
@@ -460,6 +462,7 @@ function connectWs() {
 }
 
 const TAB_TITLES = {
+  checkin: 'QR / Onay Kodu Doğrulama',
   bookings: 'Randevu Takvimi',
   machines: 'Makine Yönetimi (Çamaşır & Kurutma)',
   periods: 'Çamaşır Saatleri & Periyotlar',
@@ -477,14 +480,14 @@ document.querySelectorAll('.nav-btn').forEach((b) => {
 });
 
 async function refreshAll() {
-  await Promise.allSettled([loadBookings(), loadMachines(), loadPeriods(), loadLostItems()]);
+  await Promise.allSettled([loadBookings(), loadMachines(), loadPeriods(), loadLostItems(), loadAbuseLogs()]);
   renderKpis();
 }
 
 function renderKpis() {
   const activeMach = machinesCache.filter((m) => !m.isOutOfOrder).length;
   const brokenMach = machinesCache.filter((m) => m.isOutOfOrder).length;
-  const activeBook = bookingsCache.filter((b) => !['CANCELLED', 'CANCELLED', 'CANCELLED_MAINTENANCE', 'NO_SHOW'].includes(b.status)).length;
+  const activeBook = bookingsCache.filter((b) => !['CANCELLED', 'CANCELLED_BY_STAFF', 'CANCELLED_MAINTENANCE', 'NO_SHOW'].includes(b.status)).length;
   document.getElementById('kpiGrid').innerHTML = [
     ['Bugünkü Randevu', activeBook],
     ['Aktif Makine', activeMach],
@@ -900,33 +903,84 @@ async function loadAbuseLogs() {
   } catch (_) {}
 }
 
+let qrTorchOn = false;
+let qrCanvasEl = null;
+
+async function toggleWebcamTorch() {
+  if (!qrStream) return;
+  const track = qrStream.getVideoTracks()[0];
+  const btn = document.getElementById('btnCamTorch');
+  if (!track) return;
+  try {
+    qrTorchOn = !qrTorchOn;
+    await track.applyConstraints({ advanced: [{ torch: qrTorchOn }] });
+    if (btn) btn.textContent = qrTorchOn ? 'Flaşı Kapat' : 'Flaş Aç';
+  } catch (_) {
+    qrTorchOn = false;
+    if (btn) btn.textContent = 'Flaş Desteklenmiyor';
+  }
+}
+
 async function toggleWebcamQr() {
   const video = document.getElementById('qrVideo');
   const st = document.getElementById('camStatus');
+  const btnTorch = document.getElementById('btnCamTorch');
   if (qrStream) {
     qrStream.getTracks().forEach((t) => t.stop());
     qrStream = null;
-    if (qrTimer) clearInterval(qrTimer);
+    qrTorchOn = false;
+    if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
     video.style.display = 'none';
+    if (btnTorch) btnTorch.style.display = 'none';
     st.textContent = '';
     return;
   }
-  if (!('BarcodeDetector' in window)) {
-    st.textContent = 'Bu tarayıcıda canlı QR desteği yok; 6 haneli kodu yazabilirsiniz.';
+  if (!window.isSecureContext) {
+    st.textContent = 'Kamera için HTTPS bağlantısı gereklidir; 6 haneli kodu yazabilirsiniz.';
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    st.textContent = 'Bu tarayıcı kamera erişimini desteklemiyor; 6 haneli kodu yazabilirsiniz.';
     return;
   }
   try {
-    qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    try {
+      qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    } catch (_) {
+      qrStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
+    video.setAttribute('playsinline', '');
+    video.muted = true;
     video.srcObject = qrStream;
     video.style.display = 'block';
     await video.play();
+    const track = qrStream.getVideoTracks()[0];
+    const caps = (track && typeof track.getCapabilities === 'function') ? track.getCapabilities() : {};
+    if (btnTorch) {
+      btnTorch.style.display = (caps && caps.torch) ? '' : 'none';
+      btnTorch.textContent = 'Flaş Aç';
+    }
     st.textContent = 'QR bekleniyor...';
-    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    const hasNative = 'BarcodeDetector' in window;
+    const detector = hasNative ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+    if (!qrCanvasEl) qrCanvasEl = document.createElement('canvas');
     qrTimer = setInterval(async () => {
+      if (!qrStream || video.readyState < 2 || !video.videoWidth) return;
       try {
-        const codes = await detector.detect(video);
-        if (codes && codes.length) {
-          const raw = codes[0].rawValue;
+        let raw = null;
+        if (detector) {
+          const codes = await detector.detect(video);
+          if (codes && codes.length && codes[0].rawValue) raw = codes[0].rawValue;
+        } else if (typeof window.jsQR === 'function') {
+          qrCanvasEl.width = video.videoWidth;
+          qrCanvasEl.height = video.videoHeight;
+          const ctx = qrCanvasEl.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(video, 0, 0, qrCanvasEl.width, qrCanvasEl.height);
+          const imgData = ctx.getImageData(0, 0, qrCanvasEl.width, qrCanvasEl.height);
+          const hit = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+          if (hit && hit.data) raw = hit.data;
+        }
+        if (raw) {
           toggleWebcamQr();
           document.getElementById('checkinCodeInput').value = raw;
           lookupCheckin(raw);

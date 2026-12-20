@@ -79,7 +79,7 @@ class _StudioScreenState extends State<StudioScreen> {
     try {
       final res = await widget.api.get('/api/v1/studio/products');
       final list = (res['products'] as List?) ?? [];
-      if (list.isNotEmpty) {
+      if (list.isNotEmpty && mounted) {
         setState(() {
           _products = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
         });
@@ -112,7 +112,9 @@ class _StudioScreenState extends State<StudioScreen> {
       path: 'sayinenes66123@gmail.com',
       query: 'subject=KYKTagram%20Geri%20Bildirim',
     );
-    await launchUrl(uri);
+    try {
+      await launchUrl(uri);
+    } catch (_) {}
   }
 
   @override
@@ -175,19 +177,30 @@ class _StudioScreenState extends State<StudioScreen> {
                         borderRadius: BorderRadius.circular(12),
                         child: localAsset != null
                             ? Image.asset(localAsset, width: 60, height: 60, fit: BoxFit.cover)
-                            : Image.network(widget.api.resolveMediaUrl(p['icon_url'] as String?),
-                                width: 60, height: 60, fit: BoxFit.cover),
+                            : () {
+                                final netUrl = widget.api.resolveMediaUrl(p['icon_url'] as String?);
+                                if (netUrl.isEmpty) {
+                                  return const SizedBox(width: 60, height: 60, child: Icon(Icons.apps_outlined));
+                                }
+                                return Image.network(
+                                  netUrl,
+                                  width: 60,
+                                  height: 60,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const SizedBox(width: 60, height: 60, child: Icon(Icons.apps_outlined)),
+                                );
+                              }(),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(p['name'] as String, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                            Text('${p['name'] ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                             if ((p['tagline'] as String?)?.isNotEmpty == true)
-                              Text(p['tagline'] as String, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                              Text('${p['tagline']}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
                             const SizedBox(height: 6),
-                            Text(p['description'] as String, style: const TextStyle(fontSize: 13)),
+                            Text('${p['description'] ?? ''}', style: const TextStyle(fontSize: 13)),
                           ],
                         ),
                       ),

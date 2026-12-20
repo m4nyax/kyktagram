@@ -459,7 +459,17 @@ class _PanelUser360ScreenState extends State<PanelUser360Screen> {
                                   label: 'Etiket / Rol Ver',
                                   onPressed: () async {
                                     final badgeCtrl = TextEditingController(text: (u['custom_badge'] as String?) ?? '');
-                                    String role = (u['staff_role'] as String?) ?? '';
+                                    const validRoles = <String>{
+                                      '',
+                                      'DORM_OFFICER',
+                                      'LAUNDRY_STAFF',
+                                      'TECH_STAFF',
+                                      'FLOOR_REP',
+                                      'technical_staff',
+                                      'kitchen_staff',
+                                    };
+                                    final rawRole = (u['staff_role'] as String?) ?? '';
+                                    String role = validRoles.contains(rawRole) ? rawRole : '';
                                     await showDialog(
                                       context: context,
                                       builder: (ctx) => StatefulBuilder(
@@ -473,7 +483,7 @@ class _PanelUser360ScreenState extends State<PanelUser360Screen> {
                                                 Wrap(
                                                   spacing: 6,
                                                   runSpacing: 6,
-                                                  children: ['Yönetici', 'Yurt Memuru', 'Çamaşırhane Görevlisi', 'Teknik Personel', 'Blok Temsilcisi', 'Kurucu']
+                                                  children: ['Yönetici', 'Yurt Memuru', 'Çamaşırhane Görevlisi', 'Teknik Personel', 'Kat Sorumlusu', 'Blok Temsilcisi', 'Yemekhane Görevlisi', 'Kurucu']
                                                       .map((preset) => ActionChip(label: Text(preset), onPressed: () => setSt(() => badgeCtrl.text = preset)))
                                                       .toList(),
                                                 ),
@@ -481,13 +491,16 @@ class _PanelUser360ScreenState extends State<PanelUser360Screen> {
                                                 TextField(controller: badgeCtrl, decoration: const InputDecoration(labelText: 'Profil Etiketi (boş bırakırsan kaldırılır)')),
                                                 const SizedBox(height: 10),
                                                 DropdownButtonFormField<String>(
-                                                  value: role,
+                                                  value: validRoles.contains(role) ? role : '',
                                                   decoration: const InputDecoration(labelText: 'Web Panel Yetkisi'),
                                                   items: const [
                                                     DropdownMenuItem(value: '', child: Text('Yok (Sadece Etiket)')),
                                                     DropdownMenuItem(value: 'DORM_OFFICER', child: Text('Yurt Memuru (/yurt-yonetimi)')),
                                                     DropdownMenuItem(value: 'LAUNDRY_STAFF', child: Text('Çamaşırhane Görevlisi (/camasirhane-ekrani)')),
                                                     DropdownMenuItem(value: 'TECH_STAFF', child: Text('Teknik Personel (/yurt-yonetimi)')),
+                                                    DropdownMenuItem(value: 'technical_staff', child: Text('Teknik Bakım Ekibi (İdare App)')),
+                                                    DropdownMenuItem(value: 'FLOOR_REP', child: Text('Kat & Blok Sorumlusu')),
+                                                    DropdownMenuItem(value: 'kitchen_staff', child: Text('Yemekhane Görevlisi (Salt-Okunur)')),
                                                   ],
                                                   onChanged: (v) => setSt(() => role = v ?? ''),
                                                 ),

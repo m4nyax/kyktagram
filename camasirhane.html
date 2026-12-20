@@ -23,10 +23,15 @@
 fetch('./server.json?t=' + Date.now(), { cache: 'no-store' })
   .then(r => r.json())
   .then(cfg => {
-    const base = String(cfg.apiBaseUrl || cfg.url || '').replace(/\/+$/, '');
-    if (!base) throw new Error('Sunucu adresi bulunamadı.');
+    const base = String(cfg.apiBaseUrl || cfg.api_base_url || cfg.url || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(base)) throw new Error('Sunucu adresi bulunamadı.');
     const target = base + '/camasirhane-ekrani';
-    document.getElementById('fallback').innerHTML = '<a href="' + target + '">Otomatik açılmazsa buraya dokun</a>';
+    const fb = document.getElementById('fallback');
+    fb.textContent = '';
+    const a = document.createElement('a');
+    a.href = target;
+    a.textContent = 'Otomatik açılmazsa buraya dokun';
+    fb.appendChild(a);
     window.location.replace(target);
   })
   .catch(() => {

@@ -103,9 +103,25 @@ async function requireDormManager(request, reply) {
   }
 }
 
+function requireRoles(...allowedRoles) {
+  return async function roleGuard(request, reply) {
+    await verifyDormAdmin(request, reply);
+    if (reply.sent) return;
+    const role = request.user && request.user.effectiveRole;
+    if (role === 'SUPER_ADMIN') return;
+    if (!allowedRoles.includes(role)) {
+      return reply.code(403).send({
+        error: 'Bu modüle erişim yetkiniz bulunmamaktadır.',
+        requiredRoles: allowedRoles,
+        currentRole: role || 'UNKNOWN',
+      });
+    }
+  };
+}
+
 async function dormAdminRoutes(fastify) {
   // İdare / Yetkili Girişi (yalnızca dorm_admin/DORM_OFFICER/TECH_STAFF/MODERATOR/SUPER_ADMIN)
-  fastify.post('/api/v1/idare/auth/login', async (request, reply) => {
+  fastify.post('/api/v1/idare/auth/login', { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : 15, timeWindow: '5 minutes' } } }, async (request, reply) => {
     const { identifier, password } = request.body || {};
     if (!identifier || !password) {
       return reply.code(400).send({ error: 'Kullanıcı adı ve şifre gereklidir.' });
@@ -154,7 +170,7 @@ async function dormAdminRoutes(fastify) {
   });
 
   // 0. Üye Listesi ve Detay Erişimi (PanelTagram ile birebir tam görünüm)
-  fastify.get('/api/v1/idare/users', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/users', { preHandler: [requireDormManager] }, async (request, reply) => {
     const db = getDb();
     const q = String(request.query?.q || '').trim().toLowerCase();
     const status = String(request.query?.status || '').trim().toUpperCase();
@@ -168,7 +184,9 @@ async function dormAdminRoutes(fastify) {
       const like = `%${q}%`;
       params.push(like, like, like, like, like);
     }
-    if (status && ['ACTIVE', 'BANNED', 'SUSPENDED', 'PENDING'].includes(status)) {
+    if (status === 'PENDING') {
+      where.push("u.approval_status = 'PENDING'");
+    } else if (status && ['ACTIVE', 'BANNED', 'SUSPENDED'].includes(status)) {
       where.push('u.status = ?');
       params.push(status);
     }
@@ -196,7 +214,7 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ items, total, activeCount });
   });
 
-  fastify.get('/api/v1/idare/users/:userId', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/users/:userId', { preHandler: [requireDormManager] }, async (request, reply) => {
     const db = getDb();
     const u = db.prepare(`
       SELECT
@@ -244,7 +262,7 @@ async function dormAdminRoutes(fastify) {
     });
   });
 
-  fastify.post('/api/v1/idare/menu', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.post('/api/v1/idare/menu', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'kitchen_staff')] }, async (request, reply) => {
     if (isKitchenStaff(request.user)) {
       return reply.code(403).send({ error: 'Yemekhane / Aşçıbaşı hesabı yalnızca salt-okunur yetkiye sahiptir; menü ekleme, düzenleme veya silme yapılamaz.' });
     }
@@ -258,9 +276,10 @@ async function dormAdminRoutes(fastify) {
     const dn = Array.isArray(dinner) ? dinner : String(dinner || '').split('\n').map((s) => s.trim()).filter(Boolean);
     const now = nowIso();
     db.prepare(`
-      INSERT INTO daily_menus (menu_date, breakfast_json, dinner_json, breakfast_kcal, dinner_kcal, source, updated_by, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'IDARE', ?, ?)
+      INSERT INTO daily_menus (id, menu_date, breakfast_json, dinner_json, breakfast_kcal, dinner_kcal, source, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'IDARE', ?, ?)
       ON CONFLICT(menu_date) DO UPDATE SET
+        id = COALESCE(daily_menus.id, excluded.id),
         breakfast_json = excluded.breakfast_json,
         dinner_json = excluded.dinner_json,
         breakfast_kcal = excluded.breakfast_kcal,
@@ -268,13 +287,13 @@ async function dormAdminRoutes(fastify) {
         source = 'IDARE',
         updated_by = excluded.updated_by,
         updated_at = excluded.updated_at
-    `).run(date, JSON.stringify(bf), JSON.stringify(dn), String(breakfastKcal), String(dinnerKcal), request.user.id, now);
+    `).run(generateId('mnu'), date, JSON.stringify(bf), JSON.stringify(dn), String(breakfastKcal), String(dinnerKcal), request.user.id, now);
     emitToAll({ type: 'MENU_UPDATED', menuDate: date });
     return reply.send({ ok: true, menuDate: date, breakfast: bf, dinner: dn });
   });
 
   // 2. Yemekhane Memnuniyet & Puan Raporu + Son Yorumlar
-  fastify.get('/api/v1/idare/menu/ratings', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/menu/ratings', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'kitchen_staff')] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`
       SELECT menu_date, COUNT(*) AS vote_count, ROUND(AVG(rating), 2) AS avg_rating
@@ -384,7 +403,7 @@ async function dormAdminRoutes(fastify) {
   });
 
   // 3B. Haftalık Yurt Özet Raporu & Çamaşırhane Usulsüzlük Kayıtları
-  fastify.get('/api/v1/idare/weekly-report', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/weekly-report', { preHandler: [requireDormManager] }, async (request, reply) => {
     const db = getDb();
     const sinceIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const menuStats = db.prepare(`
@@ -396,8 +415,9 @@ async function dormAdminRoutes(fastify) {
     const ticketRows = db.prepare(`
       SELECT status, COUNT(*) AS c FROM maintenance_tickets WHERE created_at >= ? GROUP BY status
     `).all(sinceIso);
-    const tickets = { OPEN: 0, IN_PROGRESS: 0, RESOLVED: 0 };
+    const tickets = { NEW: 0, OPEN: 0, REVIEWING: 0, IN_PROGRESS: 0, WAITING_PARTS: 0, RESOLVED: 0, REJECTED: 0 };
     for (const r of ticketRows) tickets[r.status] = Number(r.c);
+    tickets.OPEN = (tickets.OPEN || 0) + (tickets.NEW || 0) + (tickets.REVIEWING || 0);
 
     const laundryTotal = db.prepare('SELECT COUNT(*) AS c FROM laundry_bookings WHERE created_at >= ?').get(sinceIso);
     const laundryNoShow = db.prepare("SELECT COUNT(*) AS c FROM laundry_bookings WHERE status = 'NO_SHOW' AND created_at >= ?").get(sinceIso);
@@ -423,7 +443,7 @@ async function dormAdminRoutes(fastify) {
     });
   });
 
-  fastify.get('/api/v1/idare/laundry/abuse-logs', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/laundry/abuse-logs', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'LAUNDRY_STAFF')] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`
       SELECT l.*, u.username, u.display_name, u.block_room
@@ -436,7 +456,7 @@ async function dormAdminRoutes(fastify) {
   });
 
   // 4. Öğrenci Arıza Bildirimleri (Rol & Dinamik Kat/Blok Kapsamlı)
-  fastify.get('/api/v1/idare/tickets', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/tickets', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'technical_staff', 'FLOOR_REP')] }, async (request, reply) => {
     if (isKitchenStaff(request.user)) {
       return reply.code(403).send({ error: 'Yemekhane / Aşçıbaşı hesabı arıza kayıtlarına erişemez.' });
     }
@@ -467,7 +487,7 @@ async function dormAdminRoutes(fastify) {
     });
   });
 
-  fastify.patch('/api/v1/idare/tickets/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.patch('/api/v1/idare/tickets/:id', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'technical_staff', 'FLOOR_REP')] }, async (request, reply) => {
     if (isKitchenStaff(request.user)) {
       return reply.code(403).send({ error: 'Yemekhane / Aşçıbaşı hesabı arıza kaydı güncelleyemez.' });
     }
@@ -512,7 +532,7 @@ async function dormAdminRoutes(fastify) {
   });
 
   // 5. Öğrenci Talep / Öneri Kutusu
-  fastify.get('/api/v1/idare/feedback', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/feedback', { preHandler: [requireDormManager] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`
       SELECT id, category, subject, body, status, admin_reply, created_at
@@ -523,9 +543,13 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ items: rows });
   });
 
-  fastify.patch('/api/v1/idare/feedback/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.patch('/api/v1/idare/feedback/:id', { preHandler: [requireDormManager] }, async (request, reply) => {
     const db = getDb();
     const { adminReply = '', status = 'REPLIED' } = request.body || {};
+    const validFeedbackStatuses = ['NEW', 'READ', 'REPLIED', 'CLOSED'];
+    if (!validFeedbackStatuses.includes(String(status))) {
+      return reply.code(400).send({ error: 'Geçersiz talep durumu. İzinli: NEW, READ, REPLIED, CLOSED.' });
+    }
     const fb = db.prepare('SELECT id, user_id, subject FROM management_feedback WHERE id = ?').get(request.params.id);
     if (!fb) return reply.code(404).send({ error: 'Talep bulunamadı.' });
     db.prepare('UPDATE management_feedback SET status = ?, admin_reply = ?, updated_at = ? WHERE id = ?')
@@ -544,18 +568,18 @@ async function dormAdminRoutes(fastify) {
   });
 
   // 6. Çamaşırhane Genel Doluluk & Rapor Görünümü
-  fastify.get('/api/v1/idare/laundry/report', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/laundry/report', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'LAUNDRY_STAFF')] }, async (request, reply) => {
     const db = getDb();
     const today = getTurkeyDateKey();
     const todayTotal = db.prepare('SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ?').get(today)?.c || 0;
-    const todayCompleted = db.prepare("SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ? AND status = 'COMPLETED'").get(today)?.c || 0;
+    const todayCompleted = db.prepare("SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ? AND status IN ('COMPLETED', 'DONE')").get(today)?.c || 0;
     const todayNoShow = db.prepare("SELECT COUNT(*) AS c FROM laundry_bookings WHERE booking_date = ? AND status = 'NO_SHOW'").get(today)?.c || 0;
     const machines = db.prepare('SELECT id, machine_no, label, kind, status, is_out_of_order FROM laundry_machines ORDER BY kind DESC, machine_no ASC').all();
     return reply.send({ date: today, todayTotal, todayCompleted, todayNoShow, machines });
   });
 
   // 7. Unutulan Eşya Takibi
-  fastify.get('/api/v1/idare/lost-items', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/lost-items', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'LAUNDRY_STAFF')] }, async (request, reply) => {
     const db = getDb();
     const rows = db.prepare(`
       SELECT id, machine_label, item_type, description, photo_url, status, created_at
@@ -846,7 +870,7 @@ async function dormAdminRoutes(fastify) {
   });
 
   // 10B. Yemekhane / Aşçıbaşı Salt-Okunur Genel Görünüm (Menü + Günlük/Haftalık Yıldız Ortalamaları + Yorumlar)
-  fastify.get('/api/v1/idare/kitchen/overview', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.get('/api/v1/idare/kitchen/overview', { preHandler: [requireRoles('SUPER_ADMIN', 'MODERATOR', 'DORM_OFFICER', 'kitchen_staff')] }, async (request, reply) => {
     if (!isKitchenStaff(request.user) && !isDormManager(request.user)) {
       return reply.code(403).send({ error: 'Yemekhane verilerine erişim yetkiniz yok.' });
     }
@@ -931,7 +955,7 @@ async function dormAdminRoutes(fastify) {
   fastify.get('/api/v1/idare/building/config', { preHandler: [verifyDormAdmin] }, buildingConfigHandler);
   fastify.get('/api/v1/admin/building/config', { preHandler: [verifyDormAdmin] }, buildingConfigHandler);
 
-  fastify.post('/api/v1/idare/building/blocks', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.post('/api/v1/idare/building/blocks', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const code = String(request.body?.code || '').trim().toUpperCase().slice(0, 12);
     const label = String(request.body?.label || `${code} Blok`).trim().slice(0, 40);
@@ -949,13 +973,13 @@ async function dormAdminRoutes(fastify) {
     return reply.code(201).send({ ok: true, id, code, label });
   });
 
-  fastify.delete('/api/v1/idare/building/blocks/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.delete('/api/v1/idare/building/blocks/:id', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     getDb().prepare('DELETE FROM dorm_blocks WHERE id = ?').run(request.params.id);
     return reply.send({ ok: true });
   });
 
-  fastify.post('/api/v1/idare/building/floors', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.post('/api/v1/idare/building/floors', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const floorNumber = Number(request.body?.floorNumber);
     if (Number.isNaN(floorNumber)) return reply.code(400).send({ error: 'Geçerli bir kat numarası giriniz (örn: 4).' });
@@ -972,13 +996,13 @@ async function dormAdminRoutes(fastify) {
     return reply.code(201).send({ ok: true, id, floorNumber, label });
   });
 
-  fastify.delete('/api/v1/idare/building/floors/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.delete('/api/v1/idare/building/floors/:id', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     getDb().prepare('DELETE FROM dorm_floors WHERE id = ?').run(request.params.id);
     return reply.send({ ok: true });
   });
 
-  fastify.post('/api/v1/idare/building/assignments', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.post('/api/v1/idare/building/assignments', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const db = getDb();
     const { userId, floors = [], blocks = [], label = '' } = request.body || {};
@@ -1000,14 +1024,14 @@ async function dormAdminRoutes(fastify) {
     return reply.code(201).send({ ok: true, id, userId: u.id, floors: cleanFloors, blocks: cleanBlocks });
   });
 
-  fastify.patch('/api/v1/idare/building/assignments/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.patch('/api/v1/idare/building/assignments/:id', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const db = getDb();
     const cur = db.prepare('SELECT * FROM floor_rep_assignments WHERE id = ?').get(request.params.id);
     if (!cur) return reply.code(404).send({ error: 'Atama kaydı bulunamadı.' });
     const body = request.body || {};
-    const nextFloors = body.floors !== undefined ? JSON.stringify(body.floors.map(Number).filter((n) => !Number.isNaN(n))) : cur.floor_numbers_json;
-    const nextBlocks = body.blocks !== undefined ? JSON.stringify(body.blocks.map((b) => String(b).trim().toUpperCase()).filter(Boolean)) : cur.block_codes_json;
+    const nextFloors = Array.isArray(body.floors) ? JSON.stringify(body.floors.map(Number).filter((n) => !Number.isNaN(n))) : cur.floor_numbers_json;
+    const nextBlocks = Array.isArray(body.blocks) ? JSON.stringify(body.blocks.map((b) => String(b).trim().toUpperCase()).filter(Boolean)) : cur.block_codes_json;
     const nextLabel = body.label !== undefined ? String(body.label).slice(0, 60) : cur.label;
     const nextActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : cur.is_active;
     db.prepare('UPDATE floor_rep_assignments SET floor_numbers_json = ?, block_codes_json = ?, label = ?, is_active = ?, updated_at = ? WHERE id = ?')
@@ -1015,14 +1039,14 @@ async function dormAdminRoutes(fastify) {
     return reply.send({ ok: true, id: cur.id });
   });
 
-  fastify.delete('/api/v1/idare/building/assignments/:id', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.delete('/api/v1/idare/building/assignments/:id', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     getDb().prepare('DELETE FROM floor_rep_assignments WHERE id = ?').run(request.params.id);
     return reply.send({ ok: true });
   });
 
   // Personel Hesabı Oluşturma & Rol Atama (DORM_OFFICER, FLOOR_REP, technical_staff, kitchen_staff)
-  fastify.post('/api/v1/idare/staff-accounts', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.post('/api/v1/idare/staff-accounts', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const { username, displayName, password, staffRole } = request.body || {};
     const cleanUser = String(username || '').trim().toLowerCase();
@@ -1050,7 +1074,7 @@ async function dormAdminRoutes(fastify) {
     return reply.code(201).send({ ok: true, id, username: cleanUser, displayName: cleanName, staffRole: cleanRole });
   });
 
-  fastify.patch('/api/v1/idare/staff-accounts/:userId/role', { preHandler: [verifyDormAdmin] }, async (request, reply) => {
+  fastify.patch('/api/v1/idare/staff-accounts/:userId/role', { preHandler: [requireDormManager] }, async (request, reply) => {
     if (!isDormManager(request.user)) return reply.code(403).send({ error: 'Yetkiniz yok.' });
     const cleanRole = String(request.body?.staffRole || '').trim();
     if (cleanRole && REJECTED_STAFF_ROLES.includes(cleanRole.toUpperCase())) {
@@ -1072,7 +1096,8 @@ async function dormAdminRoutes(fastify) {
       totalStudents: db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'STUDENT' AND status = 'ACTIVE'").get()?.c || 0,
       totalUsers: db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0,
       todayPosts: db.prepare('SELECT COUNT(*) AS c FROM posts WHERE post_date_tr = ?').get(today)?.c || 0,
-      openTickets: db.prepare("SELECT COUNT(*) AS c FROM maintenance_tickets WHERE status IN ('OPEN','IN_PROGRESS')").get()?.c || 0,
+      openTickets: db.prepare("SELECT COUNT(*) AS c FROM maintenance_tickets WHERE status IN ('NEW','OPEN','REVIEWING','IN_PROGRESS','WAITING_PARTS')").get()?.c || 0,
+      resolvedTickets: db.prepare("SELECT COUNT(*) AS c FROM maintenance_tickets WHERE status = 'RESOLVED'").get()?.c || 0,
       pendingFeedback: db.prepare("SELECT COUNT(*) AS c FROM management_feedback WHERE status != 'REPLIED'").get()?.c || 0,
       activeAnnouncements: db.prepare('SELECT COUNT(*) AS c FROM dorm_announcements WHERE is_active = 1').get()?.c || 0,
       activePolls: db.prepare('SELECT COUNT(*) AS c FROM dorm_polls WHERE is_active = 1').get()?.c || 0,

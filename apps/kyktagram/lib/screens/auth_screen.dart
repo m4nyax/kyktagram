@@ -199,24 +199,32 @@ class _AuthScreenState extends State<AuthScreen> {
           'termsAccepted': _acceptTerms,
           'kvkkAccepted': _acceptKvkk,
           'legalVersion': _legalVersion,
-          'deviceId': 'android-kyk-v2',
-          'deviceName': 'KYKTagram Android v2',
+          'deviceId': 'android-kyk-v5',
+          'deviceName': 'KYKTagram Android v5.1.1',
         });
-        await widget.api.saveSession(res['accessToken'] as String, res['user'] as Map<String, dynamic>);
+        await widget.api.saveSession(
+          res['accessToken'] as String,
+          res['user'] as Map<String, dynamic>,
+          refreshToken: res['refreshToken'] as String?,
+        );
       } else {
         final res = await widget.api.post('/api/v1/auth/login', {
           'identifier': _idCtrl.text.trim(),
           'password': _passCtrl.text,
-          'deviceId': 'android-kyk-v2',
-          'deviceName': 'KYKTagram Android v2',
+          'deviceId': 'android-kyk-v5',
+          'deviceName': 'KYKTagram Android v5.1.1',
         });
-        await widget.api.saveSession(res['accessToken'] as String, res['user'] as Map<String, dynamic>);
+        await widget.api.saveSession(
+          res['accessToken'] as String,
+          res['user'] as Map<String, dynamic>,
+          refreshToken: res['refreshToken'] as String?,
+        );
       }
       widget.onAuthenticated();
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = e.toString());
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 

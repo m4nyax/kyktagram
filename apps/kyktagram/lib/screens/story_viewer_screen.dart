@@ -130,7 +130,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
       err = e.toString();
     }
     if (!mounted) return;
-    await showModalBottomSheet(
+    final pickedUserId = await showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -167,19 +167,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                         leading: SalyaAvatar(imageUrl: av, fallbackText: uname, radius: 18),
                         title: Text(dname, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                         subtitle: Text('@$uname', style: const TextStyle(fontSize: 12)),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ProfileScreen(
-                                api: widget.api,
-                                realtime: widget.realtime,
-                                userIdOrUsername: (v['id'] as String?) ?? uname,
-                              ),
-                            ),
-                          );
-                        },
+                        onTap: () => Navigator.pop(ctx, (v['id'] as String?) ?? uname),
                       );
                     },
                   ),
@@ -189,6 +177,18 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
         ),
       ),
     );
+    if (pickedUserId != null && pickedUserId.isNotEmpty && mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ProfileScreen(
+            api: widget.api,
+            realtime: widget.realtime,
+            userIdOrUsername: pickedUserId,
+          ),
+        ),
+      );
+    }
     if (mounted) setState(() => _paused = false);
   }
 
@@ -229,7 +229,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
           }
         },
         child: Transform.translate(
-          offset: Offset(0, _dragY.clamp(0, 260)),
+          offset: Offset(0, _dragY.clamp(0.0, 260.0).toDouble()),
           child: Stack(
             fit: StackFit.expand,
             children: [

@@ -43,15 +43,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _loading = true;
   bool _saving = false;
 
+  late ThemeMode _selectedTheme;
+
   @override
   void initState() {
     super.initState();
+    _selectedTheme = widget.themeMode;
     _loadMe();
   }
 
   Future<void> _loadMe() async {
     try {
       final me = await widget.api.get('/api/v1/users/me');
+      if (!mounted) return;
       _nameCtrl.text = (me['display_name'] as String?) ?? '';
       _bioCtrl.text = (me['bio'] as String?) ?? '';
       final rc = ((me['room_code'] as String?) ?? '').trim();
@@ -213,8 +217,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ButtonSegment(value: ThemeMode.light, label: Text('Açık'), icon: Icon(Icons.light_mode_outlined, size: 16)),
                           ButtonSegment(value: ThemeMode.dark, label: Text('Koyu'), icon: Icon(Icons.dark_mode_outlined, size: 16)),
                         ],
-                        selected: {widget.themeMode},
-                        onSelectionChanged: (sel) => widget.onThemeChanged(sel.first),
+                        selected: {_selectedTheme},
+                        onSelectionChanged: (sel) {
+                          final next = sel.first;
+                          setState(() => _selectedTheme = next);
+                          widget.onThemeChanged(next);
+                        },
                       ),
                     ],
                   ),

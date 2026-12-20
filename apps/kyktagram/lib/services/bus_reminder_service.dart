@@ -174,7 +174,7 @@ class BusReminderService {
 
     if (reminder.repeatMode == 'ONCE') {
       var scheduled = tz.TZDateTime(loc, now.year, now.month, now.day + dayOffset, fireHour, fireMin);
-      if (!scheduled.isAfter(now)) {
+      while (!scheduled.isAfter(now)) {
         scheduled = scheduled.add(const Duration(days: 1));
       }
       await _scheduleSafe(

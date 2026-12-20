@@ -1,4 +1,4 @@
-name: Build & Release KYKTagram Ekosistemi v5.0.0 APKs (4 App)
+name: Build & Release KYKTagram Ekosistemi v5.1.1 APKs (4 App)
 
 on:
   workflow_dispatch:
@@ -52,10 +52,11 @@ jobs:
       - name: Android Gradle, İmza, Bina+K İkon, Özel Ses & Splash Patch Yardımcısını Hazırla
         run: |
           cat << 'EOF' > /tmp/patch_android.py
-          import glob, os, re, shutil, sys
+          import glob, json, os, re, shutil, sys
           from PIL import Image
 
           app_dir = sys.argv[1]
+          app_label = sys.argv[2] if len(sys.argv) > 2 else ''
           has_ks = os.environ.get('HAS_RELEASE_KEYSTORE') == 'true'
           ks_pass = os.environ.get('SALYA_KEYSTORE_PASS', '')
           res_dir = os.path.join(app_dir, 'android/app/src/main/res')
@@ -76,8 +77,23 @@ jobs:
               for p in perms:
                   if p not in m:
                       m = m.replace('<application', f'    <uses-permission android:name="{p}"/>\n    <application', 1)
+              if 'android.hardware.camera"' not in m:
+                  m = m.replace('<application', '    <uses-feature android:name="android.hardware.camera" android:required="false"/>\n    <application', 1)
               if 'android.hardware.camera.flash' not in m:
                   m = m.replace('<application', '    <uses-feature android:name="android.hardware.camera.flash" android:required="false"/>\n    <application', 1)
+              if app_label:
+                  val_dir = os.path.join(res_dir, 'values')
+                  os.makedirs(val_dir, exist_ok=True)
+                  strings_xml = os.path.join(val_dir, 'strings.xml')
+                  safe_label = app_label.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                  open(strings_xml, 'w', encoding='utf-8').write(
+                      '<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<resources>\n'
+                      f'    <string name="app_name">{safe_label}</string>\n'
+                      '</resources>\n'
+                  )
+                  m = re.sub(r'android:label="[^"]*"', 'android:label="@string/app_name"', m, count=1)
+                  print(f"[OK] Uygulama adı sabitlendi: {app_label}")
               if 'default_notification_channel_id' not in m:
                   meta = '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="kyktagram_default_sound_v3" />\n    </application>'
                   m = m.replace('</application>', meta, 1)
@@ -221,22 +237,26 @@ jobs:
                       g = re.sub(r'(compileOptions\s*\{)', r'\1\n        isCoreLibraryDesugaringEnabled = true', g, count=1)
                       if 'lint {' not in g:
                           g = re.sub(r'(buildTypes\s*\{)', r'lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n\n    \1', g, count=1)
-                      g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
+                      g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
                   else:
                       g = re.sub(r'(compileOptions\s*\{)', r'\1\n        coreLibraryDesugaringEnabled true', g, count=1)
                       if 'lint {' not in g:
                           g = re.sub(r'(buildTypes\s*\{)', r'lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n\n    \1', g, count=1)
-                      g += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n}\n'
+                      g += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
 
               if has_ks and 'salya-release.jks' not in g:
                   if is_kts:
-                      prop_header = (
-                          'import java.util.Properties\nimport java.io.FileInputStream\n'
+                      import_header = 'import java.util.Properties\nimport java.io.FileInputStream\n\n'
+                      prop_loader = (
                           'val keystoreProperties = Properties()\n'
                           'val keystorePropertiesFile = rootProject.file("key.properties")\n'
-                          'if (keystorePropertiesFile.exists()) { keystoreProperties.load(FileInputStream(keystorePropertiesFile)) }\n\n'
+                          'if (keystorePropertiesFile.exists()) {\n'
+                          '    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }\n'
+                          '}\n\n'
                       )
-                      g = prop_header + g
+                      g = import_header + g
+                      # Kotlin DSL: plugins { ... } blogundan SONRA (android { oncesinde) tanimlanmalidir!
+                      g = re.sub(r'(\bandroid\s*\{)', prop_loader + r'\1', g, count=1)
                       signing_block = (
                           'signingConfigs {\n'
                           '        create("release") {\n'
@@ -253,9 +273,11 @@ jobs:
                       prop_header = (
                           'def keystoreProperties = new Properties()\n'
                           'def keystorePropertiesFile = rootProject.file("key.properties")\n'
-                          'if (keystorePropertiesFile.exists()) { keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }\n\n'
+                          'if (keystorePropertiesFile.exists()) {\n'
+                          '    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }\n'
+                          '}\n\n'
                       )
-                      g = prop_header + g
+                      g = re.sub(r'(\bandroid\s*\{)', prop_header + r'\1', g, count=1)
                       signing_block = (
                           'signingConfigs {\n'
                           '        release {\n'
@@ -278,6 +300,21 @@ jobs:
               os.makedirs(os.path.dirname(gs_path), exist_ok=True)
               shutil.copy(gs_bak, gs_path)
           if os.path.exists(gs_path):
+              try:
+                  gs_data = json.load(open(gs_path, 'r', encoding='utf-8'))
+                  gs_pkgs = {
+                      c.get('client_info', {}).get('android_client_info', {}).get('package_name', '')
+                      for c in gs_data.get('client', [])
+                  }
+                  for agf in glob.glob(os.path.join(app_dir, 'android/app/build.gradle*')):
+                      m_app = re.search(r'applicationId\s*=?\s*["\']([^"\']+)["\']', open(agf, 'r', encoding='utf-8').read())
+                      if m_app and m_app.group(1) not in gs_pkgs:
+                          print(f"::error::google-services.json icinde '{m_app.group(1)}' paket adi eksik! Mevcutlar: {sorted(gs_pkgs)}")
+                          sys.exit(1)
+              except SystemExit:
+                  raise
+              except Exception as ex:
+                  print(f"[UYARI] google-services.json dogrulama uyarisi: {ex}")
               print(f"[OK] Firebase google-services.json aktif: {gs_path}")
               for rgf in glob.glob(os.path.join(app_dir, 'android/settings.gradle*')):
                   stxt = open(rgf, 'r', encoding='utf-8').read()
@@ -298,95 +335,127 @@ jobs:
           else:
               print(f"[UYARI] {gs_path} bulunamadı — APK WebSocket yerel bildirim modunda derleniyor.")
 
+          # 8. ProGuard / R8 Koruma Kuralları (MLKit + CameraX + mobile_scanner genericError çözümü)
+          pg_path = os.path.join(app_dir, 'android/app/proguard-rules.pro')
+          pg_rules = '\n'.join([
+              '# KYKTagram v5.1.1 — CameraX, MLKit & mobile_scanner R8 koruma kurallari',
+              '-keep class com.google.mlkit.** { *; }',
+              '-keep class com.google.android.gms.vision.** { *; }',
+              '-keep class androidx.camera.** { *; }',
+              '-keep class dev.steenbakker.mobile_scanner.** { *; }',
+              '-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod',
+              '-dontwarn com.google.mlkit.**',
+              '-dontwarn androidx.camera.**',
+              '',
+          ])
+          open(pg_path, 'w', encoding='utf-8').write(pg_rules)
+          for agf in glob.glob(os.path.join(app_dir, 'android/app/build.gradle*')):
+              atxt = open(agf, 'r', encoding='utf-8').read()
+              if 'proguard-rules.pro' not in atxt:
+                  if agf.endswith('.kts'):
+                      atxt = re.sub(
+                          r'(buildTypes\s*\{[\s\S]*?release\s*\{)',
+                          r'\1\n            isMinifyEnabled = true\n            isShrinkResources = false\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                          atxt,
+                          count=1,
+                      )
+                  else:
+                      atxt = re.sub(
+                          r'(buildTypes\s*\{[\s\S]*?release\s*\{)',
+                          r"\1\n            minifyEnabled true\n            shrinkResources false\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+                          atxt,
+                          count=1,
+                      )
+                  open(agf, 'w', encoding='utf-8').write(atxt)
+          print(f"[OK] ProGuard/R8 kamera koruma kuralları yazıldı: {pg_path}")
+
           EOF
 
-      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.0.0)
+      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.1.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
           cd apps/kyktagram
           flutter create . --platforms=android --org com.salyasumukogullari --project-name kyktagram
-          python3 /tmp/patch_android.py .
+          python3 /tmp/patch_android.py . "KYKTagram"
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v5.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v5.1.1.apk
 
-      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.0.0)
+      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.1.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
           cd apps/paneltagram
           flutter create . --platforms=android --org com.salyasumukogullari --project-name paneltagram
-          python3 /tmp/patch_android.py .
+          python3 /tmp/patch_android.py . "PanelTagram"
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v5.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v5.1.1.apk
 
-      - name: PersonelPanel Android İskeleti, Analyze & APK Derleme (v5.0.0)
+      - name: PersonelPanel Android İskeleti, Analyze & APK Derleme (v5.1.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
           cd apps/camasirhane
-          flutter create . --platforms=android --org com.salyasumukogullari --project-name camasirhane
-          python3 /tmp/patch_android.py .
+          flutter create . --platforms=android --org com.salyasumukogullari --project-name personelpanel
+          python3 /tmp/patch_android.py . "PersonelPanel"
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PersonelPanel-v5.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PersonelPanel-v5.1.1.apk
 
-      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v5.0.0)
+      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v5.1.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
           cd apps/idare
           flutter create . --platforms=android --org com.salyasumukogullari --project-name idare
-          python3 /tmp/patch_android.py .
+          python3 /tmp/patch_android.py . "Yurt İdaresi"
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v5.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v5.1.1.apk
 
       - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-v5.0.0-APK
-          path: KYKTagram-v5.0.0.apk
+          name: KYKTagram-v5.1.1-APK
+          path: KYKTagram-v5.1.1.apk
 
       - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-v5.0.0-APK
-          path: PanelTagram-v5.0.0.apk
+          name: PanelTagram-v5.1.1-APK
+          path: PanelTagram-v5.1.1.apk
 
       - name: PersonelPanel APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PersonelPanel-v5.0.0-APK
-          path: PersonelPanel-v5.0.0.apk
+          name: PersonelPanel-v5.1.1-APK
+          path: PersonelPanel-v5.1.1.apk
 
       - name: İdare APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Idare-v5.0.0-APK
-          path: Idare-v5.0.0.apk
+          name: Idare-v5.1.1-APK
+          path: Idare-v5.1.1.apk
 
-      - name: GitHub Releases OTA Sürümü Yayınla (v5.0.0)
+      - name: GitHub Releases OTA Sürümü Yayınla (v5.1.1)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.0.0
-          name: KYKTagram Ekosistemi v5.0.0 (4 APK)
+          tag_name: v5.1.1
+          name: KYKTagram Ekosistemi v5.1.1 (4 APK)
           body: |
-            ## KYKTagram Ekosistemi v5.0.0 (Salyasümükoğulları Studio)
-            - **Yeni Resmi Logo (Revize B) & 60fps Mimari Açılış Animasyonu**: 4 kat × 4 bölmeli mimari kule + 3D pahlı K + kamera kadraj otofokusu ve ışık süpürmesi.
-            - **Birleşik `PersonelPanel` APK**: Tüm görevliler (Çamaşırhane, Kat Sorumlusu, Teknik Bakım, Yemekhane/Aşçıbaşı) için dinamik rol yönlendirmeli tek uygulama ve yeni 3D pahlı simge.
-            - **OTA Güncelleme Kökten Onarımı**: `package_info_plus` ile gerçek kurulu sürüm (SemVer+buildNumber) okuma ve `FileProvider` APK kurulumu.
-            - **KYK AI v5 & Sessiz Soru Havuzu + Canlı Yoğunluk v5**: Canlı yurt verilerine erişen KYK AI asistanı, üstel zaman azalımlı hibrit Canlı Yoğunluk motoru.
-            - **Kat Kanalları (0–3) + Resimli Sohbet + Animasyonlu Mesaj Silme & Alıntılı Yanıtlama (Reply)**: Tüm sohbetlerde uzun basma aksiyonları ve görevli/idare kat kanalları.
-            - **Süper Admin Evrensel Girişi, %100 Türkçe İdare Raporları, Esnaf Onaylı Kodlar & Ayrıntılı İstatistikler**.
+            ## KYKTagram Ekosistemi v5.1.1 (Salyasümükoğulları Studio)
+            - **Kritik Derleme & API Düzeltmeleri**: `SalyaApiClient.delete` Fastify 4 uyumluluğu, otomatik Refresh Token oturum yenileme, `SalyaEmptyState` / `showSalyaUpdateDialog` / Kotlin DSL Gradle `plugins {}` imza düzeltmeleri.
+            - **KYK AI & Canlı Araçlar Onarımı**: KYK AI `/ask` async yanıt, FTS5 dizinleme, canlı otobüs/duyuru sorguları ve SSS yönetim çökmeleri giderildi.
+            - **Güvenlik Sertleştirmesi**: Telegram webhook gizli anahtar doğrulaması, Yurt İdaresi web panel XSS temizliği, kat kanalı WebSocket yetki izolasyonu, moderatör yetki sınırı, CORS kesin eşleşme ve çamaşırhane kota koruması.
+            - **4 Mobil Uygulama & Web Panelleri Kararlılık Güncellemesi**: İdare Ekip Dizini/KPI/FCM kayıt düzeltmesi, PersonelPanel Mutfak/TabController/QR kamera onarımı, KYKTagram otobüs alarmları, sohbet baloncuğu, hikaye/yorum/profil iyileştirmeleri.
           files: |
-            KYKTagram-v5.0.0.apk
-            PanelTagram-v5.0.0.apk
-            PersonelPanel-v5.0.0.apk
-            Idare-v5.0.0.apk
+            KYKTagram-v5.1.1.apk
+            PanelTagram-v5.1.1.apk
+            PersonelPanel-v5.1.1.apk
+            Idare-v5.1.1.apk
