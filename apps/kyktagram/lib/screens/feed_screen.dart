@@ -724,7 +724,7 @@ class _FeedScreenState extends State<FeedScreen> {
               label: 'KYK AI',
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => KykAiScreen(api: widget.api, realtime: widget.realtime)),
+                MaterialPageRoute(builder: (_) => BicanAiScreen(api: widget.api, realtime: widget.realtime)),
               ),
             ),
           ],
