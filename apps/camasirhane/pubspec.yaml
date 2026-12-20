@@ -1,6 +1,6 @@
 name: personelpanel
-description: PersonelPanel v5.1.1 — Tüm Yurt Görevlileri İçin Birleşik Mobil Uygulama
-version: 5.1.1+17
+description: PersonelPanel v5.1.2 — Tüm Yurt Görevlileri İçin Birleşik Mobil Uygulama
+version: 5.1.2+18
 publish_to: none
 
 environment:

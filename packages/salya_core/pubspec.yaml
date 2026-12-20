@@ -1,6 +1,6 @@
 name: salya_core
-description: KYKTagram Ekosistemi v5.1.1 ortak API, WebSocket Realtime ve GitHub OTA istemcisi
-version: 5.1.1
+description: KYKTagram Ekosistemi v5.1.2 ortak API, WebSocket Realtime ve GitHub OTA istemcisi
+version: 5.1.2
 publish_to: none
 
 environment:

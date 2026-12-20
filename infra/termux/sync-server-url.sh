@@ -49,7 +49,7 @@ fi
 # 2. GitHub server.json güncelle (0 TL Sabit Adres Keşfi)
 if [ -n "$GH_TOKEN" ]; then
   NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  JSON_CONTENT=$(printf '{\n  "api_base_url": "%s",\n  "apiBaseUrl": "%s",\n  "dorm": "Ahmet Bican Erkek KYK",\n  "version": "5.1.1",\n  "updated_at": "%s"\n}\n' "$URL" "$URL" "$NOW")
+  JSON_CONTENT=$(printf '{\n  "api_base_url": "%s",\n  "apiBaseUrl": "%s",\n  "dorm": "Ahmet Bican Erkek KYK",\n  "version": "5.1.2",\n  "updated_at": "%s"\n}\n' "$URL" "$URL" "$NOW")
   B64_CONTENT=$(printf '%s' "$JSON_CONTENT" | base64 | tr -d '\n')
 
   SHA=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \

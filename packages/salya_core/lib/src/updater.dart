@@ -6,8 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
 /// Ekosistem tek sürüm sabiti (4 APK + güncelleyici tam senkron)
-const String kSalyaAppVersion = '5.1.1';
-const int kSalyaBuildNumber = 17;
+const String kSalyaAppVersion = '5.1.2';
+const int kSalyaBuildNumber = 18;
 
 class SalyaUpdateInfo {
   final bool hasUpdate;
@@ -104,7 +104,7 @@ class SalyaUpdater {
     try {
       res = await http.get(uri, headers: {
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'KYKTagram-OTA-Updater/5.1.1',
+        'User-Agent': 'KYKTagram-OTA-Updater/5.1.2',
       }).timeout(const Duration(seconds: 15));
     } catch (_) {
       return SalyaUpdateInfo(
@@ -169,7 +169,7 @@ class SalyaUpdater {
       final req = http.Request('GET', Uri.parse(url))
         ..followRedirects = true
         ..maxRedirects = 8
-        ..headers['User-Agent'] = 'KYKTagram-OTA-Downloader/5.1.1'
+        ..headers['User-Agent'] = 'KYKTagram-OTA-Downloader/5.1.2'
         ..headers['Accept'] = 'application/octet-stream, application/vnd.android.package-archive, */*';
 
       final streamed = await client.send(req).timeout(const Duration(seconds: 120));

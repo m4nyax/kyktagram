@@ -200,7 +200,7 @@ class _AuthScreenState extends State<AuthScreen> {
           'kvkkAccepted': _acceptKvkk,
           'legalVersion': _legalVersion,
           'deviceId': 'android-kyk-v5',
-          'deviceName': 'KYKTagram Android v5.1.1',
+          'deviceName': 'KYKTagram Android v5.1.2',
         });
         await widget.api.saveSession(
           res['accessToken'] as String,
@@ -212,7 +212,7 @@ class _AuthScreenState extends State<AuthScreen> {
           'identifier': _idCtrl.text.trim(),
           'password': _passCtrl.text,
           'deviceId': 'android-kyk-v5',
-          'deviceName': 'KYKTagram Android v5.1.1',
+          'deviceName': 'KYKTagram Android v5.1.2',
         });
         await widget.api.saveSession(
           res['accessToken'] as String,
