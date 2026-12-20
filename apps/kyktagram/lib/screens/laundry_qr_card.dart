@@ -12,20 +12,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 class LaundryDeviceFp {
   static const _key = 'kyk_laundry_device_fp_v1';
   static Future<String> getOrCreate() async {
-    final prefs = await SharedPreferences.getInstance();
-    var fp = prefs.getString(_key);
+    var fp = await SalyaSecureStore.read(_key, legacyPrefsKey: _key);
     if (fp != null && fp.isNotEmpty) return fp;
     final rng = Random.secure();
     final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
     fp = 'dev_${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
-    await prefs.setString(_key, fp);
+    await SalyaSecureStore.write(_key, fp);
     return fp;
   }
 }
 
 String _computeLiveQrPayload(String bookingId, String secret) {
+  if (secret.trim().isEmpty) return '';
   final slot30s = DateTime.now().millisecondsSinceEpoch ~/ 30000;
-  final key = utf8.encode(secret.isNotEmpty ? secret : 'kyk-fallback');
+  final key = utf8.encode(secret);
   final msg = utf8.encode('$bookingId:$slot30s');
   final digest = Hmac(sha256, key).convert(msg).toString().substring(0, 12).toUpperCase();
   return 'KYK-LND:$bookingId:$slot30s:$digest';
@@ -381,12 +381,24 @@ class _LiveQrModalSheetState extends State<_LiveQrModalSheet> {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: Colors.black12, width: 1.5),
               ),
-              child: QrImageView(
-                data: qrData,
-                version: QrVersions.auto,
-                size: 210,
-                backgroundColor: Colors.white,
-              ),
+              child: qrData.isEmpty
+                  ? const SizedBox(
+                      width: 210,
+                      height: 210,
+                      child: Center(
+                        child: Text(
+                          'QR güvenlik anahtarı eksik.\nLütfen sayfayı yenileyin veya 6 haneli kodu kullanın.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.black87, fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    )
+                  : QrImageView(
+                      data: qrData,
+                      version: QrVersions.auto,
+                      size: 210,
+                      backgroundColor: Colors.white,
+                    ),
             ),
             const SizedBox(height: 10),
             Row(

@@ -1398,6 +1398,30 @@ async function run() {
     assert.strictEqual(delNoConfirm.statusCode, 400, `account/me DELETE without confirm should be 400, got ${delNoConfirm.statusCode}`);
     step('31. v5.1.1 Regresyon Testleri (Refresh Rotation, KYK AI, Görsel-Only Post, IMPORTANT Duyuru, Tema, Menü, Çamaşır 409, Mod 403, Hesap Sil Onayı)');
 
+    // 32. v5.2.1 Güvenlik Sertleştirme Testleri
+    const wsTicketUnauth = await app.inject({ method: 'POST', url: '/api/v1/ws/ticket' });
+    assert.strictEqual(wsTicketUnauth.statusCode, 401, 'WS ticket without Bearer must return 401');
+    const wsTicketOk = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ws/ticket',
+      headers: { authorization: `Bearer ${aliRefreshedToken}` },
+    });
+    assert.strictEqual(wsTicketOk.statusCode, 200);
+    assert.ok(wsTicketOk.json().ticket && wsTicketOk.json().ticket.length >= 32, 'WS ticket must be strong random token');
+
+    const cspHeader = String(h.headers['content-security-policy'] || '');
+    assert.ok(cspHeader.includes("object-src 'none'"), 'Strict CSP must block object-src');
+    assert.ok(!cspHeader.includes('unsafe-eval'), 'Strict CSP must not allow unsafe-eval');
+    assert.strictEqual(h.headers['cross-origin-opener-policy'], 'same-origin');
+
+    const { encryptBufferAesGcm, decryptBufferAesGcm } = require('../src/utils/crypto');
+    const { redactUrl } = require('../src/services/logBuffer');
+    const secSample = Buffer.from('SQLite-test-backup-payload');
+    const secKey = 'test_backup_key_minimum_32_characters!!';
+    assert.deepStrictEqual(decryptBufferAesGcm(encryptBufferAesGcm(secSample, secKey), secKey), secSample);
+    assert.strictEqual(redactUrl('/ws/realtime?token=secret_jwt&ok=1'), '/ws/realtime?token=[REDACTED]&ok=1');
+    step('32. v5.2.1 Güvenlik Sertleştirme Testleri (WS Bilet, Sıkı CSP, AES-256-GCM Yedek, Log Redaction)');
+
     console.log(`\n=== KYKTagram v${require('../package.json').version} E2E TEST SONUÇLARI ===`);
     for (const r of results) console.log(r);
     console.log(`TOPLAM: ${results.length}/${results.length} BAŞARILI\n`);

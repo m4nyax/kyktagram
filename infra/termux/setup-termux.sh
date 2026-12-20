@@ -23,8 +23,21 @@ fi
 cd "$PROJECT_DIR"
 if [ ! -f ".env" ]; then
   cp .env.example .env
-  echo "[!] .env dosyası oluşturuldu. Lütfen nano .env ile JWT, Telegram, Gmail ve Admin şifresini güncelleyin."
+  gen_hex() { node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"; }
+  sed -i "s|CHANGE_ME_GENERATE_RANDOM_48_CHAR_ACCESS_SECRET|$(gen_hex)|g" .env
+  sed -i "s|CHANGE_ME_GENERATE_RANDOM_48_CHAR_REFRESH_SECRET|$(gen_hex)|g" .env
+  sed -i "s|CHANGE_ME_GENERATE_RANDOM_48_CHAR_QR_SECRET|$(gen_hex)|g" .env
+  sed -i "s|CHANGE_ME_GENERATE_RANDOM_BACKUP_KEY|$(gen_hex)|g" .env
+  sed -i "s|CHANGE_ME_RANDOM_TELEGRAM_WEBHOOK_SECRET|$(gen_hex)|g" .env
+  sed -i "s|CHANGE_ME_RANDOM_ADMIN_BIND_CODE|$(gen_hex)|g" .env
+  echo "[OK] .env dosyası rastgele 256-bit gizli anahtarlarla oluşturuldu."
+  echo "[!] Lütfen nano .env ile yalnızca BOOTSTRAP_ADMIN_PASSWORD, BOOTSTRAP_LAUNDRY_STAFF_PASSWORD, Telegram ve Gmail alanlarını doldurun."
 fi
+
+# Dosya izinlerini sıkılaştır (KVKK & gizli anahtar koruması)
+chmod 600 .env
+mkdir -p data data/media data/backups
+chmod 700 data data/backups
 
 npm install --omit=dev
 

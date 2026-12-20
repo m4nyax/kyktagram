@@ -97,12 +97,15 @@ Future<void> showSalyaUpdateDialog(
                       final file = await SalyaUpdater.downloadApk(
                         url: info.apkDownloadUrl!,
                         fileName: '${appKeyword}_v${info.latestVersion}.apk',
+                        expectedSha256: info.expectedSha256,
                         onProgress: (p) => safeSet(() {
                           progress = p;
                           statusText = 'İndiriliyor... %${(p * 100).round()}';
                         }),
                       );
-                      safeSet(() => statusText = 'Kurulum paketi açılıyor...');
+                      safeSet(() => statusText = info.expectedSha256 != null
+                          ? 'SHA-256 doğrulandı · Kurulum paketi açılıyor...'
+                          : 'Kurulum paketi açılıyor...');
                       final res = await OpenFilex.open(
                         file.path,
                         type: 'application/vnd.android.package-archive',

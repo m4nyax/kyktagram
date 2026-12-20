@@ -26,8 +26,23 @@ class SalyaRealtimeClient {
     if (_disposed) return;
     if (api.accessToken == null || api.accessToken!.isEmpty) return;
     _cleanupSocket();
+    unawaited(_connectSecure());
+  }
+
+  Future<void> _connectSecure() async {
+    if (_disposed) return;
+    final currentToken = api.accessToken;
+    if (currentToken == null || currentToken.isEmpty) return;
     try {
-      final uri = Uri.parse(api.resolveWsUrl('/ws/realtime'));
+      final ticket = await api.fetchWsTicket();
+      if (_disposed || api.accessToken == null || api.accessToken!.isEmpty) return;
+
+      final bool useHandshakeAuth = ticket == null || ticket.isEmpty;
+      final uri = Uri.parse(
+        useHandshakeAuth
+            ? api.resolveWsBareUrl('/ws/realtime')
+            : api.resolveWsTicketUrl('/ws/realtime', ticket),
+      );
       final ch = WebSocketChannel.connect(uri);
       _channel = ch;
 
@@ -56,6 +71,11 @@ class SalyaRealtimeClient {
         ch.ready.then(
           (_) {
             if (!identical(_channel, ch) || _disposed) return;
+            if (useHandshakeAuth && api.accessToken != null && api.accessToken!.isNotEmpty) {
+              try {
+                ch.sink.add(jsonEncode({'type': 'AUTH', 'token': api.accessToken}));
+              } catch (_) {}
+            }
             _connected = true;
             _retryCount = 0;
             _pingTimer?.cancel();

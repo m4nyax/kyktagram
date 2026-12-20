@@ -1,7 +1,7 @@
 {
   "name": "kyktagram-backend",
-  "version": "5.2.0",
-  "description": "KYKTagram Ekosistemi v5.2.0 — 0 TL Fastify + SQLite (WAL) + Realtime WS Backend",
+  "version": "5.2.1",
+  "description": "KYKTagram Ekosistemi v5.2.1 — 0 TL Fastify + SQLite (WAL) + Realtime WS Backend",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",

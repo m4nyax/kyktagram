@@ -863,12 +863,24 @@ function enterApp(user) {
   }
 }
 
-function connectWs() {
+async function connectWs() {
   if (!token) return;
   if (ws) { try { ws.close(); } catch (_) {} }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}/ws/realtime?token=${encodeURIComponent(token)}`);
+  let wsUrl = `${proto}//${location.host}/ws/realtime`;
+  let useHandshakeAuth = true;
+  try {
+    const tk = await api('/api/v1/ws/ticket', { method: 'POST', body: '{}' });
+    if (tk && tk.ticket) {
+      wsUrl = `${proto}//${location.host}/ws/realtime?ticket=${encodeURIComponent(tk.ticket)}`;
+      useHandshakeAuth = false;
+    }
+  } catch (_) {}
+  ws = new WebSocket(wsUrl);
   ws.onopen = () => {
+    if (useHandshakeAuth && token) {
+      try { ws.send(JSON.stringify({ type: 'AUTH', token })); } catch (_) {}
+    }
     document.getElementById('wsDot').classList.add('on');
     document.getElementById('wsText').textContent = 'Canlı Bağlı';
   };
@@ -889,6 +901,20 @@ function connectWs() {
     } catch (_) {}
   };
 }
+
+// 30 dk hareketsizlikte otomatik güvenli çıkış (ortak bilgisayar koruması)
+let _idleTimer = null;
+function resetIdleTimeout() {
+  if (_idleTimer) clearTimeout(_idleTimer);
+  if (!token) return;
+  _idleTimer = setTimeout(() => {
+    if (token) {
+      logout();
+      toast('Güvenlik nedeniyle 30 dakika hareketsizlik sonrası oturum kapatıldı.');
+    }
+  }, 30 * 60 * 1000);
+}
+['click', 'keydown', 'pointerdown', 'touchstart'].forEach((ev) => window.addEventListener(ev, resetIdleTimeout, { passive: true }));
 
 document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -1647,10 +1673,10 @@ async function exportWeeklyReportPdf() {
     <div style="text-align:right;font-size:11px;color:#444">Oluşturulma:<br><b>${esc(nowStr)}</b></div>
   </div>
   <div class="kpis">
-    <div class="kpi"><div class="lbl">Menü Memnuniyeti</div><div class="val">${r.menu.avgRating || 0} / 5</div><div class="det">${r.menu.ratingCount} oy · ${r.menu.commentCount} yorum</div></div>
-    <div class="kpi"><div class="lbl">Arıza &amp; Talepler</div><div class="val">${r.tickets.OPEN || 0} Açık</div><div class="det">${r.tickets.IN_PROGRESS || 0} işlemde · ${r.tickets.RESOLVED || 0} çözüldü</div></div>
-    <div class="kpi"><div class="lbl">Çamaşırhane</div><div class="val">${r.laundry.totalBookings} Randevu</div><div class="det">${r.laundry.noShows} gelmedi · ${r.laundry.abuseLogs} usulsüzlük</div></div>
-    <div class="kpi"><div class="lbl">Yurt Topluluğu</div><div class="val">${r.totalStudents} Öğrenci</div><div class="det">${r.activePolls} aktif anket</div></div>
+    <div class="kpi"><div class="lbl">Menü Memnuniyeti</div><div class="val">${Number(r.menu.avgRating) || 0} / 5</div><div class="det">${Number(r.menu.ratingCount) || 0} oy · ${Number(r.menu.commentCount) || 0} yorum</div></div>
+    <div class="kpi"><div class="lbl">Arıza &amp; Talepler</div><div class="val">${Number(r.tickets.OPEN) || 0} Açık</div><div class="det">${Number(r.tickets.IN_PROGRESS) || 0} işlemde · ${Number(r.tickets.RESOLVED) || 0} çözüldü</div></div>
+    <div class="kpi"><div class="lbl">Çamaşırhane</div><div class="val">${Number(r.laundry.totalBookings) || 0} Randevu</div><div class="det">${Number(r.laundry.noShows) || 0} gelmedi · ${Number(r.laundry.abuseLogs) || 0} usulsüzlük</div></div>
+    <div class="kpi"><div class="lbl">Yurt Topluluğu</div><div class="val">${Number(r.totalStudents) || 0} Öğrenci</div><div class="det">${Number(r.activePolls) || 0} aktif anket</div></div>
   </div>
   <h2>Çamaşırhane Usulsüzlük &amp; Denetim Kayıtları (Son 15)</h2>
   <table>
@@ -1661,7 +1687,7 @@ async function exportWeeklyReportPdf() {
     <div class="sign-box">Hazırlayan / Yurt İdare Personeli<br><span style="color:#666">Ad Soyad · İmza</span></div>
     <div class="sign-box">Onaylayan / Yurt Müdürü<br><span style="color:#666">Ad Soyad · İmza</span></div>
   </div>
-  <div class="foot">Sayın Studio · KYKTagram Ekosistemi v5.2.0 Resmi Özet Çıktısı</div>
+  <div class="foot">Sayın Studio · KYKTagram Ekosistemi v5.2.1 Resmi Özet Çıktısı</div>
   <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 250); };<\/script>
 </body></html>`);
     win.document.close();
@@ -1761,14 +1787,16 @@ function openAnswerPoolModal(id, questionText) {
     <p style="font-weight:700;margin-bottom:10px;">Soru: "${esc(questionText)}"</p>
     <div class="field"><label>Kategori</label><input id="poolCat" value="Yurt Bilgisi" /></div>
     <div class="field"><label>KYK AI Resmi Cevabı</label><textarea id="poolAns" rows="4" placeholder="Öğrencilere verilecek resmi ve net yanıtı yazın..."></textarea></div>
-    <button class="btn btn-primary" onclick="submitPoolAnswer('${id}')">Kaydet ve KYK AI'ya Öğret</button>
+    <button class="btn btn-primary" id="btnSubmitPoolAnswer">Kaydet ve KYK AI'ya Öğret</button>
   `;
+  const btn = document.getElementById('btnSubmitPoolAnswer');
+  if (btn) btn.addEventListener('click', () => submitPoolAnswer(id));
   document.getElementById('modalBg').classList.add('open');
 }
 
 async function submitPoolAnswer(id) {
   try {
-    await api('/api/v1/idare/kyk-ai/question-pool/' + id + '/answer', {
+    await api('/api/v1/idare/kyk-ai/question-pool/' + encodeURIComponent(id) + '/answer', {
       method: 'POST',
       body: JSON.stringify({
         category: document.getElementById('poolCat').value.trim(),
@@ -1782,14 +1810,14 @@ async function submitPoolAnswer(id) {
 }
 
 async function deletePoolItem(id) {
-  try { await api('/api/v1/idare/kyk-ai/question-pool/' + id, { method: 'DELETE' }); loadKykAiPool(); } catch (e) { toast(e.message); }
+  try { await api('/api/v1/idare/kyk-ai/question-pool/' + encodeURIComponent(id), { method: 'DELETE' }); loadKykAiPool(); } catch (e) { toast(e.message); }
 }
 
 async function openMerchantDetailModal(id, name) {
   try {
     const [stats, red] = await Promise.all([
-      api('/api/v1/idare/merchants/' + id + '/stats'),
-      api('/api/v1/idare/merchants/' + id + '/redemptions'),
+      api('/api/v1/idare/merchants/' + encodeURIComponent(id) + '/stats'),
+      api('/api/v1/idare/merchants/' + encodeURIComponent(id) + '/redemptions'),
     ]);
     document.getElementById('modalTitle').textContent = name + ' — Onaylı Kodlar & İstatistik';
     const redRows = (red.items || []).map((r) =>
@@ -1825,9 +1853,12 @@ async function loadV4Modules() {
 
     document.getElementById('emgList').innerHTML = (emg.items || []).slice(0, 6).map((e) =>
       `<div class="item"><div><strong>${esc(e.title)}</strong><div class="muted">${esc(e.body)}</div></div>` +
-      (e.is_active ? `<button class="btn ghost" onclick="resolveEmergency('${e.id}')">Kapat</button>` : '<span class="pill">Kapandı</span>') +
+      (e.is_active ? `<button class="btn ghost" data-resolve-emg="${esc(e.id)}">Kapat</button>` : '<span class="pill">Kapandı</span>') +
       '</div>'
     ).join('') || '<div class="muted">Aktif acil duyuru yok.</div>';
+    document.querySelectorAll('#emgList [data-resolve-emg]').forEach((btn) => {
+      btn.addEventListener('click', () => resolveEmergency(btn.dataset.resolveEmg));
+    });
 
     await loadKykAiPool();
 

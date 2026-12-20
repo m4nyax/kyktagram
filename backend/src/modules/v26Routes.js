@@ -166,6 +166,9 @@ async function v26Routes(fastify) {
     deleteRowsIfTableExists(db, 'UPDATE moderation_queue SET author_id = NULL WHERE author_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'UPDATE moderation_queue SET reviewed_by = NULL WHERE reviewed_by = ?', [userId]);
     deleteRowsIfTableExists(db, 'UPDATE admin_audit_logs SET admin_id = NULL WHERE admin_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'DELETE FROM cargo_notifications WHERE recipient_user_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'DELETE FROM floor_messages WHERE user_id = ?', [userId]);
+    deleteRowsIfTableExists(db, 'UPDATE ai_question_pool SET user_id = NULL WHERE user_id = ?', [userId]);
     deleteRowsIfTableExists(db, 'DELETE FROM dm_threads WHERE user_a_id = ? OR user_b_id = ?', [userId, userId]);
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);
 

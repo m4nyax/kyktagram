@@ -47,6 +47,60 @@ function generateId(prefix = '') {
   return prefix ? `${prefix}_${raw.slice(0, 20)}` : raw;
 }
 
+// AES-256-GCM kimlik doğrulamalı dosya/yedek şifreleme (format: KTGENC1\0 + 16B salt + 12B iv + 16B tag + ciphertext)
+const ENC_MAGIC = Buffer.from('KTGENC1\0', 'ascii');
+
+function encryptBufferAesGcm(plainBuf, passphrase) {
+  if (!passphrase || String(passphrase).length < 16) {
+    throw new Error('Yedek şifreleme anahtarı en az 16 karakter olmalıdır.');
+  }
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const key = crypto.scryptSync(String(passphrase), salt, 32, SCRYPT_PARAMS);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plainBuf), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([ENC_MAGIC, salt, iv, tag, encrypted]);
+}
+
+function decryptBufferAesGcm(encBuf, passphrase) {
+  if (!Buffer.isBuffer(encBuf) || encBuf.length < ENC_MAGIC.length + 16 + 12 + 16) {
+    throw new Error('Geçersiz şifreli yedek dosyası.');
+  }
+  if (!encBuf.subarray(0, ENC_MAGIC.length).equals(ENC_MAGIC)) {
+    throw new Error('Tanınmayan şifreli dosya başlığı.');
+  }
+  let offset = ENC_MAGIC.length;
+  const salt = encBuf.subarray(offset, offset + 16); offset += 16;
+  const iv = encBuf.subarray(offset, offset + 12); offset += 12;
+  const tag = encBuf.subarray(offset, offset + 16); offset += 16;
+  const ciphertext = encBuf.subarray(offset);
+  const key = crypto.scryptSync(String(passphrase), salt, 32, SCRYPT_PARAMS);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+function signMediaPath(relPath, expUnixSec, secret) {
+  const clean = String(relPath || '').replace(/^\/+/, '');
+  return crypto
+    .createHmac('sha256', String(secret))
+    .update(`${clean}:${expUnixSec}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+function verifyMediaSignature(relPath, expUnixSec, sig, secret) {
+  const exp = Number(expUnixSec);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  if (!sig || typeof sig !== 'string') return false;
+  const expected = signMediaPath(relPath, exp, secret);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
@@ -54,4 +108,8 @@ module.exports = {
   randomCode,
   randomToken,
   generateId,
+  encryptBufferAesGcm,
+  decryptBufferAesGcm,
+  signMediaPath,
+  verifyMediaSignature,
 };

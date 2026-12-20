@@ -27,6 +27,13 @@ module.exports = {
     password: process.env.BOOTSTRAP_LAUNDRY_STAFF_PASSWORD || 'SalyaCamasir2026!',
   },
   qrHmacSecret: process.env.QR_HMAC_SECRET || process.env.JWT_ACCESS_SECRET || 'dev_kyktagram_qr_secret_change_in_prod',
+  mediaSignSecret: process.env.MEDIA_SIGN_SECRET || process.env.JWT_ACCESS_SECRET || 'dev_kyktagram_media_secret_change_in_prod',
+  requireSignedMedia: process.env.REQUIRE_SIGNED_MEDIA === 'true',
+  backupEncryptionKey: process.env.BACKUP_ENCRYPTION_KEY || '',
+  allowedCorsOrigins: (process.env.ALLOWED_CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   paths: {
     dataDir: DATA_DIR,
     dbPath: path.join(DATA_DIR, 'kyktagram.db'),
@@ -61,32 +68,43 @@ module.exports = {
   publicBaseUrl: process.env.PUBLIC_BASE_URL || 'http://127.0.0.1:3000',
 };
 
-// Üretim ortamında varsayılan geliştirici anahtarlarıyla başlama koruması (AUD-009)
+// Üretim ortamında varsayılan veya zayıf geliştirici anahtarlarıyla başlama koruması (v5.2.1 Fail-Closed)
 if (
   module.exports.nodeEnv === 'production' &&
   process.env.ALLOW_INSECURE_DEFAULTS !== 'true'
 ) {
+  const problems = [];
+  const isWeakSecret = (val) =>
+    !val ||
+    val.length < 32 ||
+    val.includes('dev_kyktagram') ||
+    val.includes('CHANGE_ME_');
+
+  if (isWeakSecret(module.exports.jwtAccessSecret)) {
+    problems.push('JWT_ACCESS_SECRET eksik, 32 karakterden kısa veya varsayılan değerde.');
+  }
+  if (isWeakSecret(module.exports.jwtRefreshSecret)) {
+    problems.push('JWT_REFRESH_SECRET eksik, 32 karakterden kısa veya varsayılan değerde.');
+  }
+  if (isWeakSecret(module.exports.qrHmacSecret)) {
+    problems.push('QR_HMAC_SECRET eksik, 32 karakterden kısa veya varsayılan değerde.');
+  }
   if (
-    module.exports.jwtAccessSecret.includes('dev_kyktagram') ||
-    module.exports.jwtRefreshSecret.includes('dev_kyktagram') ||
-    module.exports.qrHmacSecret.includes('dev_kyktagram')
+    module.exports.bootstrapAdmin.password === 'Degistir!Admin2026' ||
+    module.exports.bootstrapAdmin.password.includes('CHANGE_ME_')
   ) {
-    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan JWT/QR gizli anahtarı kullanılıyor! .env içinde JWT_ACCESS_SECRET, JWT_REFRESH_SECRET ve QR_HMAC_SECRET tanımlayın.');
+    problems.push('BOOTSTRAP_ADMIN_PASSWORD varsayılan değerde.');
   }
-  if (module.exports.bootstrapLaundryStaff.password === 'SalyaCamasir2026!') {
-    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan çamaşırhane görevli şifresi kullanılıyor! .env içinde BOOTSTRAP_LAUNDRY_STAFF_PASSWORD tanımlayın.');
+  if (
+    module.exports.bootstrapLaundryStaff.password === 'SalyaCamasir2026!' ||
+    module.exports.bootstrapLaundryStaff.password.includes('CHANGE_ME_')
+  ) {
+    problems.push('BOOTSTRAP_LAUNDRY_STAFF_PASSWORD varsayılan değerde.');
   }
-  if (module.exports.bootstrapAdmin.password === 'Degistir!Admin2026') {
-    console.warn('[GÜVENLİK UYARISI] Üretim ortamında varsayılan Süper Admin şifresi kullanılıyor! .env içinde BOOTSTRAP_ADMIN_PASSWORD tanımlayın.');
-  }
-  if (process.env.STRICT_PROD_SECRETS === 'true') {
-    const insecure =
-      module.exports.jwtAccessSecret.includes('dev_kyktagram') ||
-      module.exports.jwtRefreshSecret.includes('dev_kyktagram') ||
-      module.exports.bootstrapAdmin.password === 'Degistir!Admin2026' ||
-      module.exports.bootstrapLaundryStaff.password === 'SalyaCamasir2026!';
-    if (insecure) {
-      throw new Error('STRICT_PROD_SECRETS=true iken varsayılan geliştirici sırları ile üretim başlatılamaz.');
-    }
+  if (problems.length > 0) {
+    throw new Error(
+      `[GÜVENLİK ENGELİ] Üretim ortamı güvensiz anahtarlarla başlatılamaz:\n- ${problems.join('\n- ')}\n` +
+      'Çözüm: backend/.env dosyasında güçlü rastgele anahtarlar tanımlayın (veya yalnızca geçici geçiş için ALLOW_INSECURE_DEFAULTS=true kullanın).'
+    );
   }
 }

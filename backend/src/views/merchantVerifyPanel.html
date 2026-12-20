@@ -86,7 +86,7 @@
     #qrVideoWrap { margin-top: 12px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: #000; }
     video { width: 100%; display: block; max-height: 260px; object-fit: cover; }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
 </head>
 <body>
   <div class="wrap">
@@ -213,6 +213,14 @@
       document.getElementById('btnLogout').classList.add('hidden');
       document.getElementById('loginCard').classList.remove('hidden');
     }
+
+    let _idleTimer = null;
+    function resetIdleTimeout() {
+      if (_idleTimer) clearTimeout(_idleTimer);
+      if (!getToken()) return;
+      _idleTimer = setTimeout(() => { if (getToken()) logout(); }, 30 * 60 * 1000);
+    }
+    ['click', 'keydown', 'pointerdown', 'touchstart'].forEach((ev) => window.addEventListener(ev, resetIdleTimeout, { passive: true }));
 
     async function verifyCoupon(forcedValue) {
       const input = document.getElementById('codeInput');

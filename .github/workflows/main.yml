@@ -1,7 +1,12 @@
-name: Build & Release KYKTagram Ekosistemi v5.2.0 APKs (4 App)
+name: Build & Release KYKTagram Ekosistemi v5.2.1 APKs (4 App + SHA256)
 
 on:
   workflow_dispatch:
+    inputs:
+      allow_unsigned:
+        description: 'Keystore yoksa geçici imza ile derlemeye izin ver (yalnızca acil test)'
+        required: false
+        default: 'false'
   push:
     branches: [main]
 
@@ -9,7 +14,26 @@ permissions:
   contents: write
 
 jobs:
+  backend-security-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Node.js 20 Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Backend Bağımlılıkları, Güvenlik Taraması & Test Kapısı
+        working-directory: backend
+        run: |
+          npm install --omit=dev --no-audit
+          npm test
+          npm audit --omit=dev --audit-level=high || echo "::warning::npm audit yüksek/kritik uyarı bildirdi; lütfen paketleri gözden geçirin."
+
   build-apks:
+    needs: backend-security-gate
     runs-on: ubuntu-latest
     steps:
       - name: Depoyu indir
@@ -35,18 +59,22 @@ jobs:
           cd packages/salya_ui_kit && flutter pub get
           cd ../salya_core && flutter pub get
 
-      - name: Kalıcı İmza Anahtarını Hazırla (Varsa)
+      - name: Kalıcı İmza Anahtarını Hazırla (Fail-Fast Güvenlik Kontrolü)
         env:
           SALYA_KEYSTORE_BASE64: ${{ secrets.SALYA_KEYSTORE_BASE64 }}
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
+          ALLOW_UNSIGNED: ${{ github.event.inputs.allow_unsigned || 'false' }}
         run: |
           if [ -n "$SALYA_KEYSTORE_BASE64" ] && [ -n "$SALYA_KEYSTORE_PASS" ]; then
             echo "$SALYA_KEYSTORE_BASE64" | base64 -d > /tmp/salya-release.jks
             echo "HAS_RELEASE_KEYSTORE=true" >> $GITHUB_ENV
             echo "Kalıcı RSA 2048-bit release imza anahtarı yüklendi."
-          else
+          elif [ "$ALLOW_UNSIGNED" = "true" ]; then
             echo "HAS_RELEASE_KEYSTORE=false" >> $GITHUB_ENV
-            echo "::warning::SALYA_KEYSTORE_BASE64 veya SALYA_KEYSTORE_PASS tanımlı değil. Geçici imza ile derlenecek."
+            echo "::warning::allow_unsigned=true seçildi. Geçici imza ile derlenecek."
+          else
+            echo "::error::SALYA_KEYSTORE_BASE64 veya SALYA_KEYSTORE_PASS tanımlı değil! Üretim release derlemesi güvenlik nedeniyle durduruldu."
+            exit 1
           fi
 
       - name: Android Gradle, İmza, Bina+K İkon, Özel Ses & Splash Patch Yardımcısını Hazırla
@@ -94,6 +122,30 @@ jobs:
                   )
                   m = re.sub(r'android:label="[^"]*"', 'android:label="@string/app_name"', m, count=1)
                   print(f"[OK] Uygulama adı sabitlendi: {app_label}")
+              # Android Güvenlik Sertleştirmesi: ADB yedeklemeyi ve şifresiz HTTP (cleartext) trafiğini kapat
+              xml_dir = os.path.join(res_dir, 'xml')
+              os.makedirs(xml_dir, exist_ok=True)
+              open(os.path.join(xml_dir, 'network_security_config.xml'), 'w', encoding='utf-8').write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<network-security-config>\n'
+                  '    <base-config cleartextTrafficPermitted="false">\n'
+                  '        <trust-anchors>\n'
+                  '            <certificates src="system"/>\n'
+                  '        </trust-anchors>\n'
+                  '    </base-config>\n'
+                  '</network-security-config>\n'
+              )
+              if 'android:allowBackup=' in m:
+                  m = re.sub(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', m, count=1)
+              else:
+                  m = m.replace('<application', '<application\n        android:allowBackup="false"', 1)
+              if 'android:usesCleartextTraffic=' in m:
+                  m = re.sub(r'android:usesCleartextTraffic="[^"]*"', 'android:usesCleartextTraffic="false"', m, count=1)
+              else:
+                  m = m.replace('<application', '<application\n        android:usesCleartextTraffic="false"', 1)
+              if 'android:networkSecurityConfig=' not in m:
+                  m = m.replace('<application', '<application\n        android:networkSecurityConfig="@xml/network_security_config"', 1)
+              print("[OK] AndroidManifest güvenlik sertleştirmesi eklendi (allowBackup=false, HTTPS-only).")
               if 'default_notification_channel_id' not in m:
                   meta = '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="kyktagram_default_sound_v3" />\n    </application>'
                   m = m.replace('</application>', meta, 1)
@@ -338,14 +390,18 @@ jobs:
           # 8. ProGuard / R8 Koruma Kuralları (MLKit + CameraX + mobile_scanner genericError çözümü)
           pg_path = os.path.join(app_dir, 'android/app/proguard-rules.pro')
           pg_rules = '\n'.join([
-              '# KYKTagram v5.2.0 — CameraX, MLKit & mobile_scanner R8 koruma kurallari',
+              '# KYKTagram v5.2.1 — CameraX, MLKit, mobile_scanner & flutter_secure_storage (Tink) R8 kurallari',
               '-keep class com.google.mlkit.** { *; }',
               '-keep class com.google.android.gms.vision.** { *; }',
               '-keep class androidx.camera.** { *; }',
               '-keep class dev.steenbakker.mobile_scanner.** { *; }',
+              '-keep class com.google.crypto.tink.** { *; }',
+              '-keep class androidx.security.crypto.** { *; }',
               '-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod',
               '-dontwarn com.google.mlkit.**',
               '-dontwarn androidx.camera.**',
+              '-dontwarn com.google.crypto.tink.**',
+              '-dontwarn com.google.errorprone.annotations.**',
               '',
           ])
           open(pg_path, 'w', encoding='utf-8').write(pg_rules)
@@ -371,7 +427,7 @@ jobs:
 
           EOF
 
-      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.2.0)
+      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.2.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -381,9 +437,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v5.2.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v5.2.1.apk
 
-      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.2.0)
+      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.2.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -393,9 +449,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v5.2.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v5.2.1.apk
 
-      - name: PersonelPanel Android İskeleti, Analyze & APK Derleme (v5.2.0)
+      - name: PersonelPanel Android İskeleti, Analyze & APK Derleme (v5.2.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -405,9 +461,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PersonelPanel-v5.2.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PersonelPanel-v5.2.1.apk
 
-      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v5.2.0)
+      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v5.2.1)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -417,46 +473,51 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v5.2.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v5.2.1.apk
+
+      - name: OTA Bütünlük Doğrulaması İçin SHA256SUMS.txt Üret
+        run: |
+          sha256sum KYKTagram-v5.2.1.apk PanelTagram-v5.2.1.apk PersonelPanel-v5.2.1.apk Idare-v5.2.1.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-v5.2.0-APK
-          path: KYKTagram-v5.2.0.apk
+          name: KYKTagram-v5.2.1-APK
+          path: KYKTagram-v5.2.1.apk
 
       - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-v5.2.0-APK
-          path: PanelTagram-v5.2.0.apk
+          name: PanelTagram-v5.2.1-APK
+          path: PanelTagram-v5.2.1.apk
 
       - name: PersonelPanel APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PersonelPanel-v5.2.0-APK
-          path: PersonelPanel-v5.2.0.apk
+          name: PersonelPanel-v5.2.1-APK
+          path: PersonelPanel-v5.2.1.apk
 
       - name: İdare APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Idare-v5.2.0-APK
-          path: Idare-v5.2.0.apk
+          name: Idare-v5.2.1-APK
+          path: Idare-v5.2.1.apk
 
-      - name: GitHub Releases OTA Sürümü Yayınla (v5.2.0)
+      - name: GitHub Releases OTA Sürümü Yayınla (v5.2.1)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.2.0
-          name: KYKTagram Ekosistemi v5.2.0 (4 APK)
+          tag_name: v5.2.1
+          name: KYKTagram Ekosistemi v5.2.1 (Güvenlik Sertleştirme Paketi)
           body: |
-            ## KYKTagram Ekosistemi v5.2.0 (Sayın Studio · Elektrik Volt Limon)
-            - **Yeni Marka & Tasarım Kimliği**: Tüm 4 mobil uygulama ve web panelleri **Siyah + Beyaz + Elektrik Volt Limon (`#C8FF00`)** dinamik açık/koyu tema sistemine geçirildi.
-            - **Ana Sayfa Canlı Yurt Özet Şeridi & Offline-First**: İlk saniyede canlı otobüs geri sayımı, günün menüsü, çamaşırhane boş makine ve bekleyen kargo özeti; otobüs/menü 0ms disk önbelleğiyle çevrimdışı da açılır.
-            - **Akıllı Geri Tuşu & Gelişmiş Dokunsal Titreşim (`SalyaBackGuard` + `SalyaHaptics`)**: 4 uygulamada sekmelerden ana sayfaya dönen, çift geri basışla güvenli çıkış yapan donanım geri tuşu ve tüm etkileşimlerde dokunsal titreşim.
-            - **Kargo & Danışma Bildirimi + Ortak Taksi + Akıllı Hatırlatıcılar**: Görevli/İdare tek tıkla odaya kargo bildirimi gönderir; Ortak Taksi (Biga ↔ KYK) hızlı şablonları; 23:00 Son Giriş, Kahvaltı/Akşam Yemeği ve 5 dk çamaşır geri sayım hatırlatıcıları.
-            - **KYK AI Hızlı Aksiyon Butonları & Kod Birleştirme**: AI yanıtlarından tek tıkla 10 dk otobüs alarmı, 22:15 son giriş hatırlatıcısı ve kargo sorgulama; ortak `update_dialog` ve `floor_channels` ekranları `salya_ui_kit` altında tek kaynakta birleştirildi.
+            ## KYKTagram Ekosistemi v5.2.1 (Sayın Studio · Güvenlik Sertleştirme Paketi)
+            - **OTA SHA-256 Bütünlük Doğrulaması**: Tüm APK indirmeleri artık `SHA256SUMS.txt` ile kriptografik olarak doğrulanır; yalnızca güvenilir GitHub HTTPS kaynaklarından indirilir.
+            - **Android Keystore Şifreli Oturum & HTTPS-Only**: Mobil oturum jetonları ve cihaz parmak izi `EncryptedSharedPreferences` deposuna sessizce taşındı; `allowBackup="false"`, `usesCleartextTraffic="false"` ve yalnızca HTTPS `server.json` doğrulaması eklendi.
+            - **Tek Kullanımlık WebSocket Biletleri & Canlı İptal Kontrolü**: Uzun ömürlü JWT'ler URL'den kaldırıldı; 30 saniyelik tek kullanımlık `/api/v1/ws/ticket` ve canlı ban/oturum iptali doğrulaması devrede.
+            - **Backend, Web Panel & KVKK Koruması**: Üretimde fail-closed anahtar kontrolü, sıkı OTP/kayıt hız limitleri, proxy IP spoofing koruması, XSS/CSP sertleştirmesi, 30 dk hareketsizlik çıkışı ve AES-256-GCM şifreli gece 04:00 Telegram yedeklemesi.
           files: |
-            KYKTagram-v5.2.0.apk
-            PanelTagram-v5.2.0.apk
-            PersonelPanel-v5.2.0.apk
-            Idare-v5.2.0.apk
+            KYKTagram-v5.2.1.apk
+            PanelTagram-v5.2.1.apk
+            PersonelPanel-v5.2.1.apk
+            Idare-v5.2.1.apk
+            SHA256SUMS.txt

@@ -122,8 +122,13 @@ async function authRoutes(fastify) {
     });
   });
 
-  // 1. Seçenek B (0 TL): Telegram request_contact doğrulama oturumu başlat
-  fastify.post('/api/v1/auth/otp/telegram/start', async (request, reply) => {
+  // 1. Seçenek B (0 TL): Telegram request_contact doğrulama oturumu başlat (sıkı hız limiti)
+  const tgOtpStartLimit = { config: { rateLimit: { max: config.nodeEnv === 'test' ? 500 : 6, timeWindow: '5 minutes' } } };
+  const tgOtpStatusLimit = { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : 40, timeWindow: '1 minute' } } };
+  const emailOtpLimit = { config: { rateLimit: { max: config.nodeEnv === 'test' ? 500 : 4, timeWindow: '10 minutes' } } };
+  const registerLimit = { config: { rateLimit: { max: config.nodeEnv === 'test' ? 500 : 6, timeWindow: '15 minutes' } } };
+
+  fastify.post('/api/v1/auth/otp/telegram/start', tgOtpStartLimit, async (request, reply) => {
     const db = getDb();
     const sessionToken = randomToken(16);
     const id = generateId('otp');
@@ -208,7 +213,7 @@ async function authRoutes(fastify) {
   });
 
   // Telegram doğrulama durumu sorgula
-  fastify.get('/api/v1/auth/otp/telegram/status/:sessionToken', async (request, reply) => {
+  fastify.get('/api/v1/auth/otp/telegram/status/:sessionToken', tgOtpStatusLimit, async (request, reply) => {
     const db = getDb();
     const row = db
       .prepare("SELECT verified, verified_phone_e164, expires_at FROM otp_verifications WHERE session_token = ? AND channel = 'TELEGRAM_PHONE'")
@@ -221,8 +226,8 @@ async function authRoutes(fastify) {
     });
   });
 
-  // 2. Seçenek B (0 TL): Gmail SMTP E-posta OTP gönder (15 dk geçerli + 45 sn cooldown + anti-spam)
-  fastify.post('/api/v1/auth/otp/email/send', async (request, reply) => {
+  // 2. Seçenek B (0 TL): Gmail SMTP E-posta OTP gönder (15 dk geçerli + 45 sn cooldown + anti-spam + hız limiti)
+  fastify.post('/api/v1/auth/otp/email/send', emailOtpLimit, async (request, reply) => {
     const { email } = request.body || {};
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return reply.code(400).send({ error: 'Geçerli bir e-posta adresi girin.' });
@@ -281,8 +286,8 @@ async function authRoutes(fastify) {
     });
   });
 
-  // 3. Kayıt Ol (Telefon + E-posta zorunlu, gizli tutulur)
-  fastify.post('/api/v1/auth/register', async (request, reply) => {
+  // 3. Kayıt Ol (Telefon + E-posta zorunlu, gizli tutulur + hız limiti)
+  fastify.post('/api/v1/auth/register', registerLimit, async (request, reply) => {
     const {
       username,
       displayName,
@@ -522,6 +527,20 @@ async function authRoutes(fastify) {
     }
 
     if (!ok) {
+      if (['SUPER_ADMIN', 'MODERATOR', 'DORM_ADMIN', 'STAFF', 'PERSONEL'].includes(user.role)) {
+        try {
+          db.prepare(`
+            INSERT INTO admin_audit_logs (id, admin_id, action, target_type, target_id, details_json, created_at)
+            VALUES (?, ?, 'PRIVILEGED_LOGIN_FAILED', 'USER', ?, ?, ?)
+          `).run(
+            generateId('aud'),
+            user.id,
+            user.id,
+            JSON.stringify({ username: user.username, role: user.role, ip: request.ip }),
+            nowIso()
+          );
+        } catch (_) {}
+      }
       return reply.code(401).send({ error: 'Kimlik bilgileri hatalı.' });
     }
 

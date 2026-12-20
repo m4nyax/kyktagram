@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'secure_store.dart';
 import 'updater.dart';
 
 class SalyaApiException implements Exception {
@@ -42,19 +43,27 @@ class SalyaApiClient {
     return lower.contains('api.trycloudflare.com') || lower.contains('.trycloudflare.com');
   }
 
+  static bool _isTrustedDiscoveredUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
+    final host = uri.host.toLowerCase();
+    if (host == 'api.trycloudflare.com') return false;
+    return host == 'kyktagram.duckdns.org' || host.endsWith('.trycloudflare.com');
+  }
+
   bool get isAuthenticated => accessToken != null && accessToken!.isNotEmpty;
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_kBaseUrlKey);
-    if (saved == null || saved.trim().isEmpty || _isInvalidLegacyUrl(saved)) {
+    if (saved == null || saved.trim().isEmpty || _isInvalidLegacyUrl(saved) || !saved.startsWith('https://')) {
       baseUrl = permanentDefaultUrl;
       await prefs.setString(_kBaseUrlKey, permanentDefaultUrl);
     } else {
       baseUrl = saved;
     }
-    accessToken = prefs.getString(_kAccessTokenKey);
-    refreshToken = prefs.getString(_kRefreshTokenKey);
+    accessToken = await SalyaSecureStore.read(_kAccessTokenKey, legacyPrefsKey: _kAccessTokenKey);
+    refreshToken = await SalyaSecureStore.read(_kRefreshTokenKey, legacyPrefsKey: _kRefreshTokenKey);
     final rawUser = prefs.getString(_kUserJsonKey);
     if (rawUser != null && rawUser.isNotEmpty) {
       try {
@@ -78,9 +87,7 @@ class SalyaApiClient {
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
         final raw = (data['api_base_url'] as String?) ?? (data['apiBaseUrl'] as String?);
         final found = raw?.trim().replaceAll(RegExp(r'/$'), '');
-        if (found != null &&
-            (found.startsWith('https://') || found.startsWith('http://')) &&
-            !found.toLowerCase().contains('api.trycloudflare.com')) {
+        if (found != null && _isTrustedDiscoveredUrl(found)) {
           if (apply) {
             await setBaseUrl(found);
           }
@@ -105,11 +112,13 @@ class SalyaApiClient {
     accessToken = token;
     currentUser = user;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kAccessTokenKey, token);
+    await SalyaSecureStore.write(_kAccessTokenKey, token);
+    await prefs.remove(_kAccessTokenKey);
     await prefs.setString(_kUserJsonKey, jsonEncode(user));
     if (refreshToken != null && refreshToken.isNotEmpty) {
       this.refreshToken = refreshToken;
-      await prefs.setString(_kRefreshTokenKey, refreshToken);
+      await SalyaSecureStore.write(_kRefreshTokenKey, refreshToken);
+      await prefs.remove(_kRefreshTokenKey);
     }
   }
 
@@ -124,8 +133,8 @@ class SalyaApiClient {
     refreshToken = null;
     currentUser = null;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kAccessTokenKey);
-    await prefs.remove(_kRefreshTokenKey);
+    await SalyaSecureStore.delete(_kAccessTokenKey, legacyPrefsKey: _kAccessTokenKey);
+    await SalyaSecureStore.delete(_kRefreshTokenKey, legacyPrefsKey: _kRefreshTokenKey);
     await prefs.remove(_kUserJsonKey);
   }
 
@@ -145,12 +154,34 @@ class SalyaApiClient {
     return '$baseUrl$path';
   }
 
-  String resolveWsUrl(String path) {
+  String resolveWsBareUrl(String path) {
     final wsBase = baseUrl.startsWith('https://')
         ? baseUrl.replaceFirst('https://', 'wss://')
         : baseUrl.replaceFirst('http://', 'ws://');
+    return '$wsBase$path';
+  }
+
+  String resolveWsTicketUrl(String path, String ticket) {
+    final bare = resolveWsBareUrl(path);
     final sep = path.contains('?') ? '&' : '?';
-    return '$wsBase$path${sep}token=${Uri.encodeQueryComponent(accessToken ?? '')}';
+    return '$bare${sep}ticket=${Uri.encodeQueryComponent(ticket)}';
+  }
+
+  Future<String?> fetchWsTicket() async {
+    if (accessToken == null || accessToken!.isEmpty) return null;
+    try {
+      final res = await post('/api/v1/ws/ticket', {});
+      final t = (res['ticket'] as String?)?.trim();
+      return (t != null && t.isNotEmpty) ? t : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String resolveWsUrl(String path) {
+    final bare = resolveWsBareUrl(path);
+    final sep = path.contains('?') ? '&' : '?';
+    return '$bare${sep}token=${Uri.encodeQueryComponent(accessToken ?? '')}';
   }
 
   Map<String, String> _headers({bool json = true}) {
@@ -190,11 +221,10 @@ class SalyaApiClient {
             final newRefresh = (data['refreshToken'] as String?)?.trim();
             if (newAccess != null && newAccess.isNotEmpty) {
               accessToken = newAccess;
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setString(_kAccessTokenKey, newAccess);
+              await SalyaSecureStore.write(_kAccessTokenKey, newAccess);
               if (newRefresh != null && newRefresh.isNotEmpty) {
                 refreshToken = newRefresh;
-                await prefs.setString(_kRefreshTokenKey, newRefresh);
+                await SalyaSecureStore.write(_kRefreshTokenKey, newRefresh);
               }
               return true;
             }

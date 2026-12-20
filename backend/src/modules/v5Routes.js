@@ -976,6 +976,19 @@ async function v5Routes(fastify) {
       createdIds.push(cid);
     }
 
+    try {
+      db.prepare(`
+        INSERT INTO admin_audit_logs (id, admin_id, action, target_type, target_id, details_json, created_at)
+        VALUES (?, ?, 'CARGO_NOTIFY', 'CARGO', ?, ?, ?)
+      `).run(
+        generateId('aud'),
+        request.user.id,
+        createdIds[0] || roomNo || username,
+        JSON.stringify({ roomNo, carrier, count: createdIds.length, notifiedUsers: targets.length }),
+        now
+      );
+    } catch (_) {}
+
     emitToStaff({ type: 'CARGO_UPDATED' });
     return reply.send({ ok: true, count: createdIds.length, notifiedUsers: targets.length, ids: createdIds });
   });
@@ -986,6 +999,18 @@ async function v5Routes(fastify) {
     if (!row) return reply.code(404).send({ error: 'Kargo kaydı bulunamadı.' });
     const now = nowIso();
     db.prepare("UPDATE cargo_notifications SET status = 'DELIVERED', delivered_at = ? WHERE id = ?").run(now, row.id);
+    try {
+      db.prepare(`
+        INSERT INTO admin_audit_logs (id, admin_id, action, target_type, target_id, details_json, created_at)
+        VALUES (?, ?, 'CARGO_DELIVERED', 'CARGO', ?, ?, ?)
+      `).run(
+        generateId('aud'),
+        request.user.id,
+        row.id,
+        JSON.stringify({ roomNo: row.room_no, carrier: row.carrier }),
+        now
+      );
+    } catch (_) {}
     if (row.recipient_user_id) {
       try {
         await notifyUser(db, {

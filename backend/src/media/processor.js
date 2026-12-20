@@ -27,6 +27,45 @@ function detectExt(buf) {
   return 'jpg';
 }
 
+// Sharp yüklü olmadığında dahi JPEG fotoğraflardan GPS/EXIF/XMP/yorum meta verilerini temizler
+function stripJpegMetadata(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) {
+    return buf;
+  }
+  const chunks = [buf.subarray(0, 2)]; // SOI
+  let offset = 2;
+  while (offset + 4 <= buf.length) {
+    if (buf[offset] !== 0xff) {
+      chunks.push(buf.subarray(offset));
+      break;
+    }
+    const marker = buf[offset + 1];
+    // SOS (0xDA) -> kalan tüm piksel akışını koru
+    if (marker === 0xda) {
+      chunks.push(buf.subarray(offset));
+      break;
+    }
+    // EOI (0xD9) veya uzunluksuz işaretçiler
+    if (marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+      chunks.push(buf.subarray(offset, offset + 2));
+      offset += 2;
+      continue;
+    }
+    const segLen = buf.readUInt16BE(offset + 2);
+    if (segLen < 2 || offset + 2 + segLen > buf.length) {
+      chunks.push(buf.subarray(offset));
+      break;
+    }
+    // APP1..APP15 (0xE1..0xEF: EXIF/GPS/XMP/IPTC) ve COM (0xFE) bloklarını soy; APP0 (JFIF) koru
+    const isSensitiveMeta = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
+    if (!isSensitiveMeta) {
+      chunks.push(buf.subarray(offset, offset + 2 + segLen));
+    }
+    offset += 2 + segLen;
+  }
+  return Buffer.concat(chunks);
+}
+
 function getDirectorySizeBytes(dirPath) {
   if (!fs.existsSync(dirPath)) return 0;
   let total = 0;
@@ -95,16 +134,17 @@ async function processAndSaveImage({ buffer, category = 'posts', db, maxDimOverr
 
   if (!sharp) {
     const ext = detectExt(buffer);
+    const cleaned = ext === 'jpg' ? stripJpegMetadata(buffer) : buffer;
     const mainFile = `${id}.${ext}`;
     const mainPath = path.join(subDir, mainFile);
-    fs.writeFileSync(mainPath, buffer);
+    fs.writeFileSync(mainPath, cleaned);
     return {
       id,
       filePath: mainPath,
       thumbPath: mainPath,
       url: `/media/${category}/${mainFile}`,
       thumbUrl: `/media/${category}/${mainFile}`,
-      sizeBytes: buffer.length,
+      sizeBytes: cleaned.length,
       nsfwResult: { action: 'ALLOW', riskScore: 0, reasons: [] },
     };
   }

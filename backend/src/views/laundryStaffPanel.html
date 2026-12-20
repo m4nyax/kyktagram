@@ -130,7 +130,7 @@
     .topbar { padding: 10px 14px; }
   }
 </style>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
 </head>
 <body>
 
@@ -442,12 +442,24 @@ function enterApp(staff) {
   refreshAll();
 }
 
-function connectWs() {
+async function connectWs() {
   if (!token) return;
   if (ws) { try { ws.close(); } catch (_) {} }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}/ws/realtime?token=${encodeURIComponent(token)}`);
+  let wsUrl = `${proto}//${location.host}/ws/realtime`;
+  let useHandshakeAuth = true;
+  try {
+    const tk = await api('/api/v1/ws/ticket', { method: 'POST', body: '{}' });
+    if (tk && tk.ticket) {
+      wsUrl = `${proto}//${location.host}/ws/realtime?ticket=${encodeURIComponent(tk.ticket)}`;
+      useHandshakeAuth = false;
+    }
+  } catch (_) {}
+  ws = new WebSocket(wsUrl);
   ws.onopen = () => {
+    if (useHandshakeAuth && token) {
+      try { ws.send(JSON.stringify({ type: 'AUTH', token })); } catch (_) {}
+    }
     document.getElementById('wsDot').classList.add('on');
     document.getElementById('wsText').textContent = 'Canlı Bağlı';
   };
@@ -463,6 +475,19 @@ function connectWs() {
     } catch (_) {}
   };
 }
+
+let _idleTimer = null;
+function resetIdleTimeout() {
+  if (_idleTimer) clearTimeout(_idleTimer);
+  if (!token) return;
+  _idleTimer = setTimeout(() => {
+    if (token) {
+      logout();
+      toast('Güvenlik nedeniyle 30 dakika hareketsizlik sonrası oturum kapatıldı.');
+    }
+  }, 30 * 60 * 1000);
+}
+['click', 'keydown', 'pointerdown', 'touchstart'].forEach((ev) => window.addEventListener(ev, resetIdleTimeout, { passive: true }));
 
 const TAB_TITLES = {
   checkin: 'QR / Onay Kodu Doğrulama',

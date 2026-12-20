@@ -24,6 +24,7 @@ const { pushLog } = require('./services/logBuffer');
 const { syncCanakkaleMenus } = require('./services/menuScraper');
 const { notifyUser } = require('./services/fcm');
 const { getTurkeyDateKey, nowIso } = require('./utils/time');
+const { randomToken, verifyMediaSignature } = require('./utils/crypto');
 const authRoutes = require('./modules/authRoutes');
 const { socialRoutes } = require('./modules/socialRoutes');
 const campusRoutes = require('./modules/campusRoutes');
@@ -39,14 +40,134 @@ const LAUNDRY_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'laundr
 const DORM_MGMT_PANEL_HTML = fs.readFileSync(path.join(__dirname, 'views', 'dormManagementPanel.html'), 'utf8');
 const MERCHANT_VERIFY_HTML = fs.readFileSync(path.join(__dirname, 'views', 'merchantVerifyPanel.html'), 'utf8');
 
+// Tek kullanımlık 30 sn WebSocket bilet havuzu (URL'de uzun ömürlü JWT taşımayı önler)
+const wsTickets = new Map();
+const WS_TICKET_TTL_MS = 30 * 1000;
+const WS_TICKET_MAX = 2000;
+
+function pruneWsTickets() {
+  const now = Date.now();
+  for (const [k, v] of wsTickets.entries()) {
+    if (v.expiresAt <= now) wsTickets.delete(k);
+  }
+}
+
+function issueWsTicket(identity) {
+  pruneWsTickets();
+  if (wsTickets.size >= WS_TICKET_MAX) {
+    const firstKey = wsTickets.keys().next().value;
+    if (firstKey) wsTickets.delete(firstKey);
+  }
+  const ticket = randomToken(24);
+  wsTickets.set(ticket, { ...identity, expiresAt: Date.now() + WS_TICKET_TTL_MS });
+  return ticket;
+}
+
+function consumeWsTicket(ticket) {
+  if (!ticket || typeof ticket !== 'string') return null;
+  const entry = wsTickets.get(ticket);
+  if (!entry) return null;
+  wsTickets.delete(ticket);
+  if (entry.expiresAt <= Date.now()) return null;
+  return entry;
+}
+
+function verifyWsJwtAndSession(token) {
+  if (!token || typeof token !== 'string') return null;
+  const payload = jwt.verify(token, config.jwtAccessSecret);
+  const tokType = payload.typ || payload.type;
+  const db = getDb();
+
+  if (tokType === 'LAUNDRY_STAFF') {
+    try {
+      const s = db.prepare('SELECT id, is_active FROM laundry_staff WHERE id = ?').get(payload.sub);
+      if (s && s.is_active === 0) return null;
+    } catch (_) {}
+    return { userId: payload.sub, role: 'LAUNDRY_STAFF' };
+  }
+  if (tokType === 'DORM_ADMIN') {
+    try {
+      const a = db.prepare('SELECT id, is_active FROM dorm_admins WHERE id = ?').get(payload.sub);
+      if (a && a.is_active === 0) return null;
+    } catch (_) {}
+    return { userId: payload.sub, role: 'DORM_ADMIN' };
+  }
+  if (tokType === 'PERSONEL') {
+    const u = db.prepare('SELECT id, status FROM users WHERE id = ?').get(payload.sub);
+    if (!u || u.status !== 'ACTIVE') return null;
+    return { userId: payload.sub, role: payload.staffRole || 'PERSONEL' };
+  }
+
+  // Öğrenci / Yönetici oturumu: revoked session ve ban/askı kontrolü
+  if (payload.sid) {
+    const sess = db
+      .prepare('SELECT revoked, expires_at FROM user_sessions WHERE id = ? AND user_id = ?')
+      .get(payload.sid, payload.sub);
+    if (!sess || sess.revoked === 1 || sess.expires_at < nowIso()) return null;
+  }
+  const u = db.prepare('SELECT id, role, status FROM users WHERE id = ?').get(payload.sub);
+  if (!u || u.status !== 'ACTIVE') return null;
+  return { userId: u.id, role: u.role || 'STUDENT' };
+}
+
 function handleRealtimeSocket(socket, req) {
+  const finishAuth = (identity) => {
+    registerSocket({ userId: identity.userId, role: identity.role, socket });
+    socket.send(JSON.stringify({ type: 'CONNECTED', userId: identity.userId, role: identity.role, serverTime: nowIso() }));
+  };
+
   try {
-    const token = (req.query && req.query.token) || '';
-    const payload = jwt.verify(token, config.jwtAccessSecret);
-    const tokType = payload.typ || payload.type;
-    const role = tokType === 'LAUNDRY_STAFF' ? 'LAUNDRY_STAFF' : (tokType === 'DORM_ADMIN' ? 'DORM_ADMIN' : (tokType === 'PERSONEL' ? (payload.staffRole || 'PERSONEL') : (payload.role || 'STUDENT')));
-    registerSocket({ userId: payload.sub, role, socket });
-    socket.send(JSON.stringify({ type: 'CONNECTED', userId: payload.sub, role, serverTime: nowIso() }));
+    // 1. Önerilen yol: Tek kullanımlık 30 sn bilet (?ticket=...)
+    const ticket = (req.query && req.query.ticket) || '';
+    if (ticket) {
+      const identity = consumeWsTicket(ticket);
+      if (!identity) {
+        socket.close(1008, 'Geçersiz veya süresi dolmuş bilet');
+        return;
+      }
+      finishAuth(identity);
+      return;
+    }
+
+    // 2. Geriye dönük uyumluluk (?token=...) — canlı oturum/ban kontrolüyle
+    const legacyToken = (req.query && req.query.token) || '';
+    if (legacyToken) {
+      const identity = verifyWsJwtAndSession(legacyToken);
+      if (!identity) {
+        socket.close(1008, 'Yetkisiz');
+        return;
+      }
+      finishAuth(identity);
+      return;
+    }
+
+    // 3. İlk mesajda kimlik doğrulama ({ type: 'AUTH', token }) — 5 sn zaman aşımı
+    let authed = false;
+    const authTimer = setTimeout(() => {
+      if (!authed) {
+        try { socket.close(1008, 'Kimlik doğrulama zaman aşımı'); } catch (_) {}
+      }
+    }, 5000);
+
+    const onFirstMsg = (raw) => {
+      if (authed) return;
+      clearTimeout(authTimer);
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg && msg.type === 'AUTH' && typeof msg.token === 'string') {
+          const identity = verifyWsJwtAndSession(msg.token);
+          if (identity) {
+            authed = true;
+            socket.off('message', onFirstMsg);
+            finishAuth(identity);
+            return;
+          }
+        }
+      } catch (_) {}
+      try { socket.close(1008, 'Yetkisiz'); } catch (_) {}
+    };
+    socket.on('message', onFirstMsg);
+    socket.on('close', () => clearTimeout(authTimer));
   } catch {
     socket.close(1008, 'Yetkisiz');
   }
@@ -58,7 +179,8 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 
   const fastify = Fastify({
     logger,
-    trustProxy: true,
+    // Yalnızca yerel ters vekil (cloudflared / nginx loopback) X-Forwarded-For başlığına güven (IP spoofing koruması)
+    trustProxy: ['127.0.0.1', '::1', '::ffff:127.0.0.1'],
     bodyLimit: 10 * 1024 * 1024,
   });
 
@@ -71,8 +193,9 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
         const exactAllowed = new Set([
           'https://kyktagram.duckdns.org',
           'https://m4nyax.github.io',
+          ...(config.allowedCorsOrigins || []),
         ]);
-        if (exactAllowed.has(u.origin) || u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+        if (exactAllowed.has(u.origin)) {
           return cb(null, true);
         }
       } catch (_) {}
@@ -90,7 +213,9 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
           if (decoded && decoded.sub) return `u:${decoded.sub}`;
         } catch (_) {}
       }
-      return `ip:${request.ip}`;
+      const cfIp = request.headers && request.headers['cf-connecting-ip'];
+      const clientIp = (typeof cfIp === 'string' && cfIp.trim()) ? cfIp.trim() : request.ip;
+      return `ip:${clientIp}`;
     },
   });
   await fastify.register(multipart, {
@@ -107,24 +232,58 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
     decorateReply: false,
   });
 
+  // Medya güvenliği: isteğe bağlı HMAC imzalı URL doğrulaması + sandbox başlıkları
+  fastify.addHook('onRequest', async (request, reply) => {
+    incrementRequestCounter();
+    if (request.url.startsWith('/media/')) {
+      const rawPath = request.url.split('?')[0];
+      if (rawPath.includes('..') || rawPath.includes('\\')) {
+        return reply.code(400).send({ error: 'Geçersiz medya yolu.' });
+      }
+      if (config.requireSignedMedia) {
+        const rel = rawPath.slice('/media/'.length);
+        const exp = request.query && request.query.exp;
+        const sig = request.query && request.query.sig;
+        let allowed = verifyMediaSignature(rel, exp, sig, config.mediaSignSecret);
+        if (!allowed) {
+          const authHeader = request.headers && request.headers.authorization;
+          if (authHeader && authHeader.startsWith('Bearer ')) {
+            try {
+              allowed = Boolean(verifyWsJwtAndSession(authHeader.slice(7).trim()));
+            } catch (_) {}
+          }
+        }
+        if (!allowed) {
+          return reply.code(403).send({ error: 'Medya erişimi için geçerli imza veya oturum gereklidir.' });
+        }
+      }
+    }
+  });
+
   await fastify.register(fastifyStatic, {
     root: config.paths.mediaDir,
     prefix: '/media/',
     decorateReply: false,
   });
 
-  fastify.addHook('onRequest', async () => {
-    incrementRequestCounter();
-  });
-
-  // HTTP Güvenlik Başlıkları
+  // HTTP Güvenlik Başlıkları (Sıkı CSP — unsafe-eval ve geniş https: kaldırıldı)
   fastify.addHook('onSend', async (request, reply, payload) => {
     reply.header('X-Frame-Options', 'DENY');
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-    reply.header('Content-Security-Policy', "default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'none';");
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    reply.header('X-Permitted-Cross-Domain-Policies', 'none');
+    if (request.url.startsWith('/media/')) {
+      reply.header('Content-Security-Policy', "default-src 'none'; sandbox;");
+      reply.header('Cache-Control', 'private, max-age=3600');
+    } else {
+      reply.header(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss: ws:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+      );
+    }
     return payload;
   });
 
@@ -240,6 +399,24 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 <div class="k">Pil / Sıcaklık:</div><div class="v">${h.battery.available ? `%${h.battery.percentage} · ${h.battery.temperatureC}°C (${h.battery.status})` : 'Termux dışı host'}</div>
 <div class="k">Onay Bekleyen İlan / Moderasyon / Şikayet:</div><div class="v">${h.stats.pendingListings} / ${h.stats.pendingModeration} / ${h.stats.openReports}</div></div>
 </body></html>`);
+  });
+
+  // Tek kullanımlık 30 sn WebSocket oturum bileti (URL'de JWT taşımayı önler)
+  fastify.post('/api/v1/ws/ticket', { config: { rateLimit: { max: 40, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const authHeader = request.headers && request.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return reply.code(401).send({ error: 'Oturum jetonu gereklidir.' });
+    }
+    try {
+      const identity = verifyWsJwtAndSession(authHeader.slice(7).trim());
+      if (!identity) {
+        return reply.code(401).send({ error: 'Oturum geçersiz veya iptal edilmiş.' });
+      }
+      const ticket = issueWsTicket(identity);
+      return reply.send({ ticket, expiresInSeconds: Math.round(WS_TICKET_TTL_MS / 1000) });
+    } catch {
+      return reply.code(401).send({ error: 'Geçersiz oturum jetonu.' });
+    }
   });
 
   // Merkezi canlı WebSocket kanalı (/ws/realtime ve geriye dönük /ws/dm)

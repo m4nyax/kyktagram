@@ -4,6 +4,7 @@ const path = require('path');
 const { execSync } = require('child_process');
 const config = require('../config');
 const { getStorageStats, safeUnlink } = require('../media/processor');
+const { encryptBufferAesGcm } = require('../utils/crypto');
 const { nowIso, addDaysIso } = require('../utils/time');
 const { notifyAdmins, isFcmConfigured } = require('./fcm');
 const { sendTelegramText } = require('./authChannels');
@@ -115,18 +116,45 @@ async function sendBackupFileToTelegram(db) {
   }
 
   try {
-    const fileBuf = fs.readFileSync(fullPath);
+    const rawBuf = fs.readFileSync(fullPath);
+    const allowPlain = process.env.ALLOW_UNENCRYPTED_BACKUPS === 'true';
+    const encKey = config.backupEncryptionKey || config.jwtAccessSecret || '';
+    let uploadBuf = rawBuf;
+    let uploadName = backupInfo.backupFile;
+    let mime = 'application/x-sqlite3';
+    let encrypted = false;
+
+    if (!allowPlain && encKey.length >= 16) {
+      uploadBuf = encryptBufferAesGcm(rawBuf, encKey);
+      uploadName = `${backupInfo.backupFile}.enc`;
+      mime = 'application/octet-stream';
+      encrypted = true;
+    }
+
+    const uploadKb = Math.round(uploadBuf.length / 1024);
     const form = new FormData();
     form.append('chat_id', chatId);
-    form.append('caption', `KYKTagram SQLite Yedeği (${backupInfo.backupFile} · ${sizeKb} KB)`);
-    form.append('document', new Blob([fileBuf], { type: 'application/x-sqlite3' }), backupInfo.backupFile);
+    form.append(
+      'caption',
+      encrypted
+        ? `🔒 KYKTagram Şifreli SQLite Yedeği (AES-256-GCM · ${uploadName} · ${uploadKb} KB)`
+        : `KYKTagram SQLite Yedeği (${uploadName} · ${uploadKb} KB)`
+    );
+    form.append('document', new Blob([uploadBuf], { type: mime }), uploadName);
 
     const res = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, {
       method: 'POST',
       body: form,
     });
     const data = await res.json().catch(() => ({}));
-    return { sent: Boolean(res.ok && data.ok), ...backupInfo, sizeKb, telegramResponse: data.description || null };
+    return {
+      sent: Boolean(res.ok && data.ok),
+      encrypted,
+      ...backupInfo,
+      backupFile: uploadName,
+      sizeKb: uploadKb,
+      telegramResponse: data.description || null,
+    };
   } catch (err) {
     return { sent: false, reason: err.message || 'telegram_upload_failed', ...backupInfo, sizeKb };
   }

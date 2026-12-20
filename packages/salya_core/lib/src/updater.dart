@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
 /// Ekosistem tek sürüm sabiti (4 APK + güncelleyici tam senkron)
-const String kSalyaAppVersion = '5.2.0';
-const int kSalyaBuildNumber = 19;
+const String kSalyaAppVersion = '5.2.1';
+const int kSalyaBuildNumber = 20;
 
 class SalyaUpdateInfo {
   final bool hasUpdate;
@@ -17,6 +18,7 @@ class SalyaUpdateInfo {
   final String releaseNotes;
   final String? apkDownloadUrl;
   final String? htmlUrl;
+  final String? expectedSha256;
 
   const SalyaUpdateInfo({
     required this.hasUpdate,
@@ -26,6 +28,7 @@ class SalyaUpdateInfo {
     required this.releaseNotes,
     this.apkDownloadUrl,
     this.htmlUrl,
+    this.expectedSha256,
   });
 }
 
@@ -93,7 +96,9 @@ class SalyaUpdater {
     try {
       final cfg = await api.get('/api/v1/app/update-config');
       final cfgRepo = (cfg['githubRepo'] as String?)?.trim() ?? '';
-      if (cfgRepo.isNotEmpty) repo = cfgRepo;
+      if (RegExp(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$').hasMatch(cfgRepo)) {
+        repo = cfgRepo;
+      }
       minRequired = appKeyword == 'paneltagram'
           ? (cfg['minRequiredVersionPaneltagram'] as String?) ?? '1.0.0'
           : (cfg['minRequiredVersionKyktagram'] as String?) ?? '1.0.0';
@@ -104,7 +109,7 @@ class SalyaUpdater {
     try {
       res = await http.get(uri, headers: {
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'KYKTagram-OTA-Updater/5.2.0',
+        'User-Agent': 'KYKTagram-OTA-Updater/$kSalyaAppVersion',
       }).timeout(const Duration(seconds: 15));
     } catch (_) {
       return SalyaUpdateInfo(
@@ -134,14 +139,44 @@ class SalyaUpdater {
 
     final kwLower = appKeyword.toLowerCase();
     String? apkUrl;
+    String? apkAssetName;
+    String? checksumsUrl;
     for (final a in assets) {
-      final name = ((a['name'] as String?) ?? '').toLowerCase();
-      if (name.endsWith('.apk') &&
+      final rawName = (a['name'] as String?) ?? '';
+      final name = rawName.toLowerCase();
+      if (name == 'sha256sums.txt') {
+        checksumsUrl = a['browser_download_url'] as String?;
+      }
+      if (apkUrl == null &&
+          name.endsWith('.apk') &&
           (name.contains(kwLower) ||
               (kwLower == 'personelpanel' && name.contains('camasirhane')))) {
         apkUrl = a['browser_download_url'] as String?;
-        break;
+        apkAssetName = rawName;
       }
+    }
+
+    String? expectedSha256;
+    if (checksumsUrl != null && apkAssetName != null && _isTrustedGitHubUrl(checksumsUrl)) {
+      try {
+        final csRes = await http.get(Uri.parse(checksumsUrl), headers: {
+          'User-Agent': 'KYKTagram-OTA-Updater/$kSalyaAppVersion',
+        }).timeout(const Duration(seconds: 10));
+        if (csRes.statusCode == 200) {
+          for (final line in utf8.decode(csRes.bodyBytes).split(RegExp(r'\r?\n'))) {
+            final parts = line.trim().split(RegExp(r'\s+'));
+            if (parts.length >= 2) {
+              final hash = parts[0].toLowerCase();
+              final fname = parts[1].replaceFirst(RegExp(r'^\*?(\./)?'), '');
+              if (fname.toLowerCase() == apkAssetName.toLowerCase() &&
+                  RegExp(r'^[a-f0-9]{64}$').hasMatch(hash)) {
+                expectedSha256 = hash;
+                break;
+              }
+            }
+          }
+        }
+      } catch (_) {}
     }
 
     final hasUpd = isNewer(tag, installedFull) && apkUrl != null;
@@ -155,21 +190,37 @@ class SalyaUpdater {
       releaseNotes: notes,
       apkDownloadUrl: apkUrl,
       htmlUrl: htmlUrl,
+      expectedSha256: expectedSha256,
     );
   }
 
-  /// Yönlendirmeleri takip eden, User-Agent başlıkı, FileProvider uyumlu güvenli APK indirici.
+  static bool _isTrustedGitHubUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || uri.scheme != 'https') return false;
+    final h = uri.host.toLowerCase();
+    return h == 'github.com' ||
+        h.endsWith('.github.com') ||
+        h == 'objects.githubusercontent.com' ||
+        h == 'release-assets.githubusercontent.com' ||
+        h.endsWith('.githubusercontent.com');
+  }
+
+  /// Güvenilir GitHub HTTPS kaynaklı, SHA-256 bütünlük doğrulamalı, FileProvider uyumlu APK indirici.
   static Future<File> downloadApk({
     required String url,
     required String fileName,
+    String? expectedSha256,
     void Function(double progress)? onProgress,
   }) async {
+    if (!_isTrustedGitHubUrl(url)) {
+      throw const HttpException('Güvenilmeyen OTA indirme adresi engellendi.');
+    }
     final client = http.Client();
     try {
       final req = http.Request('GET', Uri.parse(url))
         ..followRedirects = true
-        ..maxRedirects = 8
-        ..headers['User-Agent'] = 'KYKTagram-OTA-Downloader/5.2.0'
+        ..maxRedirects = 6
+        ..headers['User-Agent'] = 'KYKTagram-OTA-Downloader/$kSalyaAppVersion'
         ..headers['Accept'] = 'application/octet-stream, application/vnd.android.package-archive, */*';
 
       final streamed = await client.send(req).timeout(const Duration(seconds: 120));
@@ -196,29 +247,55 @@ class SalyaUpdater {
       }
 
       final sink = file.openWrite();
+      final digestOut = _SingleDigestSink();
+      final hashInput = sha256.startChunkedConversion(digestOut);
       int received = 0;
 
       try {
         await for (final chunk in streamed.stream) {
           sink.add(chunk);
+          hashInput.add(chunk);
           received += chunk.length;
           if (total > 0 && onProgress != null) {
             onProgress((received / total).clamp(0.0, 1.0));
           }
         }
         await sink.flush();
+        hashInput.close();
       } finally {
         await sink.close();
       }
 
       final len = await file.length();
       if (len < 100 * 1024) {
+        try { await file.delete(); } catch (_) {}
         throw const HttpException('İndirilen APK dosyası bozuk veya eksik görünüyor.');
       }
+
+      if (expectedSha256 != null && expectedSha256.isNotEmpty) {
+        final actual = digestOut.value?.toString().toLowerCase() ?? '';
+        if (actual != expectedSha256.toLowerCase()) {
+          try { await file.delete(); } catch (_) {}
+          throw const HttpException('APK SHA-256 bütünlük doğrulaması başarısız oldu! Kurulum güvenlik nedeniyle iptal edildi.');
+        }
+      }
+
       if (onProgress != null) onProgress(1.0);
       return file;
     } finally {
       client.close();
     }
   }
+}
+
+class _SingleDigestSink implements Sink<Digest> {
+  Digest? value;
+
+  @override
+  void add(Digest data) {
+    value = data;
+  }
+
+  @override
+  void close() {}
 }
