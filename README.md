@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="./logo.jpeg" alt="Salyasümükoğulları Studio Logo" width="140" />
+<img src="./logo.jpeg" alt="Sayın Studio Logo" width="140" />
 
-# SALYASÜMÜKOĞULLARI STUDIO
+# SAYIN STUDIO
 
 **Sade tasarım. Sıfır gereksiz yük. Gerçek sorunlara pratik çözümler.**
 
@@ -14,7 +14,7 @@
 
 ## Biz Kimiz?
 
-**Salyasümükoğulları Studio**, günlük hayatta gerçekten ihtiyaç duyulan araçları ve topluluk uygulamalarını **sade, hızlı, düşük kaynak tüketimli ve kullanıcı odaklı** bir yaklaşımla geliştiren bağımsız bir yazılım stüdyosudur.
+**Sayın Studio**, günlük hayatta gerçekten ihtiyaç duyulan araçları ve topluluk uygulamalarını **sade, hızlı, düşük kaynak tüketimli ve kullanıcı odaklı** bir yaklaşımla geliştiren bağımsız bir yazılım stüdyosudur.
 
 Büyük sunucu maliyetlerine veya karmaşık arayüzlere yaslanmak yerine; yüksek kontrastlı **siyah-beyaz monokrom tasarım dilini**, temiz mühendisliği ve erişilebilirliği merkeze alıyoruz. Amacımız gösterişli ama ağır yazılımlar değil, açıldığı anda işini kusursuz yapan ürünler üretmektir.
 

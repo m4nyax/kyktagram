@@ -449,7 +449,7 @@ jobs:
           tag_name: v5.1.1
           name: KYKTagram Ekosistemi v5.1.1 (4 APK)
           body: |
-            ## KYKTagram Ekosistemi v5.1.1 (Salyasümükoğulları Studio)
+            ## KYKTagram Ekosistemi v5.1.1 (Sayın Studio)
             - **Kritik Derleme & API Düzeltmeleri**: `SalyaApiClient.delete` Fastify 4 uyumluluğu, otomatik Refresh Token oturum yenileme, `SalyaEmptyState` / `showSalyaUpdateDialog` / Kotlin DSL Gradle `plugins {}` imza düzeltmeleri.
             - **KYK AI & Canlı Araçlar Onarımı**: KYK AI `/ask` async yanıt, FTS5 dizinleme, canlı otobüs/duyuru sorguları ve SSS yönetim çökmeleri giderildi.
             - **Güvenlik Sertleştirmesi**: Telegram webhook gizli anahtar doğrulaması, Yurt İdaresi web panel XSS temizliği, kat kanalı WebSocket yetki izolasyonu, moderatör yetki sınırı, CORS kesin eşleşme ve çamaşırhane kota koruması.

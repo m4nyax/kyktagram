@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 /// 0.45–0.95 sn : 3D pahlı K kolları Cubic(0.16, 1, 0.3, 1) eğrisiyle açılır, sağ kamera kadraj köşebentleri
 ///                dışarıdan merkeze kamera otofokusu gibi kilitlenir (HapticFeedback.lightImpact).
 /// 0.95–1.45 sn : Logo üzerinden çapraz tek bir parlak ışık süpürmesi (ShaderMask linear gradient sweep) geçer.
-/// 1.45–2.05 sn : Logo zarifçe yukarı kayar, altta "KYKTagram" ve "SALYASÜMÜKOĞULLARI STUDIO" belirir.
+/// 1.45–2.05 sn : Logo zarifçe yukarı kayar, altta "KYKTagram" ve "SAYIN STUDIO" belirir.
 class AnimatedSplashScreen extends StatefulWidget {
   final Future<void> Function() onInit;
   final VoidCallback onFinished;
@@ -182,7 +182,7 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'SALYASÜMÜKOĞULLARI STUDIO',
+                            'SAYIN STUDIO',
                             style: TextStyle(
                               color: fgColor.withOpacity(0.58),
                               fontSize: 10.5,

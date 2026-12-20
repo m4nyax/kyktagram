@@ -122,7 +122,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                 const SizedBox(height: 12),
                 Text('PersonelPanel', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
                 const SizedBox(height: 4),
-                Text('Salyasümükoğulları Studio · Yurt Personel Sistemi', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                Text('Sayın Studio · Yurt Personel Sistemi', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                 const SizedBox(height: 24),
                 TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'Görevli Kullanıcı Adı')),
                 const SizedBox(height: 12),

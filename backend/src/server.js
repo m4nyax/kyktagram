@@ -232,7 +232,7 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 <style>body{background:#000;color:#fff;font-family:monospace;padding:20px;max-width:560px;margin:auto}
 .card{border:1px solid #333;padding:14px;margin-bottom:12px;border-radius:8px}h1{font-size:18px;letter-spacing:1px}
 .k{color:#999}.v{font-weight:bold}</style></head><body>
-<h1>SALYASÜMÜKOĞULLARI STUDIO // SUNUCU v${PKG_VERSION}</h1>
+<h1>SAYIN STUDIO // SUNUCU v${PKG_VERSION}</h1>
 <div class="card"><div class="k">Yurt:</div><div class="v">${config.defaultDorm}</div>
 <div class="k">Uptime / Çevrimiçi:</div><div class="v">${h.uptimeSeconds} sn · ${h.stats.onlineUsers} çevrimiçi</div>
 <div class="k">RAM (Node RSS):</div><div class="v">${h.memory.processRssMb} MB / Sistem ${h.memory.systemUsedMb}/${h.memory.systemTotalMb} MB</div>

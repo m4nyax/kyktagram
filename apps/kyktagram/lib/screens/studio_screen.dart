@@ -121,7 +121,7 @@ class _StudioScreenState extends State<StudioScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Salyasümükoğulları Studio'),
+        title: const Text('Sayın Studio'),
       ),
       body: RefreshIndicator(
         onRefresh: _loadDynamicProducts,
@@ -137,7 +137,7 @@ class _StudioScreenState extends State<StudioScreen> {
                     child: Image.asset('assets/logos/studio_logo.jpg', width: 76, height: 76, fit: BoxFit.cover),
                   ),
                   const SizedBox(height: 12),
-                  const Text('Salyasümükoğulları Studio',
+                  const Text('Sayın Studio',
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 4),
                   const Text('sayinenes66123@gmail.com', style: TextStyle(fontSize: 13, color: Colors.grey)),

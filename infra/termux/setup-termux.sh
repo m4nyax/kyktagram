@@ -3,7 +3,7 @@ set -e
 
 echo "=================================================="
 echo " KYKTagram Sunucu Kurulumu (0 TL • Termux)"
-echo " Ahmet Bican Erkek KYK • Salyasümükoğulları Studio"
+echo " Ahmet Bican Erkek KYK • Sayın Studio"
 echo "=================================================="
 
 pkg update -y && pkg upgrade -y

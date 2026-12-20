@@ -209,7 +209,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       const Text('Görünüm & Tema', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
-                      const Text('Salyasümükoğulları Studio Siyah/Beyaz Monokrom', style: TextStyle(fontSize: 12)),
+                      const Text('Sayın Studio Siyah/Beyaz Monokrom', style: TextStyle(fontSize: 12)),
                       const SizedBox(height: 10),
                       SegmentedButton<ThemeMode>(
                         segments: const [

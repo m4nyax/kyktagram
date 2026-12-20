@@ -13,7 +13,7 @@ const LEGAL_VERSION = '2026-12-18-v1';
 const LEGAL_DOCUMENTS = {
   version: LEGAL_VERSION,
   updatedAt: '2026-12-18',
-  developer: 'Salyasümükoğulları Studio (sayinenes66123@gmail.com)',
+  developer: 'Sayın Studio (sayinenes66123@gmail.com)',
   dorm: 'Ahmet Bican Erkek KYK (Kalafat Köyü Merkez Mah. No:241 Biga / Çanakkale)',
   disclaimer:
     'KYKTagram bağımsız bir öğrenci topluluk uygulamasıdır; Gençlik ve Spor Bakanlığı (GSB), Kredi ve Yurtlar Kurumu (KYK) veya herhangi bir resmi kurumun uygulaması değildir.',
@@ -23,7 +23,7 @@ const LEGAL_DOCUMENTS = {
       title: 'KVKK Aydınlatma Metni (6698 sayılı Kanun)',
       body: [
         '1. Veri Sorumlusu ve İletişim',
-        'Bu uygulama Salyasümükoğulları Studio tarafından Ahmet Bican Erkek KYK öğrencileri için bağımsız olarak geliştirilmektedir. İletişim: sayinenes66123@gmail.com.',
+        'Bu uygulama Sayın Studio tarafından Ahmet Bican Erkek KYK öğrencileri için bağımsız olarak geliştirilmektedir. İletişim: sayinenes66123@gmail.com.',
         '',
         '2. İşlenen Kişisel Veriler',
         'Kayıt ve kullanım sırasında yalnızca kullanıcı adı, görünen ad, e-posta adresi, telefon numarası, oda/blok bilgisi (isteğe bağlı) ve kullanıcının kendi isteğiyle yüklediği fotoğraf/metin içerikleri işlenir.',

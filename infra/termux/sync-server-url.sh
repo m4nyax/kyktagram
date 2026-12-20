@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Salyasümükoğulları Studio — 0 TL Otomatik Sunucu Adresi Güncelleyici
+# Sayın Studio — 0 TL Otomatik Sunucu Adresi Güncelleyici
 # Cloudflare Tunnel adresi değiştiğinde Telegram Webhook + GitHub server.json dosyasını otomatik günceller.
 # Kullanım: Termux'ta backend/.env içine GITHUB_TOKEN=ghp_... eklerseniz server.json otomatik güncellenir.
 

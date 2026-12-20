@@ -246,7 +246,7 @@ class _AuthScreenState extends State<AuthScreen> {
             const SizedBox(height: 12),
             const Text('KYKTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
             Text(
-              'Ahmet Bican Erkek KYK · Salyasümükoğulları Studio',
+              'Ahmet Bican Erkek KYK · Sayın Studio',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
             ),

@@ -20,7 +20,7 @@ class _LegalDocumentsScreenState extends State<LegalDocumentsScreen> {
       'id': 'kvkk',
       'title': 'KVKK Aydınlatma Metni (6698)',
       'body':
-          'Salyasümükoğulları Studio tarafından Ahmet Bican Erkek KYK öğrencileri için bağımsız geliştirilen bu uygulamada telefon ve e-posta adresin diğer öğrencilere gösterilmez. Verilerini dilediğin an Ayarlar > Hesabımı Kalıcı Sil bölümünden silebilirsin. İletişim: sayinenes66123@gmail.com',
+          'Sayın Studio tarafından Ahmet Bican Erkek KYK öğrencileri için bağımsız geliştirilen bu uygulamada telefon ve e-posta adresin diğer öğrencilere gösterilmez. Verilerini dilediğin an Ayarlar > Hesabımı Kalıcı Sil bölümünden silebilirsin. İletişim: sayinenes66123@gmail.com',
     },
     {
       'id': 'privacy',

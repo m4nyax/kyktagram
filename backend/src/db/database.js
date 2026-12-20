@@ -316,7 +316,7 @@ CREATE TABLE IF NOT EXISTS studio_products (
   description TEXT NOT NULL,
   icon_url TEXT NOT NULL,
   cta_url TEXT DEFAULT '',
-  badge TEXT DEFAULT 'Salyasümükoğulları Studio',
+  badge TEXT DEFAULT 'Sayın Studio',
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL
@@ -990,7 +990,7 @@ function seedInitialData(db) {
     `).run(
       generateId('usr'),
       config.bootstrapAdmin.username,
-      'Salyasümükoğulları Yönetici',
+      'Sayın Studio Yönetici',
       config.bootstrapAdmin.email,
       config.bootstrapAdmin.phone,
       hashPassword(config.bootstrapAdmin.password),
@@ -1018,6 +1018,7 @@ function seedInitialData(db) {
       now
     );
   }
+  db.prepare("UPDATE studio_products SET badge = 'Sayın Studio' WHERE badge = 'Salyasümükoğulları Studio'").run();
 
   const insertChannel = db.prepare(
     'INSERT OR IGNORE INTO block_channels (id, slug, name, description, sort_order) VALUES (?, ?, ?, ?, ?)'

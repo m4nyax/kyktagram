@@ -791,7 +791,7 @@ async function campusRoutes(fastify) {
     return reply.code(201).send({ id: cId, moderationStatus: status, quarantined: status === 'PENDING_MODERATION' });
   });
 
-  // === SALYASÜMÜKOĞULLARI STUDIO VİTRİNİ ===
+  // === SAYIN STUDIO VİTRİNİ ===
   fastify.get('/api/v1/studio/products', async (request, reply) => {
     const db = getDb();
     const products = db
@@ -799,7 +799,7 @@ async function campusRoutes(fastify) {
       .all();
     return reply.send({
       studio: {
-        name: 'Salyasümükoğulları Studio',
+        name: 'Sayın Studio',
         logoUrl: '/static/studio/studio_logo.jpg',
         contactEmail: config.studioEmail,
       },

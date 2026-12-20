@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Salyasümükoğulları Studio — Yalnızca Siyah ve Beyaz (Açık/Koyu) Dinamik Kontrastlı Tasarım Sistemi
+/// Sayın Studio — Yalnızca Siyah ve Beyaz (Açık/Koyu) Dinamik Kontrastlı Tasarım Sistemi
 class SalyaTheme {
   static const Color pureBlack = Color(0xFF000000);
   static const Color pureWhite = Color(0xFFFFFFFF);

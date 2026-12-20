@@ -1,5 +1,5 @@
 # KYKTagram Ekosistemi v2.0.0 — Kurulum & Güncelleme Kılavuzu
-**Salyasümükoğulları Studio** · Ahmet Bican Erkek KYK · **0 TL İşletme Maliyeti**
+**Sayın Studio** · Ahmet Bican Erkek KYK · **0 TL İşletme Maliyeti**
 
 ## 1. GitHub'a Yükle ve APK'ları Otomatik Derle (OTA Dahil)
 Bu ZIP paketinin içeriğini `m4nyax/kyktagram` (Public) deponuzun `main` dalına yüklediğinizde GitHub Actions otomatik olarak:

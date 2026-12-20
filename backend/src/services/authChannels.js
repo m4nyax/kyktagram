@@ -27,10 +27,10 @@ async function sendEmailOtp({ to, code, purpose = 'KYKTagram Doğrulama Kodu' })
   }
   try {
     await mailer.sendMail({
-      from: `"KYKTagram • Salyasümükoğulları Studio" <${config.auth.gmailUser}>`,
+      from: `"KYKTagram • Sayın Studio" <${config.auth.gmailUser}>`,
       to,
       subject: `${purpose}: ${code}`,
-      text: `Merhaba,\n\nKYKTagram doğrulama kodunuz: ${code}\nBu kod 15 dakika geçerlidir. Kodu kimseyle paylaşmayın.\n\nAhmet Bican Erkek KYK — Salyasümükoğulları Studio`,
+      text: `Merhaba,\n\nKYKTagram doğrulama kodunuz: ${code}\nBu kod 15 dakika geçerlidir. Kodu kimseyle paylaşmayın.\n\nAhmet Bican Erkek KYK — Sayın Studio`,
     });
     return { sent: true, mode: 'gmail_smtp' };
   } finally {

@@ -174,7 +174,7 @@ class _IdareLoginScreenState extends State<IdareLoginScreen> {
                 const SizedBox(height: 12),
                 Text('KYK Personel & İdare', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: cs.onSurface)),
                 const SizedBox(height: 4),
-                Text('Ahmet Bican Erkek KYK · Salyasümükoğulları Studio', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                Text('Ahmet Bican Erkek KYK · Sayın Studio', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
                 const SizedBox(height: 24),
                 TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı / E-posta')),
                 const SizedBox(height: 12),
