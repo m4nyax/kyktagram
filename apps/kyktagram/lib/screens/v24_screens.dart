@@ -399,6 +399,7 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                 if (_weeklyQuota != null) ...[
                   const SizedBox(height: 12),
                   Builder(builder: (context) {
+                    final cs = Theme.of(context).colorScheme;
                     final qs = _weeklyQuota!;
                     final canBook = qs['canBook'] != false;
                     final msg = (qs['message'] ?? '').toString();
