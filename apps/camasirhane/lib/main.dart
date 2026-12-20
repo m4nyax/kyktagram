@@ -224,13 +224,13 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderSt
       case 'LAUNDRY':
         return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN'];
       case 'FLOOR_REP':
-        return ['KAT_KANALLARI', 'ARIZA'];
+        return ['KAT_KANALLARI', 'KARGO', 'ARIZA'];
       case 'TECHNICAL':
         return ['ARIZA'];
       case 'KITCHEN':
         return ['YEMEKHANE'];
       case 'DORM_OFFICER':
-        return ['TAKVIM', 'MAKINELER', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
+        return ['TAKVIM', 'MAKINELER', 'KARGO', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
       default:
         return [];
     }
@@ -242,10 +242,10 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderSt
     final nextTabs = (() {
       switch (nextModule ?? 'SUPER_ADMIN_SELECTOR') {
         case 'LAUNDRY': return ['QR', 'TAKVIM', 'MAKINELER', 'PERIYOTLAR', 'UNUTULAN'];
-        case 'FLOOR_REP': return ['KAT_KANALLARI', 'ARIZA'];
+        case 'FLOOR_REP': return ['KAT_KANALLARI', 'KARGO', 'ARIZA'];
         case 'TECHNICAL': return ['ARIZA'];
         case 'KITCHEN': return ['YEMEKHANE'];
-        case 'DORM_OFFICER': return ['TAKVIM', 'MAKINELER', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
+        case 'DORM_OFFICER': return ['TAKVIM', 'MAKINELER', 'KARGO', 'UNUTULAN', 'ARIZA', 'YEMEKHANE', 'KAT_KANALLARI'];
         default: return <String>[];
       }
     })();
@@ -267,6 +267,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderSt
       case 'MAKINELER': return const Tab(icon: Icon(Icons.local_laundry_service_outlined, size: 18), text: 'Makineler');
       case 'PERIYOTLAR': return const Tab(icon: Icon(Icons.schedule_outlined, size: 18), text: 'Periyotlar');
       case 'UNUTULAN': return const Tab(icon: Icon(Icons.checkroom_outlined, size: 18), text: 'Unutulan');
+      case 'KARGO': return const Tab(icon: Icon(Icons.inventory_2_outlined, size: 18), text: 'Kargo');
       case 'ARIZA': return const Tab(icon: Icon(Icons.build_outlined, size: 18), text: 'Arızalar');
       case 'YEMEKHANE': return const Tab(icon: Icon(Icons.restaurant_outlined, size: 18), text: 'Yemekhane');
       case 'KAT_KANALLARI': return const Tab(icon: Icon(Icons.layers_outlined, size: 18), text: 'Kat Kanalları');
@@ -745,16 +746,20 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderSt
     final tabs = _tabsForRole();
 
     if (_roleCategory == 'SUPER_ADMIN_SELECTOR') {
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(_roleHeaderTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-          actions: [
-            IconButton(icon: Icon(widget.themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: widget.onToggleTheme),
-            IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'personelpanel')),
-            IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
-          ],
+      return SalyaBackGuard(
+        currentIndex: 0,
+        onNavigateHome: (_) {},
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(_roleHeaderTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+            actions: [
+              IconButton(icon: Icon(widget.themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: () { SalyaHaptics.select(); widget.onToggleTheme(); }),
+              IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () { SalyaHaptics.tap(); showSalyaUpdateDialog(context, api: widget.api, currentVersion: kSalyaAppVersion, appKeyword: 'personelpanel'); }),
+              IconButton(icon: const Icon(Icons.logout), onPressed: () { SalyaHaptics.confirm(); widget.onLogout(); }),
+            ],
+          ),
+          body: SafeArea(top: false, bottom: true, child: _buildSuperAdminSelector(context)),
         ),
-        body: SafeArea(top: false, bottom: true, child: _buildSuperAdminSelector(context)),
       );
     }
 
@@ -784,7 +789,17 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderSt
       );
     }
 
-    return Scaffold(
+    return SalyaBackGuard(
+      currentIndex: (_isSuperAdmin && _superAdminModule != null) ? 1 : _tab.index,
+      homeIndex: 0,
+      onNavigateHome: (_) {
+        if (_isSuperAdmin && _superAdminModule != null) {
+          _selectSuperAdminModule(null);
+        } else {
+          _tab.animateTo(0);
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(_roleHeaderTitle, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900), overflow: TextOverflow.ellipsis),
         actions: [
@@ -1046,6 +1061,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderSt
                     ],
                   ),
                     'ARIZA': PersonelTicketsTab(api: widget.api),
+                    'KARGO': StaffCargoScreen(api: widget.api, embedded: true),
                     'YEMEKHANE': PersonelKitchenTab(api: widget.api),
                     'KAT_KANALLARI': FloorChannelsScreen(api: widget.api, embedded: true),
                   };
@@ -1053,6 +1069,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> with TickerProviderSt
                 })(),
               ),
       ),
+    ),
     );
   }
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import '../services/smart_reminders_service.dart';
 import '../services/update_dialog.dart';
+import 'cargo_screen.dart';
 import 'legal_screen.dart';
 import 'v26_screens.dart';
 
@@ -39,9 +41,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'announcements': true,
     'laundry': true,
     'shuttle': true,
+    'cargo': true,
   };
   bool _loading = true;
   bool _saving = false;
+  bool _curfewEnabled = false;
+  int _curfewMinBefore = 45;
+  bool _breakfastRem = false;
+  bool _dinnerRem = false;
 
   late ThemeMode _selectedTheme;
 
@@ -50,6 +57,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _selectedTheme = widget.themeMode;
     _loadMe();
+    _loadSmartReminders();
+  }
+
+  Future<void> _loadSmartReminders() async {
+    final p = await SmartRemindersService.loadPrefs();
+    if (!mounted) return;
+    setState(() {
+      _curfewEnabled = p['curfewEnabled'] == true;
+      _curfewMinBefore = (p['curfewMinBefore'] as int?) ?? 45;
+      _breakfastRem = p['breakfastEnabled'] == true;
+      _dinnerRem = p['dinnerEnabled'] == true;
+    });
   }
 
   Future<void> _loadMe() async {
@@ -146,6 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'announcements': 'Yurt Duyuruları & Toplu Bildirim',
       'laundry': 'Çamaşırhane (QR, 10/5 Dk & Yedek)',
       'shuttle': 'Otobüs / Ring Hatırlatıcıları',
+      'cargo': 'Kargo & Danışma Bildirimleri',
     };
 
     return Scaffold(
@@ -209,7 +229,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       const Text('Görünüm & Tema', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
-                      const Text('Sayın Studio Siyah/Beyaz Monokrom', style: TextStyle(fontSize: 12)),
+                      const Text('Sayın Studio · Siyah / Beyaz / Elektrik Volt Limon', style: TextStyle(fontSize: 12)),
                       const SizedBox(height: 10),
                       SegmentedButton<ThemeMode>(
                         segments: const [
@@ -232,13 +252,108 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const Text('Akıllı Yurt Hatırlatıcıları (Yerel)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('23:00 Son Giriş Hatırlatıcısı', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                        subtitle: Text('Her akşam ${23 - 1}:${(60 - _curfewMinBefore).toString().padLeft(2, '0')} yerel bildirim', style: const TextStyle(fontSize: 12)),
+                        value: _curfewEnabled,
+                        onChanged: (v) async {
+                          SalyaHaptics.select();
+                          setState(() => _curfewEnabled = v);
+                          await SmartRemindersService.setCurfewReminder(enabled: v, minBefore: _curfewMinBefore);
+                        },
+                      ),
+                      if (_curfewEnabled)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Wrap(
+                            spacing: 8,
+                            children: [
+                              ChoiceChip(
+                                label: const Text('22:15 (45 dk kala)'),
+                                selected: _curfewMinBefore == 45,
+                                onSelected: (_) async {
+                                  SalyaHaptics.select();
+                                  setState(() => _curfewMinBefore = 45);
+                                  await SmartRemindersService.setCurfewReminder(enabled: true, minBefore: 45);
+                                },
+                              ),
+                              ChoiceChip(
+                                label: const Text('22:30 (30 dk kala)'),
+                                selected: _curfewMinBefore == 30,
+                                onSelected: (_) async {
+                                  SalyaHaptics.select();
+                                  setState(() => _curfewMinBefore = 30);
+                                  await SmartRemindersService.setCurfewReminder(enabled: true, minBefore: 30);
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Kahvaltı Hatırlatıcısı (07:30)', style: TextStyle(fontSize: 14)),
+                        value: _breakfastRem,
+                        onChanged: (v) async {
+                          SalyaHaptics.select();
+                          setState(() => _breakfastRem = v);
+                          await SmartRemindersService.setMealReminder(isBreakfast: true, enabled: v);
+                        },
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Akşam Yemeği Hatırlatıcısı (16:45)', style: TextStyle(fontSize: 14)),
+                        value: _dinnerRem,
+                        onChanged: (v) async {
+                          SalyaHaptics.select();
+                          setState(() => _dinnerRem = v);
+                          await SmartRemindersService.setMealReminder(isBreakfast: false, enabled: v);
+                        },
+                      ),
+                      const Divider(height: 12),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.restaurant_outlined),
+                        title: const Text('Favori Yemek Uyarısı (08:00)'),
+                        subtitle: const Text('Sevdiğin yemek çıkınca sabah bildirim al'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          SalyaHaptics.tap();
+                          showFavoriteMealsSheet(context, widget.api);
+                        },
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.inventory_2_outlined),
+                        title: const Text('Kargo & Danışma Bildirimlerim'),
+                        subtitle: const Text('Danışmaya gelen kargolarını takip et'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          SalyaHaptics.tap();
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => StudentCargoScreen(api: widget.api)));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SalyaCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       const Text('Bildirim Ayarları (Sunucuya Bağlı)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
                       ...labels.entries.map((e) => SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             title: Text(e.value, style: const TextStyle(fontSize: 14)),
                             value: _notifPrefs[e.key] ?? true,
-                            onChanged: (v) => _togglePref(e.key, v),
+                            onChanged: (v) {
+                              SalyaHaptics.select();
+                              _togglePref(e.key, v);
+                            },
                           )),
                     ],
                   ),

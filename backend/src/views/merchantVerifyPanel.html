@@ -7,13 +7,14 @@
   <style>
     :root {
       --bg: #000000;
-      --surface: #0D0D0D;
-      --surface2: #161616;
-      --border: #2A2A2A;
+      --surface: #0E0E11;
+      --surface2: #16161A;
+      --border: #26262B;
       --text: #FFFFFF;
       --muted: #A1A1AA;
-      --accent: #FFFFFF;
-      --ok: #22C55E;
+      --accent: #C8FF00;
+      --accent-fg: #000000;
+      --ok: #C8FF00;
       --err: #EF4444;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -44,14 +45,14 @@
       color: var(--text); border-radius: 10px; padding: 12px 14px; font-size: 15px;
       margin-bottom: 12px; outline: none;
     }
-    input:focus { border-color: #FFFFFF; }
+    input:focus { border-color: var(--accent); }
     input.code-input {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 20px; letter-spacing: 3px; text-align: center; text-transform: uppercase;
     }
     button {
-      width: 100%; background: #FFFFFF; color: #000000; border: none;
-      border-radius: 10px; padding: 13px 16px; font-size: 14px; font-weight: 700;
+      width: 100%; background: var(--accent); color: var(--accent-fg); border: none;
+      border-radius: 10px; padding: 13px 16px; font-size: 14px; font-weight: 800;
       cursor: pointer; transition: opacity .15s;
     }
     button:hover { opacity: 0.9; }
@@ -66,13 +67,13 @@
       display: none; border-radius: 12px; padding: 16px; margin-top: 14px;
       border: 1px solid var(--border);
     }
-    .result-box.ok { display: block; border-color: var(--ok); background: rgba(34,197,94,0.08); }
+    .result-box.ok { display: block; border-color: var(--ok); background: rgba(200,255,0,0.09); }
     .result-box.err { display: block; border-color: var(--err); background: rgba(239,68,68,0.08); }
     .res-title { font-size: 15px; font-weight: 800; margin-bottom: 6px; }
     .res-meta { font-size: 13px; color: #E4E4E7; line-height: 1.5; }
     .badge {
       display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 11px;
-      font-weight: 700; background: var(--surface2); border: 1px solid var(--border); color: #FFFFFF;
+      font-weight: 800; background: rgba(200,255,0,0.14); border: 1px solid rgba(200,255,0,0.45); color: var(--accent);
     }
     .hist-item {
       display: flex; justify-content: space-between; align-items: center;

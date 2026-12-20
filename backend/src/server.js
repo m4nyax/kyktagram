@@ -230,8 +230,8 @@ async function buildServer({ dbPath = null, logger = false } = {}) {
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KYKTagram Sunucu Durumu v${PKG_VERSION}</title>
 <style>body{background:#000;color:#fff;font-family:monospace;padding:20px;max-width:560px;margin:auto}
-.card{border:1px solid #333;padding:14px;margin-bottom:12px;border-radius:8px}h1{font-size:18px;letter-spacing:1px}
-.k{color:#999}.v{font-weight:bold}</style></head><body>
+.card{border:1px solid #26262b;background:#0e0e11;padding:14px;margin-bottom:12px;border-radius:10px}h1{font-size:18px;letter-spacing:1px;color:#c8ff00}
+.k{color:#a1a1aa}.v{font-weight:bold;color:#fff}</style></head><body>
 <h1>SAYIN STUDIO // SUNUCU v${PKG_VERSION}</h1>
 <div class="card"><div class="k">Yurt:</div><div class="v">${config.defaultDorm}</div>
 <div class="k">Uptime / Çevrimiçi:</div><div class="v">${h.uptimeSeconds} sn · ${h.stats.onlineUsers} çevrimiçi</div>

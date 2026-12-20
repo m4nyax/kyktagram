@@ -156,17 +156,46 @@ class GroupOrdersTab extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Ortak Sipariş / Sepet Aç', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const Text('Ortak Sipariş / Ortak Taksi Aç', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    ('Ortak Taksi', 'KYK → Biga Merkez', 'Taksi bölüşelim (kişi başı uygun)'),
+                    ('Ortak Taksi', 'Biga Merkez → KYK', 'Merkezden yurda ortak taksi'),
+                    ('Ortak Taksi', 'KYK → Biga Otogar', 'Otogar yönüne ortak taksi'),
+                    ('Yemeksepeti', 'Gece Siparişi', 'Sepet alt limiti için ortak arıyorum'),
+                  ].map((preset) => Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      label: Text(preset.$2, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      onPressed: () {
+                        SalyaHaptics.select();
+                        setSt(() {
+                          platform = preset.$1;
+                          restCtrl.text = preset.$2;
+                          noteCtrl.text = preset.$3;
+                          mins = preset.$1 == 'Ortak Taksi' ? 15 : 25;
+                        });
+                      },
+                    ),
+                  )).toList(),
+                ),
+              ),
               const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       value: platform,
-                      items: const ['Yemeksepeti', 'Getir', 'Trendyol Yemek', 'Migros', 'Diğer']
+                      items: const ['Ortak Taksi', 'Yemeksepeti', 'Getir', 'Trendyol Yemek', 'Migros', 'Diğer']
                           .map((p) => DropdownMenuItem(value: p, child: Text(p)))
                           .toList(),
-                      onChanged: (v) => setSt(() => platform = v ?? platform),
+                      onChanged: (v) {
+                        SalyaHaptics.select();
+                        setSt(() => platform = v ?? platform);
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -176,23 +205,26 @@ class GroupOrdersTab extends StatelessWidget {
                       items: const ['A Blok', 'B Blok', 'Ana Kapı']
                           .map((b) => DropdownMenuItem(value: b, child: Text(b)))
                           .toList(),
-                      onChanged: (v) => setSt(() => block = v ?? block),
+                      onChanged: (v) {
+                        SalyaHaptics.select();
+                        setSt(() => block = v ?? block);
+                      },
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(controller: restCtrl, decoration: const InputDecoration(labelText: 'Restoran / Market Adı')),
+              TextField(controller: restCtrl, decoration: const InputDecoration(labelText: 'Güzergah / Restoran / Market')),
               const SizedBox(height: 8),
-              TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Not (ör. 120 TL sepet eksiğim var)')),
+              TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Not (ör. 2 kişi arıyoruz / 120 TL sepet eksiği)')),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
-                children: [15, 25, 45, 60].map((v) => ChoiceChip(label: Text('$v dk'), selected: mins == v, onSelected: (_) => setSt(() => mins = v))).toList(),
+                children: [15, 25, 45, 60].map((v) => ChoiceChip(label: Text('$v dk'), selected: mins == v, onSelected: (_) { SalyaHaptics.select(); setSt(() => mins = v); })).toList(),
               ),
               const SizedBox(height: 12),
               SalyaButton(
-                label: 'Sepet Paylaşımını Aç',
+                label: 'Paylaşımı Başlat',
                 onPressed: () async {
                   try {
                     await api.post('/api/v1/v3/group-orders', {
@@ -202,6 +234,7 @@ class GroupOrdersTab extends StatelessWidget {
                       'minNote': noteCtrl.text.trim(),
                       'durationMin': mins,
                     });
+                    SalyaHaptics.confirm();
                     if (ctx.mounted) Navigator.pop(ctx);
                     onRefresh();
                   } catch (e) {

@@ -9,7 +9,8 @@ const { nowIso, getTurkeyDateKey } = require('../utils/time');
 const { verifyRequestUser } = require('./authPlugin');
 const { verifyDormAdmin } = require('./dormAdminRoutes');
 const { askKykAi, ensureDefaultKykFaqs, syncKykAiFts } = require('./bicanAiService');
-const { emitToStaff } = require('../services/realtime');
+const { emitToStaff, emitToUser } = require('../services/realtime');
+const { notifyUser } = require('../services/fcm');
 const { normalizeStaffRole, getAssignmentsForUser, isDormManager } = require('../services/rolesAndBuilding');
 
 function safeParseJsonArray(raw) {
@@ -508,6 +509,7 @@ async function v5Routes(fastify) {
         'Bugün yemekhanede ne var?',
         'Sıradaki otobüs kaçta?',
         'Çamaşırhanede boş makine var mı?',
+        'Kargom gelmiş mi?',
         'Yemekhane şu an kalabalık mı?',
         'Son duyurular neler?',
         'Yurda son giriş saati kaç?',
@@ -820,6 +822,185 @@ async function v5Routes(fastify) {
       `).run(nextName, nextCat, nextTitle, nextDetail, nextAddr, nextPhone, nextActive, now, m.id);
     }
     return reply.send({ ok: true, id: m.id, isActive: Boolean(nextActive) });
+  });
+
+  // =========================================================================
+  // 5. v5.2.0 — CANLI YURT ÖZET ŞERİDİ + KARGO & DANIŞMA BİLDİRİMİ
+  // =========================================================================
+  fastify.get('/api/v1/v5/live-summary', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const today = getTurkeyDateKey();
+    const trNow = new Date(Date.now() + 3 * 3600 * 1000);
+    const curHHMM = trNow.toISOString().slice(11, 16);
+    const curMins = trNow.getUTCHours() * 60 + trNow.getUTCMinutes();
+    const dow = trNow.getUTCDay();
+    const dayKey = dow === 0 ? 'sunday' : (dow === 6 ? 'saturday' : 'weekday');
+
+    // 1) Sıradaki otobüs
+    let nextBus = null;
+    try {
+      const routes = db.prepare('SELECT route_name, direction, departure_times_json, schedule_json FROM shuttle_routes WHERE is_active = 1 ORDER BY sort_order ASC').all();
+      const upcoming = [];
+      for (const r of routes) {
+        let times = [];
+        try {
+          const sched = r.schedule_json ? JSON.parse(r.schedule_json) : null;
+          if (sched && Array.isArray(sched[dayKey]) && sched[dayKey].length) times = sched[dayKey];
+          else times = safeParseJsonArray(r.departure_times_json);
+        } catch {}
+        for (const rawT of times) {
+          const t = String(rawT || '').trim();
+          if (/^\d{2}:\d{2}$/.test(t) && t >= curHHMM) {
+            const [hh, mm] = t.split(':').map(Number);
+            upcoming.push({ time: t, route: r.route_name, direction: r.direction || '', minutesLeft: Math.max(0, (hh * 60 + mm) - curMins) });
+          }
+        }
+      }
+      upcoming.sort((a, b) => a.time.localeCompare(b.time));
+      if (upcoming.length) nextBus = upcoming[0];
+    } catch {}
+
+    // 2) Günün menüsü (öğlen/akşam ana yemek özeti)
+    let dinnerSummary = 'Menü';
+    try {
+      const m = db.prepare('SELECT breakfast_json, dinner_json FROM daily_menus WHERE menu_date = ?').get(today);
+      if (m) {
+        const list = trNow.getUTCHours() < 12 ? safeParseJsonArray(m.breakfast_json) : safeParseJsonArray(m.dinner_json);
+        const pick = list.length >= 2 ? list[1] : (list[0] || 'Günün Menüsü');
+        dinnerSummary = String(pick).slice(0, 26);
+      }
+    } catch {}
+
+    // 3) Çamaşırhane çalışan & boş makine sayısı
+    let freeWashing = 0;
+    let totalWashing = 0;
+    try {
+      const totalRow = db.prepare("SELECT COUNT(*) AS c FROM laundry_machines WHERE kind = 'WASHING' AND is_out_of_order = 0").get();
+      totalWashing = totalRow ? totalRow.c : 0;
+      const busyRow = db.prepare(`
+        SELECT COUNT(DISTINCT b.machine_id) AS c
+        FROM laundry_bookings b
+        JOIN laundry_machines m ON m.id = b.machine_id
+        WHERE m.kind = 'WASHING' AND b.booking_date = ? AND b.status IN ('WASHING', 'BOOKED')
+          AND b.start_time <= ? AND b.end_time > ?
+      `).get(today, curHHMM, curHHMM);
+      freeWashing = Math.max(0, totalWashing - (busyRow ? busyRow.c : 0));
+    } catch {}
+
+    // 4) Öğrencinin danışmada bekleyen kargosu
+    let pendingCargoCount = 0;
+    try {
+      const u = db.prepare('SELECT block_room FROM users WHERE id = ?').get(request.user.id);
+      const roomNorm = String(u?.block_room || '').trim().toUpperCase();
+      const cRow = db.prepare(`
+        SELECT COUNT(*) AS c FROM cargo_notifications
+        WHERE status = 'WAITING' AND (recipient_user_id = ? OR (? != '' AND UPPER(room_no) = ?))
+      `).get(request.user.id, roomNorm, roomNorm);
+      pendingCargoCount = cRow ? cRow.c : 0;
+    } catch {}
+
+    return reply.send({ nextBus, dinnerSummary, freeWashing, totalWashing, pendingCargoCount, updatedAt: nowIso() });
+  });
+
+  fastify.get('/api/v1/cargo/my', { preHandler: [verifyRequestUser] }, async (request, reply) => {
+    const db = getDb();
+    const u = db.prepare('SELECT block_room FROM users WHERE id = ?').get(request.user.id);
+    const roomNorm = String(u?.block_room || '').trim().toUpperCase();
+    const items = db.prepare(`
+      SELECT id, room_no, carrier, note, status, created_by_name, created_at, delivered_at
+      FROM cargo_notifications
+      WHERE recipient_user_id = ? OR (? != '' AND UPPER(room_no) = ?)
+      ORDER BY CASE WHEN status = 'WAITING' THEN 0 ELSE 1 END, created_at DESC
+      LIMIT 30
+    `).all(request.user.id, roomNorm, roomNorm);
+    return reply.send({ items });
+  });
+
+  fastify.get('/api/v1/staff/cargo/list', { preHandler: [verifyPersonelOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const items = db.prepare(`
+      SELECT c.*, u.username AS recipient_username, u.display_name AS recipient_name
+      FROM cargo_notifications c
+      LEFT JOIN users u ON u.id = c.recipient_user_id
+      ORDER BY CASE WHEN c.status = 'WAITING' THEN 0 ELSE 1 END, c.created_at DESC
+      LIMIT 60
+    `).all();
+    return reply.send({ items });
+  });
+
+  fastify.post('/api/v1/staff/cargo/notify', { preHandler: [verifyPersonelOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const b = request.body || {};
+    const roomNo = String(b.roomNo || b.room_no || '').trim().toUpperCase();
+    const username = String(b.username || '').trim().replace(/^@/, '');
+    const carrier = String(b.carrier || 'Kargo').trim().slice(0, 48);
+    const note = String(b.note || '').trim().slice(0, 160);
+    if (!roomNo && !username) {
+      return reply.code(400).send({ error: 'Oda numarası veya öğrenci kullanıcı adı girin.' });
+    }
+    const now = nowIso();
+    let targets = [];
+    if (username) {
+      const u = db.prepare('SELECT id, block_room FROM users WHERE LOWER(username) = LOWER(?) AND status = \'ACTIVE\'').get(username);
+      if (u) targets.push(u);
+    }
+    if (targets.length === 0 && roomNo) {
+      targets = db.prepare(`
+        SELECT id, block_room FROM users
+        WHERE status = 'ACTIVE' AND (UPPER(TRIM(block_room)) = ? OR UPPER(REPLACE(TRIM(block_room), ' ', '')) = ?)
+      `).all(roomNo, roomNo.replace(/\s+/g, ''));
+    }
+
+    const createdIds = [];
+    if (targets.length > 0) {
+      for (const t of targets) {
+        const cid = generateId('crg');
+        db.prepare(`
+          INSERT INTO cargo_notifications (id, room_no, recipient_user_id, carrier, note, status, created_by, created_by_name, created_at)
+          VALUES (?, ?, ?, ?, ?, 'WAITING', ?, ?, ?)
+        `).run(cid, roomNo || (t.block_room || '-'), t.id, carrier, note, request.user.id, request.user.display_name || request.user.username || 'Danışma', now);
+        createdIds.push(cid);
+        const bodyTxt = `${carrier} paketiniz danışmaya ulaştı${note ? ` (${note})` : ''}. Kimliğinizle teslim alabilirsiniz.`;
+        try {
+          await notifyUser(db, { userId: t.id, type: 'CARGO', title: '📦 Kargonuz Danışmada!', body: bodyTxt, entityType: 'CARGO', entityId: cid });
+          emitToUser(t.id, { type: 'CARGO_UPDATED', cargoId: cid });
+        } catch (_) {}
+      }
+    } else {
+      // Oda eşleşmese bile kayıt oluştur (öğrenci profiline oda ekleyince otomatik görür)
+      const cid = generateId('crg');
+      db.prepare(`
+        INSERT INTO cargo_notifications (id, room_no, recipient_user_id, carrier, note, status, created_by, created_by_name, created_at)
+        VALUES (?, ?, NULL, ?, ?, 'WAITING', ?, ?, ?)
+      `).run(cid, roomNo || username, carrier, note, request.user.id, request.user.display_name || request.user.username || 'Danışma', now);
+      createdIds.push(cid);
+    }
+
+    emitToStaff({ type: 'CARGO_UPDATED' });
+    return reply.send({ ok: true, count: createdIds.length, notifiedUsers: targets.length, ids: createdIds });
+  });
+
+  fastify.post('/api/v1/staff/cargo/:id/delivered', { preHandler: [verifyPersonelOrAdmin] }, async (request, reply) => {
+    const db = getDb();
+    const row = db.prepare('SELECT * FROM cargo_notifications WHERE id = ?').get(request.params.id);
+    if (!row) return reply.code(404).send({ error: 'Kargo kaydı bulunamadı.' });
+    const now = nowIso();
+    db.prepare("UPDATE cargo_notifications SET status = 'DELIVERED', delivered_at = ? WHERE id = ?").run(now, row.id);
+    if (row.recipient_user_id) {
+      try {
+        await notifyUser(db, {
+          userId: row.recipient_user_id,
+          type: 'CARGO',
+          title: '📦 Kargo Teslim Edildi',
+          body: `${row.carrier || 'Kargo'} paketiniz danışmadan teslim alındı.`,
+          entityType: 'CARGO',
+          entityId: row.id,
+        });
+        emitToUser(row.recipient_user_id, { type: 'CARGO_UPDATED', cargoId: row.id });
+      } catch (_) {}
+    }
+    emitToStaff({ type: 'CARGO_UPDATED' });
+    return reply.send({ ok: true, id: row.id });
   });
 }
 

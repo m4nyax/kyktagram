@@ -160,7 +160,14 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      FeedScreen(api: widget.api, realtime: _realtime),
+      FeedScreen(
+        api: widget.api,
+        realtime: _realtime,
+        onJumpTab: (i) {
+          SalyaHaptics.select();
+          setState(() => _index = i);
+        },
+      ),
       MenuScreen(api: widget.api, realtime: _realtime),
       ListingsScreen(api: widget.api, realtime: _realtime),
       GelScreen(api: widget.api, realtime: _realtime),
@@ -179,23 +186,30 @@ class _MainShellState extends State<MainShell> {
       ),
     ];
 
-    return Scaffold(
-      body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        bottom: true,
-        child: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Post'),
-          NavigationDestination(icon: Icon(Icons.restaurant_menu_outlined), selectedIcon: Icon(Icons.restaurant_menu), label: 'Menü'),
-          NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'İlanlar'),
-          NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'Gel'),
-          NavigationDestination(icon: Icon(Icons.auto_awesome_mosaic_outlined), selectedIcon: Icon(Icons.auto_awesome_mosaic), label: 'Stüdyo'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profil'),
-        ],
+    return SalyaBackGuard(
+      currentIndex: _index,
+      onNavigateHome: (i) => setState(() => _index = i),
+      child: Scaffold(
+        body: IndexedStack(index: _index, children: pages),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          bottom: true,
+          child: NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: (i) {
+              SalyaHaptics.select();
+              setState(() => _index = i);
+            },
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Post'),
+              NavigationDestination(icon: Icon(Icons.restaurant_menu_outlined), selectedIcon: Icon(Icons.restaurant_menu), label: 'Menü'),
+              NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'İlanlar'),
+              NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'Gel'),
+              NavigationDestination(icon: Icon(Icons.auto_awesome_mosaic_outlined), selectedIcon: Icon(Icons.auto_awesome_mosaic), label: 'Stüdyo'),
+              NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profil'),
+            ],
+          ),
         ),
       ),
     );

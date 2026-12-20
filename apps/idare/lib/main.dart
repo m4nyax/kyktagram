@@ -234,6 +234,7 @@ class _IdareHomeMenuState extends State<IdareHomeMenu> {
     final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     final items = <Map<String, dynamic>>[
       {'icon': Icons.layers_outlined, 'title': 'Kat Kanalları (0, 1, 2, 3)', 'sub': 'Görevli & idare resimli kat sohbet kanalları', 'id': 'floor_channels'},
+      {'icon': Icons.inventory_2_outlined, 'title': 'Kargo & Danışma Bildirimi', 'sub': 'Oda seçip tek tıkla kargo ulaştı bildirimi gönder', 'id': 'cargo_staff'},
       {'icon': Icons.analytics_outlined, 'title': 'Canlı İstatistikler & Rapor', 'sub': '%100 Türkçe öğrenci, arıza, çamaşırhane ve AI özetleri', 'id': 'stats_v5'},
       {'icon': Icons.storefront_outlined, 'title': 'Esnaf, Onaylı Kodlar & İstatistik', 'sub': 'Biga esnaf yönetimi, kullanılan kuponlar ve trendler', 'id': 'merchants_v5'},
       {'icon': Icons.auto_awesome_outlined, 'title': 'KYK AI Soru Havuzu', 'sub': 'Öğrencilerin KYK AI sorularını incele & bilgi tabanına ekle', 'id': 'kyk_ai_pool'},
@@ -256,13 +257,16 @@ class _IdareHomeMenuState extends State<IdareHomeMenu> {
       {'icon': Icons.notifications_active_outlined, 'title': 'Acil / Toplu Bildirim', 'sub': 'Tüm öğrencilere anında bildirim', 'id': 'notify'},
     ];
 
-    return Scaffold(
+    return SalyaBackGuard(
+      currentIndex: 0,
+      onNavigateHome: (_) {},
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('KYK Personel & İdare'),
         actions: [
-          IconButton(icon: Icon(themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: onToggleTheme),
-          IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () => showSalyaUpdateDialog(context, api: api, currentVersion: kSalyaAppVersion, appKeyword: 'idare')),
-          IconButton(icon: const Icon(Icons.logout), onPressed: onLogout),
+          IconButton(icon: Icon(themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined), onPressed: () { SalyaHaptics.select(); onToggleTheme(); }),
+          IconButton(icon: const Icon(Icons.system_update_outlined), tooltip: 'Güncelleme Kontrol Et', onPressed: () { SalyaHaptics.tap(); showSalyaUpdateDialog(context, api: api, currentVersion: kSalyaAppVersion, appKeyword: 'idare'); }),
+          IconButton(icon: const Icon(Icons.logout), onPressed: () { SalyaHaptics.confirm(); onLogout(); }),
         ],
       ),
       body: SafeArea(
@@ -281,6 +285,8 @@ class _IdareHomeMenuState extends State<IdareHomeMenu> {
                 Widget target;
                 if (id == 'floor_channels') {
                   target = FloorChannelsScreen(api: api);
+                } else if (id == 'cargo_staff') {
+                  target = StaffCargoScreen(api: api);
                 } else if (id == 'stats_v5') {
                   target = Scaffold(appBar: AppBar(title: const Text('Canlı İstatistikler & Rapor')), body: TurkishStatsAndReportsScreen(api: api));
                 } else if (id == 'merchants_v5') {
@@ -329,6 +335,7 @@ class _IdareHomeMenuState extends State<IdareHomeMenu> {
           },
         ),
       ),
+    ),
     );
   }
 }

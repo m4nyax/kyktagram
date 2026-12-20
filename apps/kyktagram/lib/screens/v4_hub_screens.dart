@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import '../services/smart_reminders_service.dart';
+import 'cargo_screen.dart';
 import 'menu_screen.dart';
 import 'v26_screens.dart';
 import 'v3_hub_screen.dart';
@@ -300,7 +302,32 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
     } catch (_) {}
   }
 
-  void _handleAction(String route) {
+  Future<void> _handleAction(String route, {String? payload}) async {
+    SalyaHaptics.tap();
+    if (route == 'shuttle_alarm' && payload != null && payload.isNotEmpty) {
+      await SmartRemindersService.scheduleQuickBusAlarm(payload);
+      SalyaHaptics.confirm();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$payload otobüsü için 10 dk önce alarm kuruldu!')),
+        );
+      }
+      return;
+    }
+    if (route == 'curfew_reminder') {
+      await SmartRemindersService.setCurfewReminder(enabled: true, minBefore: 45);
+      SalyaHaptics.confirm();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Her akşam 22:15 (son girişe 45 dk kala) hatırlatıcı aktif edildi!')),
+        );
+      }
+      return;
+    }
+    if (route == 'cargo') {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => StudentCargoScreen(api: widget.api, realtime: widget.realtime)));
+      return;
+    }
     if (route == 'menu') {
       Navigator.push(context, MaterialPageRoute(builder: (_) => MenuScreen(api: widget.api, realtime: widget.realtime)));
     } else if (route == 'shuttle') {
@@ -392,10 +419,10 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (!isUser && m['source'] == 'LIVE_DATA')
+                        if (!isUser && (m['source'] == 'LIVE_DATA' || m['source'] == 'LIVE_SQLITE'))
                           Padding(
                             padding: const EdgeInsets.only(bottom: 4),
-                            child: Text('● CANLI YURT VERİSİ', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: cs.onSurface.withValues(alpha: 0.65))),
+                            child: Text('● CANLI YURT VERİSİ', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: SalyaTheme.accentText(context))),
                           ),
                         Text(
                           (m['text'] as String?) ?? '',
@@ -408,11 +435,21 @@ class _BicanAiScreenState extends State<BicanAiScreen> {
                             runSpacing: 6,
                             children: actions.map((a) {
                               final am = a as Map<String, dynamic>;
-                              return OutlinedButton(
-                                style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                                onPressed: () => _handleAction((am['route'] as String?) ?? ''),
-                                child: Text((am['label'] as String?) ?? 'Aç', style: const TextStyle(fontSize: 12)),
-                              );
+                              final isQuick = am['route'] == 'shuttle_alarm' || am['route'] == 'curfew_reminder' || am['route'] == 'cargo';
+                              return isQuick
+                                  ? ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      ),
+                                      onPressed: () => _handleAction((am['route'] as String?) ?? '', payload: am['payload']?.toString()),
+                                      child: Text((am['label'] as String?) ?? 'Aç', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                                    )
+                                  : OutlinedButton(
+                                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                                      onPressed: () => _handleAction((am['route'] as String?) ?? '', payload: am['payload']?.toString()),
+                                      child: Text((am['label'] as String?) ?? 'Aç', style: const TextStyle(fontSize: 12)),
+                                    );
                             }).toList(),
                           ),
                         ],

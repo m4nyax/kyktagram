@@ -146,21 +146,28 @@ class _PanelShellState extends State<PanelShell> {
       ),
     ];
 
-    return Scaffold(
-      body: IndexedStack(index: _idx, children: pages),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        bottom: true,
-        child: NavigationBar(
-        selectedIndex: _idx,
-        onDestinationSelected: (i) => setState(() => _idx = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.shield_outlined), selectedIcon: Icon(Icons.shield), label: 'Moderasyon'),
-          NavigationDestination(icon: Icon(Icons.dashboard_customize_outlined), selectedIcon: Icon(Icons.dashboard_customize), label: 'İçerik & Gel'),
-          NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Üyeler'),
-          NavigationDestination(icon: Icon(Icons.campaign_outlined), selectedIcon: Icon(Icons.campaign), label: 'Yurt & Menü'),
-          NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns), label: 'Sunucu'),
-        ],
+    return SalyaBackGuard(
+      currentIndex: _idx,
+      onNavigateHome: (i) => setState(() => _idx = i),
+      child: Scaffold(
+        body: IndexedStack(index: _idx, children: pages),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          bottom: true,
+          child: NavigationBar(
+            selectedIndex: _idx,
+            onDestinationSelected: (i) {
+              SalyaHaptics.select();
+              setState(() => _idx = i);
+            },
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.shield_outlined), selectedIcon: Icon(Icons.shield), label: 'Moderasyon'),
+              NavigationDestination(icon: Icon(Icons.dashboard_customize_outlined), selectedIcon: Icon(Icons.dashboard_customize), label: 'İçerik & Gel'),
+              NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Üyeler'),
+              NavigationDestination(icon: Icon(Icons.campaign_outlined), selectedIcon: Icon(Icons.campaign), label: 'Yurt & Menü'),
+              NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns), label: 'Sunucu'),
+            ],
+          ),
         ),
       ),
     );

@@ -22,6 +22,7 @@ class _MenuScreenState extends State<MenuScreen> {
   List<dynamic> _weekDays = [];
   String _day = 'today'; // today | tomorrow | week
   bool _loading = true;
+  bool _isOfflineCache = false;
   final _commentCtrl = TextEditingController();
   int _selectedStars = 0;
   bool _sendingComment = false;
@@ -37,17 +38,43 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 
   Future<void> _load({bool silent = false}) async {
-    if (!silent) setState(() => _loading = true);
+    final path = _day == 'week' ? '/api/v1/menu/week' : '/api/v1/menu/today';
+    final query = _day == 'tomorrow' ? {'day': 'tomorrow'} : null;
+
+    // 0ms Offline-First: diskte önbellek varsa anında ekrana bas
+    if (!silent) {
+      final cached = await widget.api.readLocalCache(path, query);
+      if (cached != null && mounted) {
+        setState(() {
+          if (_day == 'week') {
+            _weekDays = (cached['days'] as List?) ?? [];
+          } else {
+            _menu = cached;
+          }
+          _isOfflineCache = true;
+          _loading = false;
+        });
+      } else if (mounted) {
+        setState(() => _loading = true);
+      }
+    }
+
     try {
-      if (_day == 'week') {
-        final res = await widget.api.getCached('/api/v1/menu/week');
-        if (mounted) setState(() => _weekDays = (res['days'] as List?) ?? []);
-      } else {
-        final res = await widget.api.getCached('/api/v1/menu/today', _day == 'tomorrow' ? {'day': 'tomorrow'} : null);
-        if (mounted) setState(() => _menu = res);
+      final res = await widget.api.getCached(path, query);
+      if (mounted) {
+        setState(() {
+          if (_day == 'week') {
+            _weekDays = (res['days'] as List?) ?? [];
+          } else {
+            _menu = res;
+          }
+          _isOfflineCache = res['_fromCache'] == true;
+        });
       }
     } catch (e) {
-      if (!silent && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (!silent && mounted && _menu == null && _weekDays.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -69,6 +96,7 @@ class _MenuScreenState extends State<MenuScreen> {
         'body': body,
       });
       if (mounted) {
+        SalyaHaptics.confirm();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -109,12 +137,24 @@ class _MenuScreenState extends State<MenuScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('KYK Günün Menüsü'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('KYK Günün Menüsü'),
+            if (_isOfflineCache) ...[
+              const SizedBox(width: 8),
+              const SalyaBadge('Çevrimdışı', inverted: false),
+            ],
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Favori Yemek Uyarısı',
             icon: const Icon(Icons.notifications_active_outlined),
-            onPressed: () => showFavoriteMealsSheet(context, widget.api),
+            onPressed: () {
+              SalyaHaptics.tap();
+              showFavoriteMealsSheet(context, widget.api);
+            },
           ),
         ],
       ),

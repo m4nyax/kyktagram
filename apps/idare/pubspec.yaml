@@ -1,6 +1,6 @@
 name: idare
-description: KYK Yurt İdaresi Yönetim Uygulaması — Sayın Studio (v5.1.2)
-version: 5.1.2+18
+description: KYK Yurt İdaresi Yönetim Uygulaması — Sayın Studio (v5.2.0)
+version: 5.2.0+19
 publish_to: none
 
 environment:

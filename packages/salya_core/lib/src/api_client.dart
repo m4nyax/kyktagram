@@ -257,6 +257,25 @@ class SalyaApiClient {
     );
   }
 
+  /// Disk önbelleğini ağ beklemeden 0ms içinde okur (Offline-First başlangıç için)
+  Future<Map<String, dynamic>?> readLocalCache(String path, [Map<String, String>? query]) async {
+    final qKey = query == null || query.isEmpty
+        ? ''
+        : '?${query.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    final cacheKey = 'salya_cache:$path$qKey';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(cacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          return {...decoded, '_fromCache': true};
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Çevrimdışı önbellekli GET: canlı veriyi alır ve SharedPreferences'a kaydeder;
   /// internet yoksa son önbelleği '_fromCache: true' etiketiyle döner.
   Future<Map<String, dynamic>> getCached(String path, [Map<String, String>? query]) async {

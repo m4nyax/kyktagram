@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { registerDeviceToken, getFcmDiagnostics } = require('../services/fcm');
-const PKG_VERSION = require('../../package.json').version || '5.1.2';
+const PKG_VERSION = require('../../package.json').version || '5.2.0';
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const { getDb } = require('../db/database');

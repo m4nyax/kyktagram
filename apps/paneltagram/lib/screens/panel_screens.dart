@@ -84,7 +84,7 @@ class _PanelLoginScreenState extends State<PanelLoginScreen> {
             ),
             const SizedBox(height: 12),
             const Text('PanelTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v5.1.2', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            const Text('KYKTagram Yönetim, Moderasyon & Sunucu Kontrolü v5.2.0', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
             const SizedBox(height: 24),
             Row(
               children: [
@@ -1000,7 +1000,7 @@ class _PanelServerTabState extends State<PanelServerTab> {
                       ],
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Koyu Monokrom Tema'),
+                        title: const Text('Koyu Volt Limon Tema'),
                         value: widget.themeMode == ThemeMode.dark,
                         onChanged: (v) => widget.onThemeChanged(v ? ThemeMode.dark : ThemeMode.light),
                       ),

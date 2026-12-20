@@ -1,6 +1,6 @@
 name: salya_ui_kit
-description: Sayın Studio ortak Siyah-Beyaz (Açık/Koyu) Monokrom Tasarım Sistemi
-version: 1.1.0
+description: Sayın Studio ortak Siyah-Beyaz-Elektrik Volt Limon (#C8FF00) Tasarım Sistemi
+version: 1.2.0
 publish_to: none
 
 environment:
@@ -10,4 +10,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  salya_core:
+    path: ../salya_core
   image_picker: ^1.1.2
+  open_filex: ^4.5.0
+  url_launcher: ^6.3.1

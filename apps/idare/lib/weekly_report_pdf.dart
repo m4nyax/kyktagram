@@ -185,7 +185,7 @@ Future<void> exportIdareWeeklyReportPdf({
         pw.SizedBox(height: 18),
         pw.Center(
           child: pw.Text(
-            'Sayın Studio · KYKTagram Ekosistemi v5.1.2 Resmi Özet Çıktısı',
+            'Sayın Studio · KYKTagram Ekosistemi v5.2.0 Resmi Özet Çıktısı',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
         ),

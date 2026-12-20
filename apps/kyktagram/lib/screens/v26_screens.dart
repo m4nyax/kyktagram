@@ -251,11 +251,24 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
   }
 
   Future<void> _load({bool silent = false}) async {
+    // 0ms Offline-First: disk önbelleği varsa anında göster
     if (!silent) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
+      final cached = await widget.api.readLocalCache('/api/v1/shuttle/schedules');
+      final rawC = cached?['items'];
+      if (rawC is List && rawC.isNotEmpty && mounted) {
+        final parsed = rawC.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        setState(() {
+          _routes = parsed;
+          if (_selectedRouteIdx >= _routes.length) _selectedRouteIdx = 0;
+          _loading = false;
+          _error = null;
+        });
+      } else if (mounted) {
+        setState(() {
+          _loading = true;
+          _error = null;
+        });
+      }
     }
     try {
       final res = await widget.api.getCached('/api/v1/shuttle/schedules');
@@ -272,7 +285,7 @@ class _ShuttleScheduleScreenState extends State<ShuttleScheduleScreen> {
         });
       }
     } catch (e) {
-      if (mounted && !silent) {
+      if (mounted && !silent && _routes.isEmpty) {
         setState(() {
           _error = '$e';
           _loading = false;

@@ -1,4 +1,4 @@
-name: Build & Release KYKTagram Ekosistemi v5.1.2 APKs (4 App)
+name: Build & Release KYKTagram Ekosistemi v5.2.0 APKs (4 App)
 
 on:
   workflow_dispatch:
@@ -338,7 +338,7 @@ jobs:
           # 8. ProGuard / R8 Koruma Kuralları (MLKit + CameraX + mobile_scanner genericError çözümü)
           pg_path = os.path.join(app_dir, 'android/app/proguard-rules.pro')
           pg_rules = '\n'.join([
-              '# KYKTagram v5.1.2 — CameraX, MLKit & mobile_scanner R8 koruma kurallari',
+              '# KYKTagram v5.2.0 — CameraX, MLKit & mobile_scanner R8 koruma kurallari',
               '-keep class com.google.mlkit.** { *; }',
               '-keep class com.google.android.gms.vision.** { *; }',
               '-keep class androidx.camera.** { *; }',
@@ -371,7 +371,7 @@ jobs:
 
           EOF
 
-      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.1.2)
+      - name: KYKTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -381,9 +381,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v5.1.2.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../KYKTagram-v5.2.0.apk
 
-      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.1.2)
+      - name: PanelTagram Android İskeleti, Analyze & Kalıcı İmzalı APK Derleme (v5.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -393,9 +393,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || (echo "NDK/SDK geçici indirme hatası, tekrar deneniyor..." && flutter build apk --release)
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v5.1.2.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PanelTagram-v5.2.0.apk
 
-      - name: PersonelPanel Android İskeleti, Analyze & APK Derleme (v5.1.2)
+      - name: PersonelPanel Android İskeleti, Analyze & APK Derleme (v5.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -405,9 +405,9 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../PersonelPanel-v5.1.2.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../PersonelPanel-v5.2.0.apk
 
-      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v5.1.2)
+      - name: Yurt İdaresi Android İskeleti, Analyze & APK Derleme (v5.2.0)
         env:
           SALYA_KEYSTORE_PASS: ${{ secrets.SALYA_KEYSTORE_PASS }}
         run: |
@@ -417,43 +417,46 @@ jobs:
           flutter pub get
           rm -rf test && flutter analyze lib --no-fatal-infos --no-fatal-warnings
           flutter build apk --release || flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v5.1.2.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Idare-v5.2.0.apk
 
       - name: KYKTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: KYKTagram-v5.1.2-APK
-          path: KYKTagram-v5.1.2.apk
+          name: KYKTagram-v5.2.0-APK
+          path: KYKTagram-v5.2.0.apk
 
       - name: PanelTagram APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PanelTagram-v5.1.2-APK
-          path: PanelTagram-v5.1.2.apk
+          name: PanelTagram-v5.2.0-APK
+          path: PanelTagram-v5.2.0.apk
 
       - name: PersonelPanel APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: PersonelPanel-v5.1.2-APK
-          path: PersonelPanel-v5.1.2.apk
+          name: PersonelPanel-v5.2.0-APK
+          path: PersonelPanel-v5.2.0.apk
 
       - name: İdare APK Artifact Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Idare-v5.1.2-APK
-          path: Idare-v5.1.2.apk
+          name: Idare-v5.2.0-APK
+          path: Idare-v5.2.0.apk
 
-      - name: GitHub Releases OTA Sürümü Yayınla (v5.1.2)
+      - name: GitHub Releases OTA Sürümü Yayınla (v5.2.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.1.2
-          name: KYKTagram Ekosistemi v5.1.2 (4 APK)
+          tag_name: v5.2.0
+          name: KYKTagram Ekosistemi v5.2.0 (4 APK)
           body: |
-            ## KYKTagram Ekosistemi v5.1.2 (Sayın Studio)
-            - **Stüdyo Marka Güncellemesi**: Tüm mobil uygulamalar, web panelleri, e-posta bildirimleri, PDF çıktıları ve sunucu arayüzlerinde stüdyo adı **Sayın Studio** olarak güncellendi (SS logosu ve Android/Firebase paket kimlikleri korundu).
-            - **Otomatik Veritabanı Rozet Geçişi**: Mevcut kurulumlardaki stüdyo rozetleri açılışta otomatik olarak **Sayın Studio** şeklinde güncellenir.
+            ## KYKTagram Ekosistemi v5.2.0 (Sayın Studio · Elektrik Volt Limon)
+            - **Yeni Marka & Tasarım Kimliği**: Tüm 4 mobil uygulama ve web panelleri **Siyah + Beyaz + Elektrik Volt Limon (`#C8FF00`)** dinamik açık/koyu tema sistemine geçirildi.
+            - **Ana Sayfa Canlı Yurt Özet Şeridi & Offline-First**: İlk saniyede canlı otobüs geri sayımı, günün menüsü, çamaşırhane boş makine ve bekleyen kargo özeti; otobüs/menü 0ms disk önbelleğiyle çevrimdışı da açılır.
+            - **Akıllı Geri Tuşu & Gelişmiş Dokunsal Titreşim (`SalyaBackGuard` + `SalyaHaptics`)**: 4 uygulamada sekmelerden ana sayfaya dönen, çift geri basışla güvenli çıkış yapan donanım geri tuşu ve tüm etkileşimlerde dokunsal titreşim.
+            - **Kargo & Danışma Bildirimi + Ortak Taksi + Akıllı Hatırlatıcılar**: Görevli/İdare tek tıkla odaya kargo bildirimi gönderir; Ortak Taksi (Biga ↔ KYK) hızlı şablonları; 23:00 Son Giriş, Kahvaltı/Akşam Yemeği ve 5 dk çamaşır geri sayım hatırlatıcıları.
+            - **KYK AI Hızlı Aksiyon Butonları & Kod Birleştirme**: AI yanıtlarından tek tıkla 10 dk otobüs alarmı, 22:15 son giriş hatırlatıcısı ve kargo sorgulama; ortak `update_dialog` ve `floor_channels` ekranları `salya_ui_kit` altında tek kaynakta birleştirildi.
           files: |
-            KYKTagram-v5.1.2.apk
-            PanelTagram-v5.1.2.apk
-            PersonelPanel-v5.1.2.apk
-            Idare-v5.1.2.apk
+            KYKTagram-v5.2.0.apk
+            PanelTagram-v5.2.0.apk
+            PersonelPanel-v5.2.0.apk
+            Idare-v5.2.0.apk

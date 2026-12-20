@@ -1532,6 +1532,23 @@ function seedInitialData(db) {
     "CHECK (theme_mode IN ('light', 'dark', 'system'))"
   );
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cargo_notifications (
+      id TEXT PRIMARY KEY,
+      room_no TEXT NOT NULL,
+      recipient_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      carrier TEXT DEFAULT '',
+      note TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'WAITING' CHECK (status IN ('WAITING', 'DELIVERED')),
+      created_by TEXT NOT NULL,
+      created_by_name TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      delivered_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_cargo_room_status ON cargo_notifications(room_no, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_cargo_user_status ON cargo_notifications(recipient_user_id, status, created_at DESC);
+  `);
+
   const today = getTurkeyDateKey();
   db.prepare(`
     INSERT OR IGNORE INTO daily_menus (id, menu_date, breakfast_json, dinner_json, note, updated_at)

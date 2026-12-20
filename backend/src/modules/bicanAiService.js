@@ -242,7 +242,10 @@ function queryLiveShuttleTool(db, normQuery) {
         confidence: 0.95,
         source: 'LIVE_SQLITE',
         answer: `Şu anki saate (${curHHMM}) göre sıradaki yurt önü seferleri:\n${list}`,
-        actions: [{ route: 'shuttle', label: 'Tüm Otobüs Saatleri' }],
+        actions: [
+          { route: 'shuttle_alarm', label: `${top[0].departure_time}'e Alarm Kur`, payload: top[0].departure_time },
+          { route: 'shuttle', label: 'Tüm Otobüs Saatleri' },
+        ],
       };
     }
   } catch {}
@@ -397,6 +400,39 @@ function searchLocalKb(db, clauseText, sessionCtx) {
   return best && best.score >= 0.45 ? best : null;
 }
 
+function queryLiveCargoTool(db, userId, normQuery) {
+  if (!/(kargo|paket|danisma.*gel|kargom)/.test(normQuery) || !userId) return null;
+  try {
+    const u = db.prepare('SELECT block_room FROM users WHERE id = ?').get(userId);
+    const roomNorm = String(u?.block_room || '').trim().toUpperCase();
+    const rows = db.prepare(`
+      SELECT carrier, note, status, created_at
+      FROM cargo_notifications
+      WHERE status = 'WAITING' AND (recipient_user_id = ? OR (? != '' AND UPPER(room_no) = ?))
+      ORDER BY created_at DESC LIMIT 5
+    `).all(userId, roomNorm, roomNorm);
+    if (rows.length > 0) {
+      const list = rows.map((r) => `• ${r.carrier || 'Kargo'}${r.note ? ` — ${r.note}` : ''}`).join('\n');
+      return {
+        intent: 'LIVE_CARGO',
+        confidence: 0.96,
+        source: 'LIVE_SQLITE',
+        answer: `Danışmada bekleyen ${rows.length} kargon bulunuyor:\n${list}\nKimliğinle danışmadan teslim alabilirsin.`,
+        actions: [{ route: 'cargo', label: 'Kargolarımı Gör' }],
+      };
+    }
+    return {
+      intent: 'LIVE_CARGO',
+      confidence: 0.92,
+      source: 'LIVE_SQLITE',
+      answer: 'Şu an danışmada senin veya odan adına bekleyen bir kargo kaydı görünmüyor. Kargon ulaştığında sana anında bildirim düşecek.',
+      actions: [{ route: 'cargo', label: 'Kargo Geçmişi' }],
+    };
+  } catch {
+    return null;
+  }
+}
+
 function answerSingleClause(db, userId, clause, sessionCtx) {
   const { normalized } = tokenizeAndNormalize(clause);
 
@@ -405,6 +441,7 @@ function answerSingleClause(db, userId, clause, sessionCtx) {
     queryLiveMenuTool(db, normalized) ||
     queryLiveLaundryTool(db, userId, normalized) ||
     queryLiveShuttleTool(db, normalized) ||
+    queryLiveCargoTool(db, userId, normalized) ||
     queryLiveTicketsTool(db, userId, normalized) ||
     queryLiveAnnouncementsTool(db, normalized);
 
@@ -414,6 +451,12 @@ function answerSingleClause(db, userId, clause, sessionCtx) {
   const kbHit = searchLocalKb(db, clause, sessionCtx);
   if (kbHit) {
     setSessionContext(userId, kbHit.faq.category, kbHit.tokens);
+    const acts = kbHit.faq.action_route
+      ? [{ route: kbHit.faq.action_route, label: kbHit.faq.action_label || 'İlgili Ekranı Aç' }]
+      : [];
+    if (/(son giris|23:00|gec kal)/.test(normalized) && !acts.some((a) => a.route === 'curfew_reminder')) {
+      acts.push({ route: 'curfew_reminder', label: '22:15 Son Giriş Hatırlatıcısı' });
+    }
     return {
       intent: 'FAQ_MATCH',
       faqId: kbHit.faq.id,
@@ -421,9 +464,7 @@ function answerSingleClause(db, userId, clause, sessionCtx) {
       confidence: Number(kbHit.score.toFixed(3)),
       source: 'LOCAL_KB_FTS5',
       answer: kbHit.faq.answer,
-      actions: kbHit.faq.action_route
-        ? [{ route: kbHit.faq.action_route, label: kbHit.faq.action_label || 'İlgili Ekranı Aç' }]
-        : [],
+      actions: acts,
     };
   }
   return null;

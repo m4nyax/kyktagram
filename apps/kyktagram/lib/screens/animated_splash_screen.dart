@@ -141,15 +141,16 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
 
               if (showSweep) {
                 final beginX = -1.6 + (sweepPos * 3.2);
+                final sweepAccent = isDark ? const Color(0xFFC8FF00) : const Color(0xFF4D7C0F);
                 emblem = ShaderMask(
                   blendMode: BlendMode.srcATop,
                   shaderCallback: (bounds) => ui.Gradient.linear(
                     Offset(bounds.width * beginX, 0),
                     Offset(bounds.width * (beginX + 0.55), bounds.height),
                     [
-                      fgColor.withOpacity(0.0),
-                      fgColor.withOpacity(isDark ? 0.85 : 0.45),
-                      fgColor.withOpacity(0.0),
+                      sweepAccent.withOpacity(0.0),
+                      sweepAccent.withOpacity(isDark ? 0.90 : 0.65),
+                      sweepAccent.withOpacity(0.0),
                     ],
                     const [0.0, 0.5, 1.0],
                   ),
@@ -184,7 +185,7 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
                           Text(
                             'SAYIN STUDIO',
                             style: TextStyle(
-                              color: fgColor.withOpacity(0.58),
+                              color: isDark ? const Color(0xFFC8FF00) : const Color(0xFF4D7C0F),
                               fontSize: 10.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 2.6,

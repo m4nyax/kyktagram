@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'haptics.dart';
+import 'theme.dart';
 
 class SalyaCard extends StatelessWidget {
   final Widget child;
@@ -23,7 +25,12 @@ class SalyaCard extends StatelessWidget {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
+        onTap: onTap == null
+            ? null
+            : () {
+                SalyaHaptics.select();
+                onTap!();
+              },
         child: Padding(padding: padding, child: child),
       ),
     );
@@ -55,7 +62,7 @@ class SalyaButton extends StatelessWidget {
             height: 18,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: outlined ? cs.primary : cs.onPrimary,
+              color: outlined ? cs.onSurface : cs.onPrimary,
             ),
           )
         : Row(
@@ -69,9 +76,14 @@ class SalyaButton extends StatelessWidget {
 
     if (outlined) {
       return OutlinedButton(
-        onPressed: loading ? null : onPressed,
+        onPressed: (loading || onPressed == null)
+            ? null
+            : () {
+                SalyaHaptics.tap();
+                onPressed!();
+              },
         style: OutlinedButton.styleFrom(
-          foregroundColor: cs.primary,
+          foregroundColor: cs.onSurface,
           side: BorderSide(color: cs.outline, width: 1.2),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -81,7 +93,12 @@ class SalyaButton extends StatelessWidget {
     }
 
     return ElevatedButton(
-      onPressed: loading ? null : onPressed,
+      onPressed: (loading || onPressed == null)
+          ? null
+          : () {
+              SalyaHaptics.tap();
+              onPressed!();
+            },
       style: ElevatedButton.styleFrom(
         backgroundColor: cs.primary,
         foregroundColor: cs.onPrimary,
@@ -185,13 +202,18 @@ class SalyaStarBar extends StatelessWidget {
         final starNum = i + 1;
         final filled = starNum <= rating;
         return GestureDetector(
-          onTap: onSelect == null ? null : () => onSelect!(starNum),
+          onTap: onSelect == null
+              ? null
+              : () {
+                  SalyaHaptics.select();
+                  onSelect!(starNum);
+                },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Icon(
               filled ? Icons.star : Icons.star_border,
               size: size,
-              color: filled ? cs.primary : cs.onSurface.withValues(alpha: 0.45),
+              color: filled ? SalyaTheme.accentText(context) : cs.onSurface.withValues(alpha: 0.45),
             ),
           ),
         );
@@ -290,7 +312,7 @@ class SalyaMiniBarChart extends StatelessWidget {
                               child: Container(
                                 width: double.infinity,
                                 decoration: BoxDecoration(
-                                  color: cs.primary,
+                                  color: SalyaTheme.accentText(context),
                                   borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
                                 ),
                               ),

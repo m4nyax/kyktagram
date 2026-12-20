@@ -5,16 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import 'cargo_screen.dart';
 import 'extras_screens.dart';
 import 'profile_screen.dart';
 import 'story_viewer_screen.dart';
+import 'v26_screens.dart';
 import 'v3_hub_screen.dart';
+import 'v4_hub_screens.dart';
 
 class FeedScreen extends StatefulWidget {
   final SalyaApiClient api;
   final SalyaRealtimeClient? realtime;
+  final ValueChanged<int>? onJumpTab;
 
-  const FeedScreen({super.key, required this.api, this.realtime});
+  const FeedScreen({super.key, required this.api, this.realtime, this.onJumpTab});
 
   @override
   State<FeedScreen> createState() => _FeedScreenState();
@@ -24,6 +28,7 @@ class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> _posts = [];
   List<dynamic> _stories = [];
   List<dynamic> _announcements = [];
+  Map<String, dynamic>? _liveSummary;
   int _unreadNotifications = 0;
   int _unreadDmMessages = 0;
   bool _loading = true;
@@ -35,20 +40,27 @@ class _FeedScreenState extends State<FeedScreen> {
     _load();
     _wsSub = widget.realtime?.events.listen((ev) {
       final t = ev['type'];
-      if (t == 'FEED_UPDATED' || t == 'STORY_UPDATED' || t == 'ANNOUNCEMENT_UPDATED' || t == 'PROFILE_UPDATED' || t == 'DM_NEW' || t == 'NOTIFICATION_NEW') {
+      if (t == 'FEED_UPDATED' || t == 'STORY_UPDATED' || t == 'ANNOUNCEMENT_UPDATED' || t == 'PROFILE_UPDATED' || t == 'DM_NEW' || t == 'NOTIFICATION_NEW' || t == 'MENU_UPDATED' || t == 'CARGO_UPDATED' || t == 'laundry:state_changed') {
         _load(silent: true);
       }
     });
   }
 
   Future<void> _load({bool silent = false}) async {
-    if (!silent) setState(() => _loading = true);
+    if (!silent) {
+      final cachedSum = await widget.api.readLocalCache('/api/v1/v5/live-summary');
+      if (cachedSum != null && mounted) {
+        setState(() => _liveSummary = cachedSum);
+      }
+      if (mounted) setState(() => _loading = true);
+    }
     try {
       final results = await Future.wait([
         widget.api.get('/api/v1/posts'),
         widget.api.get('/api/v1/stories'),
         widget.api.get('/api/v1/v3/announcements').catchError((_) => {'items': []}),
         widget.api.get('/api/v1/me/unread-counts').catchError((_) => {'unreadNotifications': 0, 'unreadDmMessages': 0}),
+        widget.api.getCached('/api/v1/v5/live-summary').catchError((_) => <String, dynamic>{}),
       ]);
       if (mounted) {
         setState(() {
@@ -57,6 +69,7 @@ class _FeedScreenState extends State<FeedScreen> {
           _announcements = (results[2]['items'] as List?) ?? [];
           _unreadNotifications = (results[3]['unreadNotifications'] as num?)?.toInt() ?? 0;
           _unreadDmMessages = (results[3]['unreadDmMessages'] as num?)?.toInt() ?? 0;
+          if (results[4].isNotEmpty) _liveSummary = results[4];
         });
       }
     } catch (e) {
@@ -584,6 +597,142 @@ class _FeedScreenState extends State<FeedScreen> {
     );
   }
 
+  Widget _buildLiveSummaryStrip(BuildContext context, ColorScheme cs) {
+    final sum = _liveSummary!;
+    final nb = sum['nextBus'] as Map<String, dynamic>?;
+    final busLabel = nb != null
+        ? '${nb['time']} (${nb['minutesLeft']} dk)'
+        : 'Seferler';
+    final dinner = (sum['dinnerSummary'] as String?)?.trim().isNotEmpty == true
+        ? sum['dinnerSummary'] as String
+        : 'Günün Menüsü';
+    final freeW = (sum['freeWashing'] as num?)?.toInt() ?? 0;
+    final totalW = (sum['totalWashing'] as num?)?.toInt() ?? 0;
+    final cargoCount = (sum['pendingCargoCount'] as num?)?.toInt() ?? 0;
+    final accent = SalyaTheme.accentText(context);
+    final soft = SalyaTheme.accentSoft(context);
+
+    Widget chip({
+      required IconData icon,
+      required String label,
+      required VoidCallback onTap,
+      bool highlight = false,
+      bool liveDot = false,
+    }) {
+      return Material(
+        color: highlight ? cs.primary : cs.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+          side: BorderSide(color: highlight ? cs.primary : cs.outline, width: 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () {
+            SalyaHaptics.tap();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (liveDot) ...[
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: highlight ? cs.onPrimary : accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Icon(icon, size: 14, color: highlight ? cs.onPrimary : accent),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: highlight ? cs.onPrimary : cs.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+      decoration: BoxDecoration(
+        color: soft.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            if (cargoCount > 0) ...[
+              chip(
+                icon: Icons.inventory_2,
+                label: '$cargoCount Kargon Danışmada',
+                highlight: true,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => StudentCargoScreen(api: widget.api, realtime: widget.realtime)),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            chip(
+              icon: Icons.directions_bus_outlined,
+              label: busLabel,
+              liveDot: true,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api, realtime: widget.realtime)),
+              ),
+            ),
+            const SizedBox(width: 6),
+            chip(
+              icon: Icons.restaurant_menu_outlined,
+              label: dinner,
+              onTap: () {
+                if (widget.onJumpTab != null) {
+                  widget.onJumpTab!(1);
+                } else {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => V3HubScreen(api: widget.api, realtime: widget.realtime)));
+                }
+              },
+            ),
+            const SizedBox(width: 6),
+            chip(
+              icon: Icons.local_laundry_service_outlined,
+              label: totalW > 0 ? '$freeW/$totalW Boş' : 'Çamaşırhane',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => LaundryDensityScreen(api: widget.api)),
+              ),
+            ),
+            const SizedBox(width: 6),
+            chip(
+              icon: Icons.auto_awesome,
+              label: 'KYK AI',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => KykAiScreen(api: widget.api, realtime: widget.realtime)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -654,6 +803,9 @@ class _FeedScreenState extends State<FeedScreen> {
             : ListView(
                 padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom + 84),
                 children: [
+                  // v5.2.0 — Ana Sayfa "Canlı Yurt Özet Şeridi" (İlk 1 Saniye Canlı Dashboard)
+                  if (_liveSummary != null)
+                    _buildLiveSummaryStrip(context, cs),
                   // V3.2 Resmi Yurt İdaresi Duyuru Şeridi (Yüksek Kontrastlı & Belirgin)
                   if (_announcements.isNotEmpty)
                     Builder(builder: (ctx) {
@@ -1252,9 +1404,9 @@ class _InstagramPostCardState extends State<_InstagramPostCard> with SingleTicke
                           child: Icon(
                             Icons.favorite_rounded,
                             size: 92,
-                            color: Colors.white.withValues(alpha: 0.92),
+                            color: SalyaTheme.voltLime,
                             shadows: const [
-                              Shadow(blurRadius: 20, color: Colors.black54),
+                              Shadow(blurRadius: 24, color: Colors.black87),
                             ],
                           ),
                         ),
@@ -1280,7 +1432,7 @@ class _InstagramPostCardState extends State<_InstagramPostCard> with SingleTicke
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: active
-                            ? const Color(0xFF3897F0)
+                            ? SalyaTheme.accentText(context)
                             : cs.onSurface.withValues(alpha: 0.28),
                       ),
                     );

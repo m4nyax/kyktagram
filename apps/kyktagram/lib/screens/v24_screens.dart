@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import '../services/smart_reminders_service.dart';
 import 'laundry_qr_card.dart';
 
 /// V2.4.0: Kapsamlı Çamaşırhane Randevu Takvimi (Görevli adı, saatlik slotlar, zincirli kurutma, yedek sırası)
@@ -462,9 +463,28 @@ class _LaundryCalendarTabState extends State<LaundryCalendarTab> {
                                 ],
                               ),
                             ),
+                            IconButton(
+                              tooltip: 'Bitime 5 dk kala yerel alarm kur',
+                              icon: const Icon(Icons.timer_outlined, size: 20),
+                              onPressed: () async {
+                                await SmartRemindersService.scheduleLaundryCountdown(
+                                  durationMinutes: 55,
+                                  machineLabel: '${b['machine_label'] ?? 'Makine'}',
+                                );
+                                SalyaHaptics.confirm();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('${b['machine_label'] ?? 'Makine'} için bitime 5 dk kala hatırlatıcı kuruldu!')),
+                                  );
+                                }
+                              },
+                            ),
                             if (canCancel)
                               TextButton(
-                                onPressed: () => _cancelBooking(b['id'] as String),
+                                onPressed: () {
+                                  SalyaHaptics.tap();
+                                  _cancelBooking(b['id'] as String);
+                                },
                                 child: const Text('İptal Et'),
                               ),
                           ],
