@@ -324,10 +324,13 @@ class _ListingsScreenState extends State<ListingsScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _createListingSheet,
-        icon: const Icon(Icons.add),
-        label: const Text('İlan Ver'),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 76),
+        child: FloatingActionButton.extended(
+          onPressed: _createListingSheet,
+          icon: const Icon(Icons.add),
+          label: const Text('İlan Ver'),
+        ),
       ),
       body: Column(
         children: [
@@ -403,7 +406,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
                           subtitle: 'İlk ürün veya hizmet ilanını ver; PanelTagram onayından sonra burada yayınlanır.',
                         )
                       : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
+                          padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
                           itemCount: _items.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 10),
                           itemBuilder: (ctx, i) {

@@ -625,13 +625,16 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
 
                 // 2. Kayıp / Buluntu
                 Scaffold(
-                  floatingActionButton: FloatingActionButton(onPressed: _createLostFoundDialog, child: const Icon(Icons.add)),
+                  floatingActionButton: Padding(
+                    padding: const EdgeInsets.only(bottom: 76),
+                    child: FloatingActionButton(onPressed: _createLostFoundDialog, child: const Icon(Icons.add)),
+                  ),
                   body: RefreshIndicator(
                     onRefresh: () => _loadAll(),
                     child: _lostFound.isEmpty
                         ? const SalyaEmptyState(icon: Icons.search_off, title: 'Kayıp/Buluntu yok', subtitle: 'Kaybettiğin veya bulduğun eşyaları buradan paylaş.')
                         : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+                            padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
                             itemCount: _lostFound.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 10),
                             itemBuilder: (_, i) {
@@ -857,13 +860,16 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
 
                 // 5. Ders Notları
                 Scaffold(
-                  floatingActionButton: FloatingActionButton(onPressed: _createNoteDialog, child: const Icon(Icons.add)),
+                  floatingActionButton: Padding(
+                    padding: const EdgeInsets.only(bottom: 76),
+                    child: FloatingActionButton(onPressed: _createNoteDialog, child: const Icon(Icons.add)),
+                  ),
                   body: RefreshIndicator(
                     onRefresh: () => _loadAll(),
                     child: _notes.isEmpty
                         ? const SalyaEmptyState(icon: Icons.menu_book_outlined, title: 'Ders notu ilanı yok', subtitle: 'Bölümüne ait ders notu veya çıkmış soru paylaş.')
                         : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+                            padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
                             itemCount: _notes.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 10),
                             itemBuilder: (_, i) {

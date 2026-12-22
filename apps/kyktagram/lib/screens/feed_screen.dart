@@ -777,16 +777,19 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _createPostDialog,
-        child: const Icon(Icons.add),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 76),
+        child: FloatingActionButton(
+          onPressed: _createPostDialog,
+          child: const Icon(Icons.add),
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: () => _load(),
         child: _loading
             ? const SalyaFeedSkeleton()
             : ListView(
-                padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom + 104),
+                padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom + 156),
                 children: [
                   // v5.2.0 — Ana Sayfa "Canlı Yurt Özet Şeridi" (İlk 1 Saniye Canlı Dashboard)
                   if (_liveSummary != null)

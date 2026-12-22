@@ -160,7 +160,10 @@ class _GelScreenState extends State<GelScreen> {
     final myId = widget.api.currentUser?['id'];
     return Scaffold(
       appBar: AppBar(title: const Text('Gel (Kadro & Etkinlik)')),
-      floatingActionButton: FloatingActionButton(onPressed: _createEventSheet, child: const Icon(Icons.add)),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 76),
+        child: FloatingActionButton(onPressed: _createEventSheet, child: const Icon(Icons.add)),
+      ),
       body: RefreshIndicator(
         onRefresh: () => _load(),
         child: _loading
@@ -168,7 +171,7 @@ class _GelScreenState extends State<GelScreen> {
             : _events.isEmpty
                 ? const SalyaEmptyState(icon: Icons.groups_outlined, title: 'Aktif etkinlik yok', subtitle: 'Halı saha, okey veya FIFA kadrosu kurmak için + butonuna bas.')
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
                     itemCount: _events.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {

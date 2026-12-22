@@ -163,7 +163,7 @@ class _MenuScreenState extends State<MenuScreen> {
         child: _loading
             ? const SalyaListSkeleton()
             : ListView(
-                padding: const EdgeInsets.all(14),
+                padding: EdgeInsets.fromLTRB(14, 14, 14, MediaQuery.viewPaddingOf(context).bottom + 104),
                 children: [
                   // Bugün / Yarın geçişi
                   Row(
