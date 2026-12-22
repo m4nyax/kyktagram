@@ -135,8 +135,17 @@ class _MenuScreenState extends State<MenuScreen> {
     final dKcal = (_menu?['dinnerKcal'] as String?) ?? '';
     final source = (_menu?['source'] as String?) ?? '';
 
+    final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    final nowHour = DateTime.now().hour + DateTime.now().minute / 60.0;
+    final highlightBreakfast = _day == 'today' && nowHour < 11.5;
+    final highlightDinner = _day == 'today' && nowHour >= 11.5 && nowHour < 22.0;
+    final isBreakfastServing = nowHour >= 6.5 && nowHour <= 11.0;
+    final isDinnerServing = nowHour >= 16.0 && nowHour <= 21.5;
+    final accent = SalyaTheme.accentText(context);
+
     return Scaffold(
-      appBar: AppBar(
+      extendBodyBehindAppBar: true,
+      appBar: SalyaGlassAppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -159,11 +168,12 @@ class _MenuScreenState extends State<MenuScreen> {
         ],
       ),
       body: RefreshIndicator(
+        edgeOffset: topInset,
         onRefresh: () => _load(),
         child: _loading
-            ? const SalyaListSkeleton()
+            ? Padding(padding: EdgeInsets.only(top: topInset), child: const SalyaListSkeleton())
             : ListView(
-                padding: EdgeInsets.fromLTRB(14, 14, 14, MediaQuery.viewPaddingOf(context).bottom + 104),
+                padding: EdgeInsets.fromLTRB(14, topInset + 14, 14, MediaQuery.viewPaddingOf(context).bottom + 104),
                 children: [
                   // Bugün / Yarın geçişi
                   Row(
@@ -283,49 +293,89 @@ class _MenuScreenState extends State<MenuScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  SalyaCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Text('SABAH KAHVALTISI', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
-                            const Spacer(),
-                            if (bKcal.isNotEmpty) SalyaBadge(bKcal),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        if (breakfast.isEmpty)
-                          const Text('Henüz girilmedi.')
-                        else
-                          ...breakfast.map((item) => Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 3),
-                                child: Text('• $item', style: const TextStyle(fontSize: 14)),
-                              )),
-                      ],
+                  Container(
+                    decoration: highlightBreakfast
+                        ? BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: accent.withValues(alpha: 0.75), width: 1.5),
+                            boxShadow: [
+                              BoxShadow(color: accent.withValues(alpha: 0.14), blurRadius: 16, offset: const Offset(0, 4)),
+                            ],
+                          )
+                        : null,
+                    child: SalyaCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Text('SABAH KAHVALTISI', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                              if (highlightBreakfast) ...[
+                                const SizedBox(width: 8),
+                                SalyaPulsingDot(color: accent, size: 6),
+                                const SizedBox(width: 4),
+                                Text(
+                                  isBreakfastServing ? 'SERVİSTE' : 'SIRADAKİ',
+                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: accent),
+                                ),
+                              ],
+                              const Spacer(),
+                              if (bKcal.isNotEmpty) SalyaBadge(bKcal),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (breakfast.isEmpty)
+                            const Text('Henüz girilmedi.')
+                          else
+                            ...breakfast.map((item) => Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 3),
+                                  child: Text('• $item', style: const TextStyle(fontSize: 14)),
+                                )),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  SalyaCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Text('AKŞAM YEMEĞİ', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
-                            const Spacer(),
-                            if (dKcal.isNotEmpty) SalyaBadge(dKcal),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        if (dinner.isEmpty)
-                          const Text('Henüz girilmedi.')
-                        else
-                          ...dinner.map((item) => Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 3),
-                                child: Text('• $item', style: const TextStyle(fontSize: 14)),
-                              )),
-                      ],
+                  Container(
+                    decoration: highlightDinner
+                        ? BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: accent.withValues(alpha: 0.75), width: 1.5),
+                            boxShadow: [
+                              BoxShadow(color: accent.withValues(alpha: 0.14), blurRadius: 16, offset: const Offset(0, 4)),
+                            ],
+                          )
+                        : null,
+                    child: SalyaCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Text('AKŞAM YEMEĞİ', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                              if (highlightDinner) ...[
+                                const SizedBox(width: 8),
+                                SalyaPulsingDot(color: accent, size: 6),
+                                const SizedBox(width: 4),
+                                Text(
+                                  isDinnerServing ? 'SERVİSTE' : 'SIRADAKİ',
+                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: accent),
+                                ),
+                              ],
+                              const Spacer(),
+                              if (dKcal.isNotEmpty) SalyaBadge(dKcal),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (dinner.isEmpty)
+                            const Text('Henüz girilmedi.')
+                          else
+                            ...dinner.map((item) => Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 3),
+                                  child: Text('• $item', style: const TextStyle(fontSize: 14)),
+                                )),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),

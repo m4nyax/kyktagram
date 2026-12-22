@@ -158,20 +158,25 @@ class _GelScreenState extends State<GelScreen> {
   @override
   Widget build(BuildContext context) {
     final myId = widget.api.currentUser?['id'];
+    final cs = Theme.of(context).colorScheme;
+    final accent = SalyaTheme.accentText(context);
+    final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
     return Scaffold(
-      appBar: AppBar(title: const Text('Gel (Kadro & Etkinlik)')),
+      extendBodyBehindAppBar: true,
+      appBar: const SalyaGlassAppBar(title: Text('Gel (Kadro & Etkinlik)')),
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 76),
         child: FloatingActionButton(onPressed: _createEventSheet, child: const Icon(Icons.add)),
       ),
       body: RefreshIndicator(
+        edgeOffset: topInset,
         onRefresh: () => _load(),
         child: _loading
-            ? const SalyaListSkeleton()
+            ? Padding(padding: EdgeInsets.only(top: topInset), child: const SalyaListSkeleton())
             : _events.isEmpty
                 ? const SalyaEmptyState(icon: Icons.groups_outlined, title: 'Aktif etkinlik yok', subtitle: 'Halı saha, okey veya FIFA kadrosu kurmak için + butonuna bas.')
                 : ListView.separated(
-                    padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
+                    padding: EdgeInsets.fromLTRB(12, topInset + 12, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
                     itemCount: _events.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
@@ -180,29 +185,94 @@ class _GelScreenState extends State<GelScreen> {
                       final myStatus = ev['my_status'] as String?;
                       final isFull = ev['status'] == 'FULL';
                       final waitlistCount = (ev['waitlist_count'] as num?)?.toInt() ?? 0;
+                      final approved = (ev['approved_count'] as num?)?.toInt() ?? 0;
+                      final needed = ((ev['needed_count'] as num?)?.toInt() ?? 1).clamp(1, 999);
+                      final ratio = (approved / needed).clamp(0.0, 1.0);
+                      final dotCount = approved.clamp(0, 4);
 
-                      return SalyaCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                SalyaBadge((ev['category'] as String?) ?? 'Etkinlik'),
-                                const SizedBox(width: 6),
-                                if (isFull) const SalyaBadge('DOLU', inverted: true),
-                                const Spacer(),
-                                Text(
-                                  '${ev['approved_count'] ?? 0} / ${ev['needed_count'] ?? 0} kişi${waitlistCount > 0 ? ' · Yedek: $waitlistCount' : ''}',
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                      return SalyaStaggeredItem(
+                        index: i,
+                        child: SalyaCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  SalyaBadge((ev['category'] as String?) ?? 'Etkinlik'),
+                                  const SizedBox(width: 6),
+                                  if (isFull) const SalyaBadge('DOLU', inverted: true),
+                                  const Spacer(),
+                                  if (dotCount > 0) ...[
+                                    SizedBox(
+                                      width: 14.0 + (dotCount - 1) * 10.0 + 4,
+                                      height: 18,
+                                      child: Stack(
+                                        children: List.generate(dotCount, (d) {
+                                          return Positioned(
+                                            left: d * 10.0,
+                                            child: Container(
+                                              width: 18,
+                                              height: 18,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: d == 0 ? accent : cs.surfaceContainerHighest,
+                                                border: Border.all(color: cs.surface, width: 1.5),
+                                              ),
+                                              child: Icon(
+                                                Icons.person,
+                                                size: 11,
+                                                color: d == 0 ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.7),
+                                              ),
+                                            ),
+                                          );
+                                        }),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Text(
+                                    '$approved / $needed kişi${waitlistCount > 0 ? ' · Yedek: $waitlistCount' : ''}',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              // Animasyonlu Kadro Doluluk Çubuğu
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: SizedBox(
+                                  height: 6,
+                                  child: Stack(
+                                    children: [
+                                      Container(color: cs.onSurface.withValues(alpha: 0.10)),
+                                      TweenAnimationBuilder<double>(
+                                        tween: Tween(begin: 0, end: ratio),
+                                        duration: const Duration(milliseconds: 520),
+                                        curve: Curves.easeOutCubic,
+                                        builder: (_, val, __) => FractionallySizedBox(
+                                          widthFactor: val,
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              borderRadius: BorderRadius.circular(999),
+                                              gradient: LinearGradient(
+                                                colors: isFull
+                                                    ? [const Color(0xFFFF6B6B), const Color(0xFFFF3B5C)]
+                                                    : [accent, accent.withValues(alpha: 0.65)],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text((ev['title'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                            if ((ev['description'] as String?)?.isNotEmpty == true) Text(ev['description'] as String),
-                            const SizedBox(height: 4),
-                            Text('Konum: ${ev['location_text'] ?? ''}', style: const TextStyle(fontSize: 12)),
-                            const SizedBox(height: 10),
+                              ),
+                              const SizedBox(height: 10),
+                              Text((ev['title'] as String?) ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                              if ((ev['description'] as String?)?.isNotEmpty == true) Text(ev['description'] as String),
+                              const SizedBox(height: 4),
+                              Text('Konum: ${ev['location_text'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                              const SizedBox(height: 10),
                             Row(
                               children: [
                                 GestureDetector(
@@ -318,6 +388,7 @@ class _GelScreenState extends State<GelScreen> {
                             ),
                           ],
                         ),
+                      ),
                       );
                     },
                   ),

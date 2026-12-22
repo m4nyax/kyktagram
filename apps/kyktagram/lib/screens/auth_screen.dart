@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
@@ -231,26 +232,67 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SalyaTheme.accentText(context);
+
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const SizedBox(height: 12),
-            Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: Image.asset('assets/logos/kyktagram_logo.jpg', width: 72, height: 72, fit: BoxFit.cover),
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text('KYKTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-            Text(
-              'Ahmet Bican Erkek KYK · Sayın Studio',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
-            ),
-            const SizedBox(height: 20),
+      body: Stack(
+        children: [
+          // Arka planda yavaşça nefes alan Volt Limon Ambient Aura
+          const Positioned.fill(child: _AuthAmbientGlow()),
+          SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const SizedBox(height: 16),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: accent.withValues(alpha: 0.55), width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: isDark ? 0.25 : 0.14),
+                          blurRadius: 24,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: Image.asset('assets/logos/kyktagram_logo.jpg', width: 72, height: 72, fit: BoxFit.cover),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text('KYKTagram', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 0.4)),
+                Text(
+                  'Ahmet Bican Erkek KYK · Sayın Studio',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
+                ),
+                const SizedBox(height: 22),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        color: isDark
+                            ? const Color(0xFF121216).withValues(alpha: 0.65)
+                            : Colors.white.withValues(alpha: 0.78),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.14)
+                              : Colors.black.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
 
             if (!_isRegister) ...[
               TextField(controller: _idCtrl, decoration: const InputDecoration(labelText: 'Kullanıcı Adı / E-posta / Telefon')),
@@ -391,8 +433,99 @@ class _AuthScreenState extends State<AuthScreen> {
               }),
               child: Text(_isRegister ? 'Zaten hesabım var, Giriş Yap' : 'Yeni öğrenci misin? Kayıt Ol'),
             ),
-          ],
-        ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AuthAmbientGlow extends StatefulWidget {
+  const _AuthAmbientGlow();
+
+  @override
+  State<_AuthAmbientGlow> createState() => _AuthAmbientGlowState();
+}
+
+class _AuthAmbientGlowState extends State<_AuthAmbientGlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 5),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) {
+          final pulse = 0.88 + _ctrl.value * 0.24;
+          return Stack(
+            children: [
+              Positioned(
+                top: -90,
+                right: -70,
+                child: Transform.scale(
+                  scale: pulse,
+                  child: Container(
+                    width: 280,
+                    height: 280,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          SalyaTheme.voltLime.withValues(alpha: isDark ? 0.22 : 0.16),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: -110,
+                left: -80,
+                child: Transform.scale(
+                  scale: 1.15 - _ctrl.value * 0.2,
+                  child: Container(
+                    width: 300,
+                    height: 300,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          SalyaTheme.voltLime.withValues(alpha: isDark ? 0.14 : 0.10),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

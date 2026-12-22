@@ -320,8 +320,10 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
         .where((e) => e['page'] != 'bican_ai' && !bentoKeys.contains(e['page']) && !bentoIdx.contains(e['idx']))
         .toList();
 
+    final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
     return Scaffold(
-      appBar: AppBar(
+      extendBodyBehindAppBar: isMenu,
+      appBar: SalyaGlassAppBar(
         leading: isMenu
             ? null
             : IconButton(
@@ -343,7 +345,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
         child: isMenu
             ? ListView(
                 key: const ValueKey('v3_bento_menu'),
-                padding: EdgeInsets.fromLTRB(14, 10, 14, MediaQuery.viewPaddingOf(context).bottom + 104),
+                padding: EdgeInsets.fromLTRB(14, topInset + 10, 14, MediaQuery.viewPaddingOf(context).bottom + 104),
                 children: [
                   EmergencyBannerWidget(api: widget.api, realtime: widget.realtime),
                   const SizedBox(height: 10),

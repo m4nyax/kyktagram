@@ -674,7 +674,7 @@ class SalyaNavItem {
   });
 }
 
-/// Yüzen cam efektli, Volt Limon kayan göstergeli ve zıplayan ikonlu modern alt bar
+/// Gerçek buzlu cam (Liquid Glass) efektli, Volt Limon kayan göstergeli ve zıplayan ikonlu yüzen alt bar
 class SalyaFloatingNavBar extends StatelessWidget {
   final int selectedIndex;
   final List<SalyaNavItem> items;
@@ -692,121 +692,345 @@ class SalyaFloatingNavBar extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
     final accent = SalyaTheme.accentText(context);
-    final bgColor = isDark
-        ? const Color(0xFF0E0E12).withValues(alpha: 0.84)
-        : Colors.white.withValues(alpha: 0.88);
     final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.12)
-        : Colors.black.withValues(alpha: 0.08);
-    final pillColor = SalyaTheme.accentSoft(context);
+        ? Colors.white.withValues(alpha: 0.22)
+        : Colors.black.withValues(alpha: 0.12);
+    final pillColor = isDark
+        ? SalyaTheme.voltLime.withValues(alpha: 0.20)
+        : SalyaTheme.lightLimeSoft.withValues(alpha: 0.72);
 
     return SafeArea(
       top: false,
       bottom: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: borderColor, width: 1.1),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.10),
-                    blurRadius: 22,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
               ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final itemW = constraints.maxWidth / items.length;
-                  return Stack(
-                    children: [
-                      // Kayan Volt Limon kapsül göstergesi
-                      AnimatedPositioned(
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOutCubic,
-                        left: selectedIndex * itemW + 2,
-                        top: 0,
-                        bottom: 0,
-                        width: itemW - 4,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: pillColor,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: accent.withValues(alpha: isDark ? 0.35 : 0.22),
-                              width: 1,
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+              child: Container(
+                height: 64,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(26),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: isDark
+                        ? [
+                            Colors.white.withValues(alpha: 0.13),
+                            const Color(0xFF101014).withValues(alpha: 0.42),
+                          ]
+                        : [
+                            Colors.white.withValues(alpha: 0.72),
+                            Colors.white.withValues(alpha: 0.50),
+                          ],
+                  ),
+                  border: Border.all(color: borderColor, width: 1.15),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final itemW = constraints.maxWidth / items.length;
+                    return Stack(
+                      children: [
+                        // Kayan Volt Limon cam kapsül göstergesi
+                        AnimatedPositioned(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                          left: selectedIndex * itemW + 2,
+                          top: 0,
+                          bottom: 0,
+                          width: itemW - 4,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: pillColor,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: accent.withValues(alpha: isDark ? 0.48 : 0.30),
+                                width: 1,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Row(
-                        children: List.generate(items.length, (i) {
-                          final item = items[i];
-                          final active = i == selectedIndex;
-                          final color = active
-                              ? accent
-                              : cs.onSurface.withValues(alpha: 0.62);
-                          return Expanded(
-                            child: Tooltip(
-                              message: item.tooltip ?? item.label,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  if (!active) {
-                                    SalyaHaptics.select();
-                                    onSelected(i);
-                                  }
-                                },
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    AnimatedScale(
-                                      scale: active ? 1.12 : 1.0,
-                                      duration: const Duration(milliseconds: 220),
-                                      curve: Curves.easeOutBack,
-                                      child: Icon(
-                                        active ? item.selectedIcon : item.icon,
-                                        size: 22,
-                                        color: color,
+                        Row(
+                          children: List.generate(items.length, (i) {
+                            final item = items[i];
+                            final active = i == selectedIndex;
+                            final color = active
+                                ? accent
+                                : cs.onSurface.withValues(alpha: 0.72);
+                            return Expanded(
+                              child: Tooltip(
+                                message: item.tooltip ?? item.label,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    if (!active) {
+                                      SalyaHaptics.select();
+                                      onSelected(i);
+                                    }
+                                  },
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      AnimatedScale(
+                                        scale: active ? 1.12 : 1.0,
+                                        duration: const Duration(milliseconds: 220),
+                                        curve: Curves.easeOutBack,
+                                        child: Icon(
+                                          active ? item.selectedIcon : item.icon,
+                                          size: 22,
+                                          color: color,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    AnimatedDefaultTextStyle(
-                                      duration: const Duration(milliseconds: 200),
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                                        color: color,
-                                        letterSpacing: active ? 0.1 : 0,
+                                      const SizedBox(height: 2),
+                                      AnimatedDefaultTextStyle(
+                                        duration: const Duration(milliseconds: 200),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                                          color: color,
+                                          letterSpacing: active ? 0.1 : 0,
+                                        ),
+                                        child: Text(
+                                          item.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
-                                      child: Text(
-                                        item.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          );
-                        }),
-                      ),
-                    ],
-                  );
-                },
+                            );
+                          }),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Şeffaf buzlu cam üst bar (Glass AppBar) — aşağı kaydırılan içerik arkasından görünür
+class SalyaGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
+  final Widget? title;
+  final Widget? leading;
+  final List<Widget>? actions;
+  final bool centerTitle;
+
+  const SalyaGlassAppBar({
+    super.key,
+    this.title,
+    this.leading,
+    this.actions,
+    this.centerTitle = false,
+  });
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF0A0A0D).withValues(alpha: 0.56)
+                : Colors.white.withValues(alpha: 0.68),
+            border: Border(
+              bottom: BorderSide(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : Colors.black.withValues(alpha: 0.08),
+                width: 0.8,
+              ),
+            ),
+          ),
+          child: AppBar(
+            backgroundColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            leading: leading,
+            title: title,
+            actions: actions,
+            centerTitle: centerTitle,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// İzlenmemiş hikayeler için yavaşça dönen Volt Limon + Altın gradient halka
+class SalyaAnimatedStoryRing extends StatefulWidget {
+  final Widget child;
+  final bool viewed;
+  final double padding;
+
+  const SalyaAnimatedStoryRing({
+    super.key,
+    required this.child,
+    required this.viewed,
+    this.padding = 2.6,
+  });
+
+  @override
+  State<SalyaAnimatedStoryRing> createState() => _SalyaAnimatedStoryRingState();
+}
+
+class _SalyaAnimatedStoryRingState extends State<SalyaAnimatedStoryRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 7),
+    );
+    if (!widget.viewed) _ctrl.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant SalyaAnimatedStoryRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.viewed && _ctrl.isAnimating) {
+      _ctrl.stop();
+    } else if (!widget.viewed && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    if (widget.viewed) {
+      return Container(
+        padding: EdgeInsets.all(widget.padding),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: cs.onSurface.withValues(alpha: 0.25), width: 1.5),
+        ),
+        child: widget.child,
+      );
+    }
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        RotationTransition(
+          turns: _ctrl,
+          child: Container(
+            padding: EdgeInsets.all(widget.padding),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: SweepGradient(
+                colors: [
+                  SalyaTheme.voltLime,
+                  Color(0xFF00E5FF),
+                  Color(0xFFFEDA75),
+                  SalyaTheme.voltLime,
+                ],
+              ),
+            ),
+            child: Opacity(opacity: 0, child: widget.child),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.all(widget.padding),
+          child: widget.child,
+        ),
+      ],
+    );
+  }
+}
+
+/// Boş durum ikonları için hafif yukarı-aşağı süzülen animasyon
+class SalyaFloatingIcon extends StatefulWidget {
+  final IconData icon;
+  final double size;
+  final Color? color;
+
+  const SalyaFloatingIcon({
+    super.key,
+    required this.icon,
+    this.size = 44,
+    this.color,
+  });
+
+  @override
+  State<SalyaFloatingIcon> createState() => _SalyaFloatingIconState();
+}
+
+class _SalyaFloatingIconState extends State<SalyaFloatingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final accent = SalyaTheme.accentText(context);
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, child) {
+        final dy = math.sin(_ctrl.value * math.pi) * -6.0;
+        return Transform.translate(offset: Offset(0, dy), child: child);
+      },
+      child: Container(
+        width: widget.size + 28,
+        height: widget.size + 28,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: SalyaTheme.accentSoft(context),
+          border: Border.all(color: accent.withValues(alpha: 0.25)),
+        ),
+        child: Icon(
+          widget.icon,
+          size: widget.size * 0.82,
+          color: widget.color ?? cs.onSurface.withValues(alpha: 0.75),
         ),
       ),
     );

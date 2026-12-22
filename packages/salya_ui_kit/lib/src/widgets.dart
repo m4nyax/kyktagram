@@ -215,11 +215,16 @@ class SalyaStarBar extends StatelessWidget {
                   onSelect!(starNum);
                 },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Icon(
-              filled ? Icons.star : Icons.star_border,
-              size: size,
-              color: filled ? SalyaTheme.accentText(context) : cs.onSurface.withValues(alpha: 0.45),
+            padding: const EdgeInsets.symmetric(horizontal: 2.5),
+            child: AnimatedScale(
+              scale: filled ? 1.14 : 0.94,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutBack,
+              child: Icon(
+                filled ? Icons.star_rounded : Icons.star_border_rounded,
+                size: size,
+                color: filled ? SalyaTheme.accentText(context) : cs.onSurface.withValues(alpha: 0.45),
+              ),
             ),
           ),
         );
@@ -251,8 +256,8 @@ class SalyaEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 44, color: cs.onSurface.withValues(alpha: 0.5)),
-            const SizedBox(height: 12),
+            SalyaFloatingIcon(icon: icon, size: 42),
+            const SizedBox(height: 14),
             Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             Text(

@@ -20,6 +20,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
   bool _loading = true;
   String _typeFilter = 'ALL'; // ALL | PRODUCT | SERVICE | SWAP
   String _serviceCatFilter = '';
+  bool _gridMode = true;
   StreamSubscription? _wsSub;
 
   static const _serviceCategories = [
@@ -313,10 +314,20 @@ class _ListingsScreenState extends State<ListingsScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
     return Scaffold(
-      appBar: AppBar(
+      extendBodyBehindAppBar: true,
+      appBar: SalyaGlassAppBar(
         title: const Text('İlanlar'),
         actions: [
+          IconButton(
+            icon: Icon(_gridMode ? Icons.view_agenda_outlined : Icons.grid_view_rounded, size: 20),
+            tooltip: _gridMode ? 'Liste Görünümü' : 'Vitrin Görünümü',
+            onPressed: () {
+              SalyaHaptics.select();
+              setState(() => _gridMode = !_gridMode);
+            },
+          ),
           TextButton.icon(
             onPressed: _showMyListings,
             icon: const Icon(Icons.list_alt, size: 18),
@@ -334,6 +345,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
       ),
       body: Column(
         children: [
+          SizedBox(height: topInset),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
@@ -405,8 +417,181 @@ class _ListingsScreenState extends State<ListingsScreen> {
                           title: 'Onaylı ilan bulunamadı',
                           subtitle: 'İlk ürün veya hizmet ilanını ver; PanelTagram onayından sonra burada yayınlanır.',
                         )
-                      : ListView.separated(
-                          padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
+                      : _gridMode
+                          ? GridView.builder(
+                              padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 10,
+                                mainAxisSpacing: 10,
+                                childAspectRatio: 0.72,
+                              ),
+                              itemCount: _items.length,
+                              itemBuilder: (ctx, i) {
+                                final l = _items[i] as Map<String, dynamic>;
+                                final media = (l['media'] as List?) ?? [];
+                                final urls = media
+                                    .map((m) => widget.api.resolveMediaUrl(m['url'] as String?))
+                                    .where((u) => u.isNotEmpty)
+                                    .toList();
+                                final isService = l['listing_type'] == 'SERVICE';
+                                final priceText = l['price_text'] as String?;
+                                final cs = Theme.of(ctx).colorScheme;
+                                final accent = SalyaTheme.accentText(ctx);
+                                final heroPrefix = 'listing_${l['id']}';
+
+                                return SalyaStaggeredItem(
+                                  index: i,
+                                  child: SalyaCard(
+                                    padding: EdgeInsets.zero,
+                                    onTap: () {
+                                      if (urls.isNotEmpty) {
+                                        SalyaPhotoLightbox.open(
+                                          ctx,
+                                          imageUrls: urls,
+                                          caption: '${l['title'] ?? ''}${priceText != null && priceText.isNotEmpty ? ' · $priceText' : ''}',
+                                          heroTagPrefix: heroPrefix,
+                                        );
+                                      } else {
+                                        Navigator.push(
+                                          ctx,
+                                          MaterialPageRoute(
+                                            builder: (_) => ProfileScreen(
+                                              api: widget.api,
+                                              realtime: widget.realtime,
+                                              userIdOrUsername: (l['seller_id'] as String?) ?? (l['seller_username'] as String),
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          flex: 5,
+                                          child: Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              ClipRRect(
+                                                borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
+                                                child: urls.isNotEmpty
+                                                    ? Hero(
+                                                        tag: '${heroPrefix}_0',
+                                                        child: Image.network(
+                                                          urls.first,
+                                                          fit: BoxFit.cover,
+                                                          errorBuilder: (_, __, ___) => Container(
+                                                            color: cs.surfaceContainerHighest,
+                                                            child: Icon(Icons.storefront_outlined, size: 32, color: cs.onSurface.withValues(alpha: 0.4)),
+                                                          ),
+                                                        ),
+                                                      )
+                                                    : Container(
+                                                        color: SalyaTheme.accentSoft(ctx),
+                                                        child: Icon(
+                                                          isService ? Icons.handyman_outlined : Icons.storefront_outlined,
+                                                          size: 36,
+                                                          color: accent,
+                                                        ),
+                                                      ),
+                                              ),
+                                              if (priceText != null && priceText.isNotEmpty)
+                                                Positioned(
+                                                  top: 8,
+                                                  right: 8,
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.black.withValues(alpha: 0.72),
+                                                      borderRadius: BorderRadius.circular(12),
+                                                      border: Border.all(color: SalyaTheme.voltLime.withValues(alpha: 0.65), width: 0.9),
+                                                    ),
+                                                    child: Text(
+                                                      priceText,
+                                                      style: const TextStyle(
+                                                        color: SalyaTheme.voltLime,
+                                                        fontSize: 11,
+                                                        fontWeight: FontWeight.w900,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (isService)
+                                                Positioned(
+                                                  top: 8,
+                                                  left: 8,
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.black.withValues(alpha: 0.68),
+                                                      borderRadius: BorderRadius.circular(8),
+                                                    ),
+                                                    child: const Text(
+                                                      'HİZMET',
+                                                      style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 4,
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      '${l['title'] ?? ''}',
+                                                      maxLines: 2,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, height: 1.2),
+                                                    ),
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      '${l['category'] ?? ''}',
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.6)),
+                                                    ),
+                                                  ],
+                                                ),
+                                                Row(
+                                                  children: [
+                                                    SalyaAvatar(
+                                                      imageUrl: widget.api.resolveMediaUrl(l['seller_avatar_url'] as String?),
+                                                      fallbackText: (l['seller_username'] as String?) ?? '?',
+                                                      radius: 10,
+                                                    ),
+                                                    const SizedBox(width: 5),
+                                                    Expanded(
+                                                      child: Text(
+                                                        '@${l['seller_username'] ?? ''}',
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cs.onSurface.withValues(alpha: 0.8)),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            )
+                          : ListView.separated(
+                              padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.viewPaddingOf(context).bottom + 156),
                           itemCount: _items.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 10),
                           itemBuilder: (ctx, i) {

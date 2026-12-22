@@ -731,8 +731,10 @@ class _FeedScreenState extends State<FeedScreen> {
     final cs = Theme.of(context).colorScheme;
     final myUserId = widget.api.currentUser?['id'] as String?;
 
+    final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
     return Scaffold(
-      appBar: AppBar(
+      extendBodyBehindAppBar: true,
+      appBar: SalyaGlassAppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -785,11 +787,12 @@ class _FeedScreenState extends State<FeedScreen> {
         ),
       ),
       body: RefreshIndicator(
+        edgeOffset: topInset,
         onRefresh: () => _load(),
         child: _loading
-            ? const SalyaFeedSkeleton()
+            ? Padding(padding: EdgeInsets.only(top: topInset), child: const SalyaFeedSkeleton())
             : ListView(
-                padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom + 156),
+                padding: EdgeInsets.only(top: topInset, bottom: MediaQuery.viewPaddingOf(context).bottom + 156),
                 children: [
                   // v5.2.0 — Ana Sayfa "Canlı Yurt Özet Şeridi" (İlk 1 Saniye Canlı Dashboard)
                   if (_liveSummary != null)
@@ -984,24 +987,8 @@ class _FeedScreenState extends State<FeedScreen> {
                             },
                             child: Column(
                               children: [
-                                Container(
-                                  padding: EdgeInsets.all(isViewed ? 1.5 : 2),
-                                  decoration: isViewed
-                                      ? BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: cs.onSurface.withValues(alpha: 0.22),
-                                            width: 1.5,
-                                          ),
-                                        )
-                                      : const BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          gradient: LinearGradient(
-                                            colors: [Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF)],
-                                            begin: Alignment.bottomLeft,
-                                            end: Alignment.topRight,
-                                          ),
-                                        ),
+                                SalyaAnimatedStoryRing(
+                                  viewed: isViewed,
                                   child: Container(
                                     padding: const EdgeInsets.all(2),
                                     decoration: BoxDecoration(shape: BoxShape.circle, color: cs.surface),

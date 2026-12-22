@@ -220,6 +220,14 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
             setState(() => _dragY = 0);
           }
         },
+        onHorizontalDragEnd: (d) {
+          final v = d.primaryVelocity ?? 0;
+          if (v < -300) {
+            _next();
+          } else if (v > 300) {
+            _prev();
+          }
+        },
         onTapUp: (d) {
           final w = MediaQuery.of(context).size.width;
           if (d.globalPosition.dx < w * 0.35) {
@@ -233,14 +241,40 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Center(
-                child: Image.network(
-                  imgUrl,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (c, child, prog) => prog == null
-                      ? child
-                      : const Center(child: CircularProgressIndicator(color: Colors.white)),
-                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 54),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 340),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) {
+                  return AnimatedBuilder(
+                    animation: anim,
+                    child: child,
+                    builder: (context, c) {
+                      final isIncoming = child.key == ValueKey<int>(_index);
+                      final angle = isIncoming
+                          ? (1.0 - anim.value) * 0.65
+                          : -(1.0 - anim.value) * 0.65;
+                      final mat = Matrix4.identity()
+                        ..setEntry(3, 2, 0.0016)
+                        ..rotateY(angle);
+                      return Transform(
+                        alignment: isIncoming ? Alignment.centerRight : Alignment.centerLeft,
+                        transform: mat,
+                        child: FadeTransition(opacity: anim, child: c),
+                      );
+                    },
+                  );
+                },
+                child: Center(
+                  key: ValueKey<int>(_index),
+                  child: Image.network(
+                    imgUrl,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (c, child, prog) => prog == null
+                        ? child
+                        : const Center(child: CircularProgressIndicator(color: Colors.white)),
+                    errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 54),
+                  ),
                 ),
               ),
               SafeArea(

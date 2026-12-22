@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
@@ -273,63 +274,79 @@ class _DmChatScreenState extends State<DmChatScreen> {
                           final replySender = (m['reply_sender_name'] ?? '').toString();
                           final replyToId = m['reply_to_id']?.toString();
                           final isHighlighted = _highlightedMsgId != null && _highlightedMsgId == m['id']?.toString();
-                          return GestureDetector(
-                            onLongPress: isPending
-                                ? null
-                                : () => showSalyaMessageActionsSheet(
-                                      context: context,
-                                      messagePreview: (m['body'] as String?) ?? '',
-                                      senderName: isMe ? 'Sen' : (widget.peerDisplayName ?? widget.peerUsername),
-                                      canDelete: isMe,
-                                      onReply: () => setState(() => _replyingTo = m),
-                                      onDelete: isMe ? () => _deleteMessage(m) : null,
-                                    ),
-                            child: Align(
+                          return TweenAnimationBuilder<double>(
+                            key: ValueKey('msg_${m['id'] ?? i}'),
+                            tween: Tween(begin: 0.92, end: 1.0),
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutBack,
+                            builder: (_, scale, child) => Transform.scale(
+                              scale: scale,
                               alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 240),
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-                                decoration: BoxDecoration(
-                                  color: isHighlighted
-                                      ? cs.primary.withValues(alpha: 0.45)
-                                      : (isMe ? cs.primary : cs.surface),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: isMe && !isHighlighted ? null : Border.all(color: isHighlighted ? cs.primary : cs.outline, width: isHighlighted ? 2 : 1),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (replyBody.isNotEmpty)
-                                      SalyaQuotedReplyBox(
-                                        senderName: replySender.isNotEmpty ? replySender : 'Mesaj',
-                                        bodyText: replyBody,
-                                        isMine: isMe,
-                                        onTap: () => _jumpToMessage(replyToId),
+                              child: child,
+                            ),
+                            child: GestureDetector(
+                              onLongPress: isPending
+                                  ? null
+                                  : () => showSalyaMessageActionsSheet(
+                                        context: context,
+                                        messagePreview: (m['body'] as String?) ?? '',
+                                        senderName: isMe ? 'Sen' : (widget.peerDisplayName ?? widget.peerUsername),
+                                        canDelete: isMe,
+                                        onReply: () => setState(() => _replyingTo = m),
+                                        onDelete: isMe ? () => _deleteMessage(m) : null,
                                       ),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            (m['body'] as String?) ?? '',
-                                            style: TextStyle(color: isMe ? cs.onPrimary : cs.onSurface, fontSize: 14),
-                                          ),
-                                        ),
-                                        if (isMe) ...[
-                                          const SizedBox(width: 6),
-                                          Icon(
-                                            isPending ? Icons.access_time : Icons.done_all,
-                                            size: 13,
-                                            color: cs.onPrimary.withValues(alpha: 0.75),
-                                          ),
-                                        ],
-                                      ],
+                              child: Align(
+                                alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 240),
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+                                  decoration: BoxDecoration(
+                                    color: isHighlighted
+                                        ? cs.primary.withValues(alpha: 0.45)
+                                        : (isMe ? cs.primary : cs.surface),
+                                    borderRadius: BorderRadius.only(
+                                      topLeft: const Radius.circular(18),
+                                      topRight: const Radius.circular(18),
+                                      bottomLeft: Radius.circular(isMe ? 18 : 5),
+                                      bottomRight: Radius.circular(isMe ? 5 : 18),
                                     ),
-                                  ],
+                                    border: isMe && !isHighlighted ? null : Border.all(color: isHighlighted ? cs.primary : cs.outline, width: isHighlighted ? 2 : 1),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (replyBody.isNotEmpty)
+                                        SalyaQuotedReplyBox(
+                                          senderName: replySender.isNotEmpty ? replySender : 'Mesaj',
+                                          bodyText: replyBody,
+                                          isMine: isMe,
+                                          onTap: () => _jumpToMessage(replyToId),
+                                        ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.end,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              (m['body'] as String?) ?? '',
+                                              style: TextStyle(color: isMe ? cs.onPrimary : cs.onSurface, fontSize: 14),
+                                            ),
+                                          ),
+                                          if (isMe) ...[
+                                            const SizedBox(width: 6),
+                                            Icon(
+                                              isPending ? Icons.access_time : Icons.done_all,
+                                              size: 13,
+                                              color: cs.onPrimary.withValues(alpha: 0.75),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -348,25 +365,54 @@ class _DmChatScreenState extends State<DmChatScreen> {
           SafeArea(
             top: false,
             bottom: true,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + MediaQuery.viewPaddingOf(context).bottom),
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outline))),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _msgCtrl,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(hintText: 'Mesaj yaz...'),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(28),
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white.withValues(alpha: 0.09)
+                          : Colors.white.withValues(alpha: 0.75),
+                      border: Border.all(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white.withValues(alpha: 0.18)
+                            : Colors.black.withValues(alpha: 0.10),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _msgCtrl,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _send(),
+                            decoration: const InputDecoration(
+                              hintText: 'Mesaj yaz...',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: EdgeInsets.symmetric(vertical: 10),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        SalyaBouncyTap(
+                          onTap: _send,
+                          child: IconButton.filled(
+                            onPressed: _send,
+                            icon: const Icon(Icons.send_rounded, size: 19),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _send,
-                    icon: const Icon(Icons.send),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
