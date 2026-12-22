@@ -753,14 +753,6 @@ class _FeedScreenState extends State<FeedScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.explore_outlined),
-            tooltip: 'Yurt Merkezi (V3)',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => V3HubScreen(api: widget.api, realtime: widget.realtime)),
-            ),
-          ),
-          IconButton(
             icon: const Icon(Icons.search),
             onPressed: () => Navigator.push(
               context,
@@ -860,7 +852,11 @@ class _FeedScreenState extends State<FeedScreen> {
                                           label: 'Tüm Duyurular',
                                           onPressed: () {
                                             Navigator.pop(mCtx);
-                                            Navigator.push(context, MaterialPageRoute(builder: (_) => V3HubScreen(api: widget.api, realtime: widget.realtime)));
+                                            if (widget.onJumpTab != null) {
+                                              widget.onJumpTab!(4);
+                                            } else {
+                                              Navigator.push(context, MaterialPageRoute(builder: (_) => V3HubScreen(api: widget.api, realtime: widget.realtime)));
+                                            }
                                           },
                                         ),
                                       ),

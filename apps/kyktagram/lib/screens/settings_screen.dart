@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:salya_core/salya_core.dart';
 import 'package:salya_ui_kit/salya_ui_kit.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/smart_reminders_service.dart';
 import '../services/update_dialog.dart';
 import 'cargo_screen.dart';
@@ -142,6 +143,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _notifPrefs[key] = val);
     try {
       await widget.api.patch('/api/v1/users/me/settings', {'notifPrefs': _notifPrefs});
+    } catch (_) {}
+  }
+
+  Future<void> _mailStudio() async {
+    final uri = Uri(
+      scheme: 'mailto',
+      path: 'sayinenes66123@gmail.com',
+      query: 'subject=KYKTagram%20Geri%20Bildirim',
+    );
+    try {
+      await launchUrl(uri);
     } catch (_) {}
   }
 
@@ -424,6 +436,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             widget.onLoggedOut();
                           }
                         },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SalyaCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Sayın Studio', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 4),
+                      const Text.rich(
+                        TextSpan(
+                          style: TextStyle(fontSize: 14, letterSpacing: 0.2),
+                          children: [
+                            TextSpan(text: 'Muhammed Enes ', style: TextStyle(fontWeight: FontWeight.w500)),
+                            TextSpan(text: 'SAYIN', style: TextStyle(fontWeight: FontWeight.w900)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SalyaButton(
+                        label: 'sayinenes66123@gmail.com',
+                        icon: Icons.mail_outline,
+                        outlined: true,
+                        onPressed: _mailStudio,
                       ),
                     ],
                   ),

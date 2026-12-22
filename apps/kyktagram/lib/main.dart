@@ -8,7 +8,7 @@ import 'screens/feed_screen.dart';
 import 'screens/listings_screen.dart';
 import 'screens/gel_screen.dart';
 import 'screens/menu_screen.dart';
-import 'screens/studio_screen.dart';
+import 'screens/v3_hub_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/local_notif_service.dart';
 import 'services/update_dialog.dart';
@@ -171,12 +171,7 @@ class _MainShellState extends State<MainShell> {
       MenuScreen(api: widget.api, realtime: _realtime),
       ListingsScreen(api: widget.api, realtime: _realtime),
       GelScreen(api: widget.api, realtime: _realtime),
-      StudioScreen(
-        api: widget.api,
-        themeMode: widget.themeMode,
-        onThemeChanged: widget.onThemeChanged,
-        onLoggedOut: widget.onLoggedOut,
-      ),
+      V3HubScreen(api: widget.api, realtime: _realtime),
       ProfileScreen(
         api: widget.api,
         realtime: _realtime,
@@ -206,7 +201,7 @@ class _MainShellState extends State<MainShell> {
               NavigationDestination(icon: Icon(Icons.restaurant_menu_outlined), selectedIcon: Icon(Icons.restaurant_menu), label: 'Menü'),
               NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'İlanlar'),
               NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'Gel'),
-              NavigationDestination(icon: Icon(Icons.auto_awesome_mosaic_outlined), selectedIcon: Icon(Icons.auto_awesome_mosaic), label: 'Stüdyo'),
+              NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'Merkez', tooltip: 'Yurt Merkezi'),
               NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profil'),
             ],
           ),
