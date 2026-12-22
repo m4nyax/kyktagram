@@ -2,6 +2,7 @@ library salya_ui_kit;
 
 export 'src/theme.dart';
 export 'src/haptics.dart';
+export 'src/animations.dart';
 export 'src/widgets.dart';
 export 'src/lightbox.dart';
 export 'src/photo_picker_editor.dart';

@@ -164,7 +164,7 @@ class _GelScreenState extends State<GelScreen> {
       body: RefreshIndicator(
         onRefresh: () => _load(),
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SalyaListSkeleton()
             : _events.isEmpty
                 ? const SalyaEmptyState(icon: Icons.groups_outlined, title: 'Aktif etkinlik yok', subtitle: 'Halı saha, okey veya FIFA kadrosu kurmak için + butonuna bas.')
                 : ListView.separated(

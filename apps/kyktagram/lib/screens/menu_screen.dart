@@ -161,7 +161,7 @@ class _MenuScreenState extends State<MenuScreen> {
       body: RefreshIndicator(
         onRefresh: () => _load(),
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SalyaListSkeleton()
             : ListView(
                 padding: const EdgeInsets.all(14),
                 children: [

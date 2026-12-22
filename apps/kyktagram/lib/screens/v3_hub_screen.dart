@@ -287,6 +287,38 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
     ];
 
     final isMenu = _selectedModule == -1;
+    final accent = SalyaTheme.accentText(context);
+    final accentSoft = SalyaTheme.accentSoft(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    void openItem(Map<String, dynamic> item) {
+      final page = item['page'] as String?;
+      if (page == 'shuttle') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api, realtime: widget.realtime)));
+      } else if (page == 'bican_ai') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => BicanAiScreen(api: widget.api, realtime: widget.realtime)));
+      } else if (page == 'merchants') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => BigaMerchantsScreen(api: widget.api)));
+      } else if (page == 'academic_notes') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => AcademicNotesScreen(api: widget.api)));
+      } else if (page == 'tournaments') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentsScreen(api: widget.api)));
+      } else if (page == 'laundry_density') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => LaundryDensityScreen(api: widget.api)));
+      } else if (page == 'home_leave') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => HomeLeaveScreen(api: widget.api)));
+      } else {
+        setState(() => _selectedModule = item['idx'] as int);
+      }
+    }
+
+    final aiItem = menuItems.firstWhere((e) => e['page'] == 'bican_ai');
+    final bentoKeys = {'shuttle', 'merchants'};
+    final bentoIdx = {6, 5}; // Çamaşırhane, Duyurular
+    final bentoItems = menuItems.where((e) => bentoKeys.contains(e['page']) || bentoIdx.contains(e['idx'])).toList();
+    final restItems = menuItems
+        .where((e) => e['page'] != 'bican_ai' && !bentoKeys.contains(e['page']) && !bentoIdx.contains(e['idx']))
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -296,72 +328,228 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                 icon: const Icon(Icons.arrow_back),
                 onPressed: () => setState(() => _selectedModule = -1),
               ),
-        title: Text(isMenu ? 'Yurt Merkezi' : moduleTitles[_selectedModule]),
+        title: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: Text(
+            isMenu ? 'Yurt Merkezi' : moduleTitles[_selectedModule],
+            key: ValueKey<int>(_selectedModule),
+          ),
+        ),
       ),
-      body: isMenu
-          ? ListView.separated(
-              padding: const EdgeInsets.all(14),
-              itemCount: menuItems.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                if (i == 0) return EmergencyBannerWidget(api: widget.api, realtime: widget.realtime);
-                final item = menuItems[i - 1];
-                return SalyaCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  onTap: () {
-                    final page = item['page'] as String?;
-                    if (page == 'shuttle') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => ShuttleScheduleScreen(api: widget.api, realtime: widget.realtime)));
-                    } else if (page == 'bican_ai') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => BicanAiScreen(api: widget.api, realtime: widget.realtime)));
-                    } else if (page == 'merchants') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => BigaMerchantsScreen(api: widget.api)));
-                    } else if (page == 'academic_notes') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => AcademicNotesScreen(api: widget.api)));
-                    } else if (page == 'tournaments') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentsScreen(api: widget.api)));
-                    } else if (page == 'laundry_density') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => LaundryDensityScreen(api: widget.api)));
-                    } else if (page == 'home_leave') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => HomeLeaveScreen(api: widget.api)));
-                    } else {
-                      setState(() => _selectedModule = item['idx'] as int);
-                    }
-                  },
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: cs.onSurface.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: cs.onSurface.withValues(alpha: 0.16)),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 240),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: isMenu
+            ? ListView(
+                key: const ValueKey('v3_bento_menu'),
+                padding: EdgeInsets.fromLTRB(14, 10, 14, MediaQuery.viewPaddingOf(context).bottom + 104),
+                children: [
+                  EmergencyBannerWidget(api: widget.api, realtime: widget.realtime),
+                  const SizedBox(height: 10),
+                  // 1. Öne Çıkan Tam Genişlik Bento Hero Kartı: KYK AI Asistan
+                  SalyaStaggeredItem(
+                    index: 0,
+                    child: SalyaBouncyTap(
+                      onTap: () => openItem(aiItem),
+                      pressedScale: 0.975,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () {
+                            SalyaHaptics.select();
+                            openItem(aiItem);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              gradient: LinearGradient(
+                                colors: isDark
+                                    ? [
+                                        SalyaTheme.voltLime.withValues(alpha: 0.22),
+                                        const Color(0xFF121216),
+                                      ]
+                                    : [
+                                        SalyaTheme.lightLimeSoft,
+                                        Colors.white,
+                                      ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              border: Border.all(
+                                color: accent.withValues(alpha: isDark ? 0.55 : 0.4),
+                                width: 1.3,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 50,
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(alpha: isDark ? 0.2 : 0.14),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: accent.withValues(alpha: 0.45)),
+                                  ),
+                                  child: Icon(Icons.auto_awesome, color: accent, size: 26),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Text(
+                                            'KYK AI Asistan',
+                                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: cs.onSurface),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          SalyaPulsingDot(color: accent, size: 6),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        aiItem['subtitle'] as String,
+                                        style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.75)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(Icons.arrow_forward_ios_rounded, size: 16, color: accent),
+                              ],
+                            ),
+                          ),
                         ),
-                        child: Icon(item['icon'] as IconData, size: 22, color: cs.onSurface),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(item['title'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface)),
-                            const SizedBox(height: 2),
-                            Text(item['subtitle'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, color: cs.onSurface.withValues(alpha: 0.6)),
-                    ],
+                    ),
                   ),
-                );
-              },
-            )
-          : _loading
-              ? const Center(child: CircularProgressIndicator())
-              : IndexedStack(
-                  index: _selectedModule,
-                  children: [
+                  const SizedBox(height: 12),
+                  // 2. 2x2 Hızlı Erişim Bento Grid
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 1.32,
+                    ),
+                    itemCount: bentoItems.length,
+                    itemBuilder: (_, idx) {
+                      final item = bentoItems[idx];
+                      return SalyaStaggeredItem(
+                        index: idx + 1,
+                        child: SalyaCard(
+                          padding: const EdgeInsets.all(14),
+                          onTap: () => openItem(item),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: accentSoft,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(item['icon'] as IconData, size: 21, color: accent),
+                                  ),
+                                  Icon(Icons.north_east_rounded, size: 16, color: cs.onSurface.withValues(alpha: 0.45)),
+                                ],
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item['title'] as String,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: cs.onSurface),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item['subtitle'] as String,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11, height: 1.25, color: cs.onSurface.withValues(alpha: 0.62)),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, bottom: 10),
+                    child: Text(
+                      'TÜM YURT ARAÇLARI',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.1,
+                        color: cs.onSurface.withValues(alpha: 0.55),
+                      ),
+                    ),
+                  ),
+                  // 3. Diğer Modüller (Kademeli Giriş)
+                  ...restItems.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final item = entry.value;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 9),
+                      child: SalyaStaggeredItem(
+                        index: idx + 5,
+                        child: SalyaCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          onTap: () => openItem(item),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: cs.onSurface.withValues(alpha: 0.07),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: cs.onSurface.withValues(alpha: 0.14)),
+                                ),
+                                child: Icon(item['icon'] as IconData, size: 21, color: cs.onSurface),
+                              ),
+                              const SizedBox(width: 13),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(item['title'] as String, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: cs.onSurface)),
+                                    const SizedBox(height: 2),
+                                    Text(item['subtitle'] as String, style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65))),
+                                  ],
+                                ),
+                              ),
+                              Icon(Icons.chevron_right_rounded, color: cs.onSurface.withValues(alpha: 0.5)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              )
+            : _loading
+                ? const SalyaListSkeleton(key: ValueKey('v3_loading'))
+                : IndexedStack(
+                    key: ValueKey('v3_mod_$_selectedModule'),
+                    index: _selectedModule,
+                    children: [
                 // 1. Yoğunluk
                 RefreshIndicator(
                   onRefresh: () => _loadAll(),
@@ -768,6 +956,7 @@ class _V3HubScreenState extends State<V3HubScreen> with SingleTickerProviderStat
                 DormManagementStudentTab(api: widget.api),
               ],
             ),
+      ),
     );
   }
 }

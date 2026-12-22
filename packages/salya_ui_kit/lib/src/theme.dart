@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'animations.dart';
 
 /// Sayın Studio — Siyah, Beyaz ve Elektrik Volt Limon (#C8FF00) Dinamik Kontrastlı Tasarım Sistemi
 class SalyaTheme {
@@ -218,6 +219,15 @@ class SalyaTheme {
         contentTextStyle: TextStyle(color: pureBlack, fontWeight: FontWeight.w700),
       ),
       dividerColor: darkBorder,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: SalyaPageTransitionsBuilder(),
+          TargetPlatform.iOS: SalyaPageTransitionsBuilder(),
+          TargetPlatform.linux: SalyaPageTransitionsBuilder(),
+          TargetPlatform.macOS: SalyaPageTransitionsBuilder(),
+          TargetPlatform.windows: SalyaPageTransitionsBuilder(),
+        },
+      ),
     );
   }
 
@@ -413,6 +423,15 @@ class SalyaTheme {
         contentTextStyle: TextStyle(color: voltLime, fontWeight: FontWeight.w700),
       ),
       dividerColor: lightBorder,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: SalyaPageTransitionsBuilder(),
+          TargetPlatform.iOS: SalyaPageTransitionsBuilder(),
+          TargetPlatform.linux: SalyaPageTransitionsBuilder(),
+          TargetPlatform.macOS: SalyaPageTransitionsBuilder(),
+          TargetPlatform.windows: SalyaPageTransitionsBuilder(),
+        },
+      ),
     );
   }
 }

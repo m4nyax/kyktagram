@@ -185,26 +185,40 @@ class _MainShellState extends State<MainShell> {
       currentIndex: _index,
       onNavigateHome: (i) => setState(() => _index = i),
       child: Scaffold(
-        body: IndexedStack(index: _index, children: pages),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          bottom: true,
-          child: NavigationBar(
-            selectedIndex: _index,
-            onDestinationSelected: (i) {
-              SalyaHaptics.select();
-              setState(() => _index = i);
-            },
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Post'),
-              NavigationDestination(icon: Icon(Icons.restaurant_menu_outlined), selectedIcon: Icon(Icons.restaurant_menu), label: 'Menü'),
-              NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'İlanlar'),
-              NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'Gel'),
-              NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'Merkez', tooltip: 'Yurt Merkezi'),
-              NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profil'),
-            ],
-          ),
+        extendBody: true,
+        body: Stack(
+          children: List.generate(pages.length, (i) {
+            final active = i == _index;
+            return IgnorePointer(
+              ignoring: !active,
+              child: AnimatedOpacity(
+                opacity: active ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: AnimatedScale(
+                  scale: active ? 1.0 : 0.985,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: TickerMode(
+                    enabled: active,
+                    child: pages[i],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+        bottomNavigationBar: SalyaFloatingNavBar(
+          selectedIndex: _index,
+          onSelected: (i) => setState(() => _index = i),
+          items: const [
+            SalyaNavItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: 'Post'),
+            SalyaNavItem(icon: Icons.restaurant_menu_outlined, selectedIcon: Icons.restaurant_menu_rounded, label: 'Menü'),
+            SalyaNavItem(icon: Icons.storefront_outlined, selectedIcon: Icons.storefront_rounded, label: 'İlanlar'),
+            SalyaNavItem(icon: Icons.bolt_outlined, selectedIcon: Icons.bolt_rounded, label: 'Gel'),
+            SalyaNavItem(icon: Icons.explore_outlined, selectedIcon: Icons.explore_rounded, label: 'Merkez', tooltip: 'Yurt Merkezi'),
+            SalyaNavItem(icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: 'Profil'),
+          ],
         ),
       ),
     );

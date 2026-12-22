@@ -5,12 +5,14 @@ class SalyaPhotoLightbox extends StatefulWidget {
   final List<String> imageUrls;
   final int initialIndex;
   final String? caption;
+  final String? heroTagPrefix;
 
   const SalyaPhotoLightbox({
     super.key,
     required this.imageUrls,
     this.initialIndex = 0,
     this.caption,
+    this.heroTagPrefix,
   });
 
   static Future<void> open(
@@ -18,6 +20,7 @@ class SalyaPhotoLightbox extends StatefulWidget {
     required List<String> imageUrls,
     int initialIndex = 0,
     String? caption,
+    String? heroTagPrefix,
   }) {
     final valid = imageUrls.where((u) => u.isNotEmpty).toList();
     if (valid.isEmpty) return Future.value();
@@ -25,10 +28,13 @@ class SalyaPhotoLightbox extends StatefulWidget {
       PageRouteBuilder(
         opaque: false,
         barrierColor: Colors.black,
+        transitionDuration: const Duration(milliseconds: 260),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
         pageBuilder: (_, __, ___) => SalyaPhotoLightbox(
           imageUrls: valid,
           initialIndex: initialIndex.clamp(0, valid.length - 1),
           caption: caption,
+          heroTagPrefix: heroTagPrefix,
         ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
@@ -101,6 +107,17 @@ class _SalyaPhotoLightboxState extends State<SalyaPhotoLightbox> {
                 itemCount: widget.imageUrls.length,
                 onPageChanged: (i) => setState(() => _currentIndex = i),
                 itemBuilder: (ctx, i) {
+                  final img = Image.network(
+                    widget.imageUrls[i],
+                    fit: BoxFit.contain,
+                    loadingBuilder: (c, child, prog) => prog == null
+                        ? child
+                        : const Center(child: CircularProgressIndicator(color: Colors.white)),
+                    errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 54),
+                  );
+                  final display = widget.heroTagPrefix != null
+                      ? Hero(tag: '${widget.heroTagPrefix}_$i', child: img)
+                      : img;
                   return GestureDetector(
                     onDoubleTap: () => _toggleDoubleTapZoom(i),
                     child: Center(
@@ -108,14 +125,7 @@ class _SalyaPhotoLightboxState extends State<SalyaPhotoLightbox> {
                         transformationController: _ctrlFor(i),
                         minScale: 1.0,
                         maxScale: 4.5,
-                        child: Image.network(
-                          widget.imageUrls[i],
-                          fit: BoxFit.contain,
-                          loadingBuilder: (c, child, prog) => prog == null
-                              ? child
-                              : const Center(child: CircularProgressIndicator(color: Colors.white)),
-                          errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 54),
-                        ),
+                        child: display,
                       ),
                     ),
                   );

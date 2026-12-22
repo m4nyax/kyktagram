@@ -256,88 +256,135 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     final events = (_profile?['events'] as List?) ?? [];
     final avUrl = widget.api.resolveMediaUrl(u?['avatar_url'] as String?);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(u != null ? '@${u['username']}' : 'Profil'),
-        actions: [
-          if (isSelf)
-            IconButton(
-              icon: const Icon(Icons.bookmark_border),
-              tooltip: 'Kaydedilenler',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedScreen(api: widget.api))),
-            ),
-          if (isSelf && widget.onThemeChanged != null && widget.onLoggedOut != null)
-            IconButton(
-              icon: const Icon(Icons.settings_outlined),
-              tooltip: 'Profil & Uygulama Ayarları',
-              onPressed: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => SettingsScreen(
-                      api: widget.api,
-                      themeMode: widget.themeMode ?? ThemeMode.system,
-                      onThemeChanged: widget.onThemeChanged!,
-                      onLoggedOut: widget.onLoggedOut!,
-                    ),
-                  ),
-                );
-                if (mounted && widget.api.isAuthenticated) {
-                  _load(silent: true);
-                }
-              },
-            ),
-        ],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : u == null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SalyaEmptyState(
-                          icon: _error != null ? Icons.wifi_off_outlined : Icons.person_off_outlined,
-                          title: _error != null ? 'Profil yüklenemedi' : 'Profil bulunamadı',
-                          subtitle: _error ?? 'Kullanıcı hesabı aktif olmayabilir.',
-                        ),
-                        const SizedBox(height: 12),
-                        SalyaButton(label: 'Tekrar Dene', icon: Icons.refresh, onPressed: _load),
-                      ],
-                    ),
-                  ),
-                )
-              : RefreshIndicator(
-                  notificationPredicate: (n) => n.depth == 1,
-                  onRefresh: () => _load(silent: true),
+    final appBarActions = <Widget>[
+      if (isSelf)
+        IconButton(
+          icon: const Icon(Icons.bookmark_border),
+          tooltip: 'Kaydedilenler',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedScreen(api: widget.api))),
+        ),
+      if (isSelf && widget.onThemeChanged != null && widget.onLoggedOut != null)
+        IconButton(
+          icon: const Icon(Icons.settings_outlined),
+          tooltip: 'Profil & Uygulama Ayarları',
+          onPressed: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SettingsScreen(
+                  api: widget.api,
+                  themeMode: widget.themeMode ?? ThemeMode.system,
+                  onThemeChanged: widget.onThemeChanged!,
+                  onLoggedOut: widget.onLoggedOut!,
+                ),
+              ),
+            );
+            if (mounted && widget.api.isAuthenticated) {
+              _load(silent: true);
+            }
+          },
+        ),
+    ];
+
+    if (_loading || u == null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(u != null ? '@${u['username']}' : 'Profil'),
+          actions: appBarActions,
+        ),
+        body: _loading
+            ? const SalyaListSkeleton()
+            : Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
-                          ),
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                            Row(
-                              children: [
-                                Stack(
-                                  children: [
-                                    SalyaAvatar(
-                                      imageUrl: avUrl,
-                                      fallbackText: (u['username'] as String?) ?? '?',
-                                      radius: 36,
-                                      onTap: avUrl.isNotEmpty
-                                          ? () => SalyaPhotoLightbox.open(context, imageUrls: [avUrl], caption: '@${u['username']}')
-                                          : (isSelf ? _pickAndUploadAvatar : null),
-                                    ),
+                      SalyaEmptyState(
+                        icon: _error != null ? Icons.wifi_off_outlined : Icons.person_off_outlined,
+                        title: _error != null ? 'Profil yüklenemedi' : 'Profil bulunamadı',
+                        subtitle: _error ?? 'Kullanıcı hesabı aktif olmayabilir.',
+                      ),
+                      const SizedBox(height: 12),
+                      SalyaButton(label: 'Tekrar Dene', icon: Icons.refresh, onPressed: _load),
+                    ],
+                  ),
+                ),
+              ),
+      );
+    }
+
+    final avatarHeroTag = 'profile_avatar_${u['id'] ?? u['username']}_0';
+
+    return Scaffold(
+      body: RefreshIndicator(
+        notificationPredicate: (n) => n.depth == 2,
+        onRefresh: () => _load(silent: true),
+        child: NestedScrollView(
+          headerSliverBuilder: (context, innerBoxIsScrolled) => [
+            SliverAppBar(
+              pinned: true,
+              floating: false,
+              elevation: 0,
+              scrolledUnderElevation: 0.5,
+              title: AnimatedOpacity(
+                duration: const Duration(milliseconds: 180),
+                opacity: 1.0,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (innerBoxIsScrolled) ...[
+                      SalyaAvatar(
+                        imageUrl: avUrl,
+                        fallbackText: (u['username'] as String?) ?? '?',
+                        radius: 13,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Flexible(
+                      child: Text(
+                        '@${u['username']}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: appBarActions,
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: cs.outline.withValues(alpha: 0.25)),
+                  ),
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                    Row(
+                      children: [
+                        Stack(
+                          children: [
+                            Hero(
+                              tag: avatarHeroTag,
+                              child: SalyaAvatar(
+                                imageUrl: avUrl,
+                                fallbackText: (u['username'] as String?) ?? '?',
+                                radius: 36,
+                                onTap: avUrl.isNotEmpty
+                                    ? () => SalyaPhotoLightbox.open(
+                                          context,
+                                          imageUrls: [avUrl],
+                                          caption: '@${u['username']}',
+                                          heroTagPrefix: 'profile_avatar_${u['id'] ?? u['username']}',
+                                        )
+                                    : (isSelf ? _pickAndUploadAvatar : null),
+                              ),
+                            ),
                                     if (isSelf)
                                       Positioned(
                                         right: 0,
@@ -469,10 +516,15 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                 }),
                               ],
                             ],
-                          ),
-                        ),
                       ),
-                      TabBar(
+                    ),
+                  ),
+                ),
+                SliverPersistentHeader(
+                    pinned: true,
+                    delegate: _StickyTabBarDelegate(
+                      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                      tabBar: TabBar(
                         controller: _tabCtrl,
                         tabs: [
                           Tab(text: 'Postlar (${posts.length})'),
@@ -480,14 +532,16 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           Tab(text: 'Gel (${events.length})'),
                         ],
                       ),
-                      Expanded(
-                        child: TabBarView(
-                          controller: _tabCtrl,
-                          children: [
-                            posts.isEmpty
-                                ? const SalyaEmptyState(icon: Icons.photo_library_outlined, title: 'Gönderi yok', subtitle: 'Henüz paylaşılmış gönderi bulunmuyor.')
-                                : GridView.builder(
-                                    padding: const EdgeInsets.all(10),
+                    ),
+                  ),
+                ],
+                body: TabBarView(
+                  controller: _tabCtrl,
+                  children: [
+                    posts.isEmpty
+                        ? const SalyaEmptyState(icon: Icons.photo_library_outlined, title: 'Gönderi yok', subtitle: 'Henüz paylaşılmış gönderi bulunmuyor.')
+                        : GridView.builder(
+                            padding: EdgeInsets.fromLTRB(10, 10, 10, MediaQuery.viewPaddingOf(context).bottom + 104),
                                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: 2,
                                       crossAxisSpacing: 8,
@@ -653,9 +707,36 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
     );
+  }
+}
+
+class _StickyTabBarDelegate extends SliverPersistentHeaderDelegate {
+  final TabBar tabBar;
+  final Color backgroundColor;
+
+  const _StickyTabBarDelegate({
+    required this.tabBar,
+    required this.backgroundColor,
+  });
+
+  @override
+  double get minExtent => tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => tabBar.preferredSize.height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      color: backgroundColor,
+      child: tabBar,
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyTabBarDelegate oldDelegate) {
+    return tabBar != oldDelegate.tabBar || backgroundColor != oldDelegate.backgroundColor;
   }
 }

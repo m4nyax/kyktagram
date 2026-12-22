@@ -637,15 +637,8 @@ class _FeedScreenState extends State<FeedScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (liveDot) ...[
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: highlight ? cs.onPrimary : accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
+                  SalyaPulsingDot(color: highlight ? cs.onPrimary : accent, size: 6.5),
+                  const SizedBox(width: 4),
                 ],
                 Icon(icon, size: 14, color: highlight ? cs.onPrimary : accent),
                 const SizedBox(width: 5),
@@ -791,9 +784,9 @@ class _FeedScreenState extends State<FeedScreen> {
       body: RefreshIndicator(
         onRefresh: () => _load(),
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SalyaFeedSkeleton()
             : ListView(
-                padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom + 84),
+                padding: EdgeInsets.only(bottom: MediaQuery.viewPaddingOf(context).bottom + 104),
                 children: [
                   // v5.2.0 — Ana Sayfa "Canlı Yurt Özet Şeridi" (İlk 1 Saniye Canlı Dashboard)
                   if (_liveSummary != null)
@@ -1049,44 +1042,51 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                     )
                   else
-                    ..._posts.map((raw) {
-                      final p = raw as Map<String, dynamic>;
+                    ..._posts.asMap().entries.map((entry) {
+                      final postIdx = entry.key;
+                      final p = entry.value as Map<String, dynamic>;
                       final media = (p['media'] as List?) ?? [];
                       final fullUrls = media
                           .map((m) => widget.api.resolveMediaUrl(m['url'] as String?))
                           .where((u) => u.isNotEmpty)
                           .toList();
                       final isOwnPost = myUserId != null && p['user_id'] == myUserId;
+                      final heroPrefix = 'feed_post_${p['id']}';
 
-                      return _InstagramPostCard(
-                        key: ValueKey(p['id']),
-                        post: p,
-                        imageUrls: fullUrls,
-                        avatarUrl: widget.api.resolveMediaUrl(p['avatar_url'] as String?),
-                        isOwnPost: isOwnPost,
-                        onOpenProfile: () => _openProfile((p['user_id'] as String?) ?? (p['username'] as String)),
-                        onToggleFollow: () {
-                          final uid = p['user_id'] as String?;
-                          if (uid != null && uid.isNotEmpty) _toggleFollow(uid);
-                        },
-                        onOpenMenu: () => _openPostMenu(p, isOwnPost),
-                        onToggleLike: ({bool onlyLike = false}) => _toggleLike(p, onlyLike: onlyLike),
-                        onOpenComments: () => _openComments(p['id'] as String),
-                        onShare: () => _sharePost(p),
-                        onToggleSave: () => _toggleSave(p),
-                        onVotePoll: (optionIdx) async {
-                          try {
-                            final r = await widget.api.post('/api/v1/posts/${p['id']}/poll/vote', {'optionIndex': optionIdx});
-                            if (mounted) setState(() => p['poll'] = r['poll']);
-                          } catch (e) {
-                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-                          }
-                        },
-                        onTapImage: (idx) => SalyaPhotoLightbox.open(
-                          context,
+                      return SalyaStaggeredItem(
+                        key: ValueKey('stagger_${p['id']}'),
+                        index: postIdx,
+                        child: _InstagramPostCard(
+                          key: ValueKey(p['id']),
+                          post: p,
                           imageUrls: fullUrls,
-                          initialIndex: idx,
-                          caption: p['caption'] as String?,
+                          avatarUrl: widget.api.resolveMediaUrl(p['avatar_url'] as String?),
+                          isOwnPost: isOwnPost,
+                          onOpenProfile: () => _openProfile((p['user_id'] as String?) ?? (p['username'] as String)),
+                          onToggleFollow: () {
+                            final uid = p['user_id'] as String?;
+                            if (uid != null && uid.isNotEmpty) _toggleFollow(uid);
+                          },
+                          onOpenMenu: () => _openPostMenu(p, isOwnPost),
+                          onToggleLike: ({bool onlyLike = false}) => _toggleLike(p, onlyLike: onlyLike),
+                          onOpenComments: () => _openComments(p['id'] as String),
+                          onShare: () => _sharePost(p),
+                          onToggleSave: () => _toggleSave(p),
+                          onVotePoll: (optionIdx) async {
+                            try {
+                              final r = await widget.api.post('/api/v1/posts/${p['id']}/poll/vote', {'optionIndex': optionIdx});
+                              if (mounted) setState(() => p['poll'] = r['poll']);
+                            } catch (e) {
+                              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+                            }
+                          },
+                          onTapImage: (idx) => SalyaPhotoLightbox.open(
+                            context,
+                            imageUrls: fullUrls,
+                            initialIndex: idx,
+                            caption: p['caption'] as String?,
+                            heroTagPrefix: heroPrefix,
+                          ),
                         ),
                       );
                     }),
@@ -1133,37 +1133,8 @@ class _InstagramPostCard extends StatefulWidget {
   State<_InstagramPostCard> createState() => _InstagramPostCardState();
 }
 
-class _InstagramPostCardState extends State<_InstagramPostCard> with SingleTickerProviderStateMixin {
+class _InstagramPostCardState extends State<_InstagramPostCard> {
   int _pageIndex = 0;
-  bool _showHeartOverlay = false;
-  late final AnimationController _heartCtrl;
-  late final Animation<double> _heartScale;
-
-  @override
-  void initState() {
-    super.initState();
-    _heartCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
-    _heartScale = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 0.3, end: 1.15).chain(CurveTween(curve: Curves.easeOutBack)), weight: 45),
-      TweenSequenceItem(tween: Tween(begin: 1.15, end: 1.0), weight: 20),
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeIn)), weight: 35),
-    ]).animate(_heartCtrl);
-  }
-
-  @override
-  void dispose() {
-    _heartCtrl.dispose();
-    super.dispose();
-  }
-
-  void _triggerDoubleTapLike() {
-    HapticFeedback.lightImpact();
-    widget.onToggleLike(onlyLike: true);
-    setState(() => _showHeartOverlay = true);
-    _heartCtrl.forward(from: 0).whenComplete(() {
-      if (mounted) setState(() => _showHeartOverlay = false);
-    });
-  }
 
   String _formatRelativeTime(String? iso) {
     if (iso == null || iso.isEmpty) return '';
@@ -1327,8 +1298,8 @@ class _InstagramPostCardState extends State<_InstagramPostCard> with SingleTicke
           if (widget.imageUrls.isNotEmpty) ...[
             AspectRatio(
               aspectRatio: 4 / 5,
-              child: GestureDetector(
-                onDoubleTap: _triggerDoubleTapLike,
+              child: SalyaDoubleTapHeart(
+                onDoubleTapLike: () => widget.onToggleLike(onlyLike: true),
                 onTap: () => widget.onTapImage(_pageIndex),
                 child: Stack(
                   fit: StackFit.expand,
@@ -1339,29 +1310,32 @@ class _InstagramPostCardState extends State<_InstagramPostCard> with SingleTicke
                       itemBuilder: (_, idx) {
                         return Container(
                           color: isDark ? const Color(0xFF121212) : const Color(0xFFF3F3F3),
-                          child: Image.network(
-                            widget.imageUrls[idx],
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: double.infinity,
-                            loadingBuilder: (context, child, progress) {
-                              if (progress == null) return child;
-                              return Center(
-                                child: SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: cs.onSurface.withValues(alpha: 0.35),
+                          child: Hero(
+                            tag: 'feed_post_${p['id']}_$idx',
+                            child: Image.network(
+                              widget.imageUrls[idx],
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                              loadingBuilder: (context, child, progress) {
+                                if (progress == null) return child;
+                                return Center(
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: cs.onSurface.withValues(alpha: 0.35),
+                                    ),
                                   ),
+                                );
+                              },
+                              errorBuilder: (_, __, ___) => Center(
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 36,
+                                  color: cs.onSurface.withValues(alpha: 0.35),
                                 ),
-                              );
-                            },
-                            errorBuilder: (_, __, ___) => Center(
-                              child: Icon(
-                                Icons.broken_image_outlined,
-                                size: 36,
-                                color: cs.onSurface.withValues(alpha: 0.35),
                               ),
                             ),
                           ),
@@ -1388,22 +1362,6 @@ class _InstagramPostCardState extends State<_InstagramPostCard> with SingleTicke
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.2,
                             ),
-                          ),
-                        ),
-                      ),
-
-                    // Çift Dokunma Kalp Animasyonu
-                    if (_showHeartOverlay)
-                      Center(
-                        child: ScaleTransition(
-                          scale: _heartScale,
-                          child: Icon(
-                            Icons.favorite_rounded,
-                            size: 92,
-                            color: SalyaTheme.voltLime,
-                            shadows: const [
-                              Shadow(blurRadius: 24, color: Colors.black87),
-                            ],
                           ),
                         ),
                       ),
@@ -1439,31 +1397,15 @@ class _InstagramPostCardState extends State<_InstagramPostCard> with SingleTicke
 
           // 4. ALT AKSİYON ÇUBUĞU (İKON + YANINDA SAYI, SAĞDA KAYDET)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            padding: const EdgeInsets.fromLTRB(8, 8, 12, 4),
             child: Row(
               children: [
-                GestureDetector(
+                SalyaLikeButton(
+                  liked: liked,
+                  count: likesCount,
                   onTap: () => widget.onToggleLike(onlyLike: false),
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      children: [
-                        Icon(
-                          liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          size: 25,
-                          color: liked ? const Color(0xFFFF3040) : iconColor,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          '$likesCount',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 GestureDetector(
                   onTap: widget.onOpenComments,
                   behavior: HitTestBehavior.opaque,

@@ -395,7 +395,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
             child: RefreshIndicator(
               onRefresh: () => _load(),
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const SalyaListSkeleton()
                   : _items.isEmpty
                       ? const SalyaEmptyState(
                           icon: Icons.storefront_outlined,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'animations.dart';
 import 'haptics.dart';
 import 'theme.dart';
 
@@ -17,7 +18,7 @@ class SalyaCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
+    final card = Material(
       color: cs.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -34,6 +35,8 @@ class SalyaCard extends StatelessWidget {
         child: Padding(padding: padding, child: child),
       ),
     );
+    if (onTap == null) return card;
+    return SalyaBouncyTap(onTap: onTap, pressedScale: 0.975, child: card);
   }
 }
 
@@ -74,40 +77,43 @@ class SalyaButton extends StatelessWidget {
             ],
           );
 
-    if (outlined) {
-      return OutlinedButton(
-        onPressed: (loading || onPressed == null)
-            ? null
-            : () {
-                SalyaHaptics.tap();
-                onPressed!();
-              },
-        style: OutlinedButton.styleFrom(
-          foregroundColor: cs.onSurface,
-          side: BorderSide(color: cs.outline, width: 1.2),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        child: content,
-      );
-    }
+    final activeTap = (loading || onPressed == null) ? null : onPressed;
 
-    return ElevatedButton(
-      onPressed: (loading || onPressed == null)
-          ? null
-          : () {
-              SalyaHaptics.tap();
-              onPressed!();
-            },
-      style: ElevatedButton.styleFrom(
-        backgroundColor: cs.primary,
-        foregroundColor: cs.onPrimary,
-        elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      child: content,
-    );
+    final btn = outlined
+        ? OutlinedButton(
+            onPressed: activeTap == null
+                ? null
+                : () {
+                    SalyaHaptics.tap();
+                    activeTap();
+                  },
+            style: OutlinedButton.styleFrom(
+              foregroundColor: cs.onSurface,
+              side: BorderSide(color: cs.outline, width: 1.2),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: content,
+          )
+        : ElevatedButton(
+            onPressed: activeTap == null
+                ? null
+                : () {
+                    SalyaHaptics.tap();
+                    activeTap();
+                  },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: cs.primary,
+              foregroundColor: cs.onPrimary,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: content,
+          );
+
+    if (activeTap == null) return btn;
+    return SalyaBouncyTap(onTap: activeTap, pressedScale: 0.965, child: btn);
   }
 }
 
